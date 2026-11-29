@@ -1212,7 +1212,7 @@ a.chip:hover {
     display: inline-block;
     margin: 0.25rem 0 -0.4rem;
     padding: 0.2rem 0.7rem;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 0.78rem;
     color: var(--fg-subtle);
     background: var(--bg-elev);

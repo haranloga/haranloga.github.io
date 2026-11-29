@@ -4,6 +4,19 @@
 # Skip in an emergency with: git commit --no-verify
 # (Lighthouse runs only on deploy; it takes about a minute.)
 set -e
+
+# Build with the same blargh version the deploy pins, so what passes here
+# is what goes live
+want=$(sed -n 's/.*@mariozechner\/blargh@\([0-9.]*\).*/\1/p' .github/workflows/deploy.yml)
+have=$(npx --no-install blargh --version 2>/dev/null || echo none)
+if [ "$want" != "$have" ]; then
+    echo "blargh $have is installed but the deploy uses $want. Run: npm install -g @mariozechner/blargh@$want"
+    exit 1
+fi
+
 node scripts/check-code-blocks.cjs
+# Clean build: blargh's incremental rebuild skips unchanged pages and can
+# drop rss.xml and sitemap.xml; the deploy always builds from scratch
+find html -mindepth 1 -delete 2>/dev/null || true
 npx --no-install blargh --in src --out html >/dev/null
 node scripts/check-links.cjs

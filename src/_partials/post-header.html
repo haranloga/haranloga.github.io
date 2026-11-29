@@ -16,11 +16,18 @@
     const _coverFile = image && _postDir ? _path.resolve(inputPath, '../..', 'posts', _postDir, image) : '';
     const _coverWebp = image && /\.(png|jpe?g)$/i.test(image) ? image.replace(/\.(png|jpe?g)$/i, '.webp') : '';
     const _hasCoverWebp = _coverWebp && _fs.existsSync(_path.resolve(inputPath, '../..', 'posts', _postDir, _coverWebp));
+    // Cover size (any format) so the browser reserves its space before it loads
+    const { imageSize: _imageSize } = require(_path.resolve(inputPath, '..', 'image-size.js'));
     let _coverW = 0, _coverH = 0;
-    if (_coverFile && /\.png$/i.test(_coverFile) && _fs.existsSync(_coverFile)) {
-        const _hdr = Buffer.alloc(24);
-        const _fd = _fs.openSync(_coverFile, 'r'); _fs.readSync(_fd, _hdr, 0, 24, 0); _fs.closeSync(_fd);
-        _coverW = _hdr.readUInt32BE(16); _coverH = _hdr.readUInt32BE(20);
+    if (_coverFile && !/\.(mp4|webm|ogg|mov|mkv)$/i.test(_coverFile) && _fs.existsSync(_coverFile)) {
+        [_coverW, _coverH] = _imageSize(_coverFile) || [0, 0];
+    }
+    // Phones get the 800px cover (scripts/optimize-images.py) when it exists
+    let _coverSrcset = _coverWebp;
+    const _smallWebp = _coverWebp.replace(/\.webp$/, '-800.webp');
+    if (_hasCoverWebp && _fs.existsSync(_path.resolve(inputPath, '../..', 'posts', _postDir, _smallWebp))) {
+        const _full = _imageSize(_path.resolve(inputPath, '../..', 'posts', _postDir, _coverWebp));
+        if (_full && _full[0] > 800) _coverSrcset = _smallWebp + ' 800w, ' + _coverWebp + ' ' + _full[0] + 'w';
     }
     const _vtName = 'cover-' + _postDir.replace(/[^a-zA-Z0-9_-]/g, '');
 %><%= render("./header.html", { title, description: description ?? "", url, image: image ? url + image : null, extras: true, ogType: 'article', datePublished: date }) %>
@@ -40,7 +47,7 @@
 </header><% if (image) { %>
 <figure class="post-cover"><% if (/\.(mp4|webm|ogg|mov|mkv)(\?|$)/i.test(image)) { %>
 <video autoplay muted loop playsinline><source src="<%= image %>" type="video/<%= image.split('.').pop().split('?')[0].replace('mov', 'mp4') %>"></video><% } else { %>
-<picture><% if (_hasCoverWebp) { %><source srcset="<%= _coverWebp %>" type="image/webp"><% } %><img src="<%= image %>" alt="<%= _cap || title %>" fetchpriority="high" decoding="async"<% if (_coverW) { %> width="<%= _coverW %>" height="<%= _coverH %>"<% } %><% if (_postDir) { %> style="view-transition-name: <%= _vtName %>"<% } %>></picture><% } %><% if (_cap) { %>
+<picture><% if (_hasCoverWebp) { %><source srcset="<%= _coverSrcset %>"<% if (_coverSrcset !== _coverWebp) { %> sizes="(min-width: 768px) 720px, calc(100vw - 2rem)"<% } %> type="image/webp"><% } %><img src="<%= image %>" alt="<%= _cap || title %>" fetchpriority="high" decoding="async"<% if (_coverW) { %> width="<%= _coverW %>" height="<%= _coverH %>"<% } %><% if (_postDir) { %> style="view-transition-name: <%= _vtName %>"<% } %>></picture><% } %><% if (_cap) { %>
 <figcaption><%= _cap %></figcaption><% } %>
 </figure><% } %>
 <div class="prose"><%

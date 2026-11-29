@@ -42,7 +42,7 @@ A minimalist personal blog and portfolio website built with **blargh**, a custom
    ```
    - `category`: exactly one, from the `categories` list in `src/meta.json` (add a new entry there only for a genuinely new subject)
    - `tags`: tools and techniques, free-form. Add `"project"` to also list the post on the Projects page
-   - After adding a PNG/JPG cover, run `python scripts/optimize-images.py` to generate `cover.webp` and the square `cover-card.webp`. The templates serve those when present and fall back to the original (which stays as the social preview image).
+   - After adding a PNG/JPG cover, run `python scripts/optimize-images.py` to generate `cover.webp`, the phone-size `cover-800.webp` and the square `cover-card.webp`. The templates serve those when present and fall back to the original (which stays as the social preview image).
 4. Write content in `index.md` with EJS front matter:
    ```ejs
    <%
@@ -95,6 +95,8 @@ blargh --in src --out html
 
 ### Deploy to Production
 Push to `main` on GitHub — `.github/workflows/deploy.yml` builds with `blargh` and deploys to GitHub Pages automatically. No manual deploy step.
+
+The deploy pins the blargh version (`@mariozechner/blargh@x.y.z` in `deploy.yml`). The pre-commit hook refuses to build with any other version, so install the same one locally; to upgrade, change the pin, `npm install -g` it, and check the built site. Do a clean build (empty `html/` first): blargh's incremental rebuild can drop `rss.xml` and `sitemap.xml`. GitHub Pages serves `src/404.html` for missing URLs, so its links must be absolute.
 
 ## Key Features
 

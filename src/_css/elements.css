@@ -2806,3 +2806,34 @@ img.img-loaded {
     flex-direction: column;
     gap: 1px;
 }
+
+/* ── 404 ─────────────────────────────────────────────────────────────────── */
+.notfound-lead a {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+}
+
+.notfound-list {
+    list-style: none;
+    margin: 0 0 3rem;
+    padding: 0;
+    border-top: 1px solid var(--border);
+}
+
+.notfound-list li {
+    border-bottom: 1px solid var(--border);
+}
+
+.notfound-list a {
+    display: block;
+    padding: 0.85rem 0;
+    font-weight: 550;
+    color: var(--fg);
+    text-decoration: none;
+}
+
+.notfound-list a:hover {
+    color: var(--accent);
+}

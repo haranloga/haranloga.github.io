@@ -16,7 +16,7 @@
 //      ```terminal, or the prompts render as part of the command.
 //   5. A post with ```terminal blocks loads _partials/hljs-terminal.js in
 //      its header, or every terminal block renders as plain text.
-//   6. Every <img> has width and height, so the page doesn't jump while
+//   6. Every <img> on every page has width and height, so the page doesn't jump while
 //      it loads. Fix with: node scripts/add-image-sizes.cjs
 
 const fs = require("fs");
@@ -42,17 +42,30 @@ const SHELL_LANGS = new Set(["bash", "sh", "shell", "zsh", "powershell", "ps1", 
 const problems = [];
 const postsDir = path.join(root, "src/posts");
 
+// Rule 6 covers every page source, not only posts (partials and vendored code excluded)
+function* pages(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith("_") || entry.name === "pdfjs" || entry.name === "media") continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) yield* pages(full);
+        else if (/\.(md|html)$/.test(entry.name)) yield full;
+    }
+}
+for (const file of pages(path.join(root, "src"))) {
+    const rel = path.relative(root, file).replace(/\\/g, "/");
+    for (const tag of fs.readFileSync(file, "utf8").match(/<img\b[^>]*>/g) || []) {
+        if (/\swidth=/.test(tag) && /\sheight=/.test(tag)) continue;
+        if (/\ssrc="[^"]*<%/.test(tag)) continue; // templated src: sized by its partial
+        problems.push(`${rel}  image without width/height, run: node scripts/add-image-sizes.cjs  > ${tag.slice(0, 70)}`);
+    }
+}
+
 for (const dir of fs.readdirSync(postsDir)) {
     const file = path.join(postsDir, dir, "index.md");
     if (!fs.existsSync(file)) continue;
     const text = fs.readFileSync(file, "utf8");
     const lines = text.split(/\r?\n/);
     const rel = path.relative(root, file).replace(/\\/g, "/");
-
-    for (const tag of text.match(/<img\b[^>]*>/g) || []) {
-        if (/\swidth=/.test(tag) && /\sheight=/.test(tag)) continue;
-        problems.push(`${rel}  image without width/height, run: node scripts/add-image-sizes.cjs  > ${tag.slice(0, 70)}`);
-    }
 
     if (/^`{3,}terminal\b/m.test(text) && !text.includes("_partials/hljs-terminal.js")) {
         problems.push(`${rel}  has terminal blocks but doesn't load the highlighter; add to the header: require(path.resolve(path.dirname(inputPath), "../../_partials/hljs-terminal.js"));`);

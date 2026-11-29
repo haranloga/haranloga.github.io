@@ -29,11 +29,32 @@ jobs:
         with:
           node-version: 24
 
+      # Fails the deploy if a code block would render without highlighting
+      - name: Check code blocks
+        run: node scripts/check-code-blocks.cjs
+
       - name: Install blargh
         run: npm install -g @mariozechner/blargh
 
       - name: Build site
         run: blargh --in src --out html
+
+      # Fails the deploy if any internal link, image, script or stylesheet is missing
+      - name: Check links
+        run: node scripts/check-links.cjs
+
+      # Fails the deploy if accessibility, best practices, SEO or layout shift drop
+      # below lighthouserc.json; performance only warns (runner speed is noisy)
+      - name: Lighthouse
+        run: npx --yes @lhci/cli@0.14.0 autorun
+
+      - name: Upload Lighthouse report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-report
+          path: lighthouse-report
+          if-no-files-found: ignore
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

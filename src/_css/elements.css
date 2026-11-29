@@ -31,7 +31,10 @@ body {
     font-family: var(--font-sans);
     font-size: 1rem;
     line-height: 1.6;
-    font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "cv11" 1;
+    font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
 }
 
 h1, h2, h3, h4, h5 {
@@ -40,6 +43,7 @@ h1, h2, h3, h4, h5 {
     letter-spacing: -0.02em;
     line-height: 1.25;
     color: var(--fg);
+    text-wrap: balance;
 }
 
 a {
@@ -50,6 +54,12 @@ a {
 img, video, svg {
     display: block;
     max-width: 100%;
+}
+
+/* Images carry width/height so space is reserved before they load;
+   height: auto keeps the ratio when max-width shrinks them */
+img {
+    height: auto;
 }
 
 ul, ol {
@@ -436,7 +446,7 @@ a.chip:hover {
 
 .page-title {
     font-size: clamp(2rem, 5vw, 2.6rem);
-    font-weight: 600;
+    font-weight: 700;
     letter-spacing: -0.035em;
     line-height: 1.1;
 }
@@ -641,7 +651,7 @@ a.chip:hover {
     display: grid;
     grid-template-columns: 7.5rem 1fr;
     gap: 1.25rem;
-    padding: 1.15rem 0.75rem;
+    padding: 1.35rem 0.75rem;
     margin: 0 -0.75rem;
     border-bottom: 1px solid var(--border);
     border-radius: var(--radius-sm);
@@ -661,17 +671,17 @@ a.chip:hover {
 }
 
 .post-row__title {
-    font-size: 1rem;
-    font-weight: 500;
+    font-size: 1.075rem;
+    font-weight: 600;
     letter-spacing: -0.01em;
     line-height: 1.4;
     color: var(--fg);
 }
 
 .post-row__desc {
-    margin-top: 0.3rem;
-    font-size: 0.9rem;
-    line-height: 1.55;
+    margin-top: 0.4rem;
+    font-size: 0.95rem;
+    line-height: 1.6;
     color: var(--fg-muted);
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -692,6 +702,42 @@ a.chip:hover {
 .post-row__tag {
     color: var(--accent);
     font-weight: 500;
+}
+
+/* HackTheBox difficulty in the post list, coloured like the Box Info card */
+.post-row__diff {
+    font-weight: 600;
+}
+
+
+/* Link to a section: a # beside each heading, shown on hover or focus */
+.heading-anchor {
+    margin-left: 0.4rem;
+    color: var(--fg-subtle);
+    font-weight: 400;
+    text-decoration: none !important;
+    opacity: 0;
+    transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.prose h2:hover .heading-anchor,
+.prose h3:hover .heading-anchor,
+.heading-anchor:focus-visible {
+    opacity: 1;
+}
+
+.heading-anchor:hover {
+    color: var(--accent);
+}
+
+.heading-anchor.is-copied::after {
+    content: " link copied";
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+}
+
+@media (hover: none) {
+    .heading-anchor { opacity: 0.45; }
 }
 
 .post-row__pin {
@@ -768,6 +814,17 @@ a.chip:hover {
     gap: 2rem 1.25rem;
 }
 
+/* The Projects page has room for two wider cards, so titles and
+   descriptions are not squeezed into narrow columns */
+#project-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 2.5rem 1.75rem;
+}
+
+#project-grid .proj-card__media {
+    aspect-ratio: 16 / 10;
+}
+
 .proj-card {
     display: flex;
     flex-direction: column;
@@ -841,7 +898,7 @@ a.chip:hover {
 }
 
 .proj-card__title {
-    font-size: 0.975rem;
+    font-size: 1.05rem;
     font-weight: 600;
     letter-spacing: -0.01em;
     line-height: 1.35;
@@ -868,11 +925,11 @@ a.chip:hover {
 }
 
 .proj-card__desc {
-    font-size: 0.85rem;
-    line-height: 1.5;
+    font-size: 0.9rem;
+    line-height: 1.55;
     color: var(--fg-muted);
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
@@ -907,7 +964,7 @@ a.chip:hover {
 
 .post-title {
     font-size: clamp(2rem, 5.5vw, 2.75rem);
-    font-weight: 600;
+    font-weight: 700;
     letter-spacing: -0.035em;
     line-height: 1.12;
 }
@@ -1007,8 +1064,8 @@ a.chip:hover {
 }
 
 .prose h1 { font-size: 1.75rem; margin-top: 3rem; letter-spacing: -0.03em; }
-.prose h2 { font-size: 1.45rem; margin-top: 2.75rem; letter-spacing: -0.025em; }
-.prose h3 { font-size: 1.18rem; margin-top: 2.1rem; }
+.prose h2 { font-size: 1.6rem; font-weight: 650; margin-top: 3.25rem; letter-spacing: -0.025em; }
+.prose h3 { font-size: 1.25rem; margin-top: 2.25rem; }
 .prose h4 { font-size: 1.02rem; margin-top: 1.75rem; }
 
 .prose h1 + *,
@@ -1023,8 +1080,50 @@ a.chip:hover {
 }
 
 .prose p {
-    hyphens: auto;
-    -webkit-hyphens: auto;
+    /* No auto-hyphenation: it splits commands and paths like wp-config */
+    hyphens: manual;
+}
+
+/* Avoid one-word last lines in paragraphs and list items */
+.prose p,
+.prose li,
+.post-dek,
+.post-row__desc,
+.proj-card__desc {
+    text-wrap: pretty;
+}
+
+/* Post images open full size on click (components.js) */
+.prose img[data-zoomable] {
+    cursor: zoom-in;
+}
+
+.img-zoom {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    background: rgba(0, 0, 0, 0.88);
+    cursor: zoom-out;
+    animation: img-zoom-in 0.18s ease;
+}
+
+.img-zoom img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+}
+
+@keyframes img-zoom-in {
+    from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .img-zoom { animation: none; }
 }
 
 .prose strong {
@@ -1128,10 +1227,9 @@ a.chip:hover {
 
 /* Inline code */
 .prose :not(pre) > code {
-    padding: 0.12em 0.4em;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg-hover);
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: var(--accent-soft);
     font-family: var(--font-mono);
     font-size: 0.85em;
     white-space: break-spaces;
@@ -1146,8 +1244,8 @@ a.chip:hover {
     background: var(--code-bg);
     color: #e4e4e7;
     overflow-x: auto;
-    font-size: 0.85rem;
-    line-height: 1.7;
+    font-size: 0.9375rem;
+    line-height: 1.6;
     clear: both;
 }
 
@@ -1164,7 +1262,7 @@ a.chip:hover {
 /* Terminal sessions (```terminal, see _partials/hljs-terminal.js):
    prompt stands out, command reads normally, output recedes */
 .prose pre code.language-terminal {
-    color: #8b8b94;
+    color: #b4b4bc;
 }
 
 .prose pre code.language-terminal .hljs-meta.prompt_ {
@@ -1172,7 +1270,11 @@ a.chip:hover {
     font-weight: 600;
 }
 
-.prose pre code.language-terminal .language-bash {
+.prose pre code.language-terminal .language-bash,
+.prose pre code.language-terminal .language-powershell,
+.prose pre code.language-terminal .language-python,
+.prose pre code.language-terminal .hljs-command,
+.prose pre code.language-terminal .hljs-heredoc {
     color: #e4e4e7;
 }
 
@@ -1479,6 +1581,47 @@ a.chip:hover {
     font-weight: 500;
     line-height: 1.45;
 }
+
+/* CTF writeups: headings levelled for scanning long walkthroughs.
+   h2 sections get an accent bar, h3 steps a softer blue, h4 muted. */
+.post[data-category="ctf-writeups"] .prose h2 {
+    position: relative;
+    padding-left: 0.9rem;
+}
+
+.post[data-category="ctf-writeups"] .prose h2::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.18em;
+    bottom: 0.18em;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--accent);
+}
+
+.post[data-category="ctf-writeups"] .prose h3 {
+    color: var(--heading-sub);
+}
+
+.post[data-category="ctf-writeups"] .prose h4 {
+    color: var(--fg-muted);
+}
+
+/* Box Info card on HackTheBox writeups (_partials/htb-box.html) */
+.fact-grid.box-info {
+    margin-top: 0;
+    background: var(--bg-elev);
+}
+
+.box-info__diff {
+    font-weight: 600;
+}
+
+.box-info__diff--easy { color: var(--diff-easy); }
+.box-info__diff--medium { color: var(--diff-medium); }
+.box-info__diff--hard { color: var(--diff-hard); }
+.box-info__diff--insane { color: var(--diff-insane); }
 
 .about-body {
     font-size: 1.0625rem;
@@ -2066,7 +2209,8 @@ img.img-loaded {
         grid-template-columns: 1fr 1fr;
     }
 
-    .proj-grid {
+    .proj-grid,
+    #project-grid {
         grid-template-columns: 1fr;
     }
 

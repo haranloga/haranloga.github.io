@@ -59,7 +59,7 @@ The site is a template for a web development agency, the one pictured at the top
 A custom theme with no public history means the bug is almost certainly in the theme's own code. The most custom thing on the page is a floating call button. It opens a "leave your message after the beep" dialog that records from the microphone:
 
 <figure>
-<img src="media/call-widget.webp" alt="Call WebAgency dialog: Please leave your message after the beep" loading="lazy">
+<img width="812" height="407" src="media/call-widget.webp" alt="Call WebAgency dialog: Please leave your message after the beep" loading="lazy">
 <figcaption>Call WebAgency dialog: Please leave your message after the beep</figcaption>
 </figure>
 
@@ -176,14 +176,14 @@ About a minute later, the admin views the submission and the browser requests `x
 Put together, the forged submission turns the admin's own browser into the attacker:
 
 <figure>
-<img src="media/diagram-xss-to-admin.webp" alt="Sequence: attacker stores forged payload; admin opens submissions; browser loads x.js from attacker, fetches user-new.php nonce, posts createuser for vador; attacker logs in as vador" loading="lazy">
+<img width="1568" height="826" src="media/diagram-xss-to-admin.webp" alt="Sequence: attacker stores forged payload; admin opens submissions; browser loads x.js from attacker, fetches user-new.php nonce, posts createuser for vador; attacker logs in as vador" loading="lazy">
 <figcaption>Sequence: attacker stores forged payload; admin opens submissions; browser loads x.js from attacker, fetches user-new.php nonce, posts createuser for vador; attacker logs in as vador</figcaption>
 </figure>
 
 The next time the admin checks submissions, vador exists, and I can log in as an administrator:
 
 <figure>
-<img src="media/admin-dashboard.webp" alt="WordPress dashboard logged in as the new administrator, with a Contact Submissions menu" loading="lazy">
+<img width="1400" height="731" src="media/admin-dashboard.webp" alt="WordPress dashboard logged in as the new administrator, with a Contact Submissions menu" loading="lazy">
 <figcaption>WordPress dashboard logged in as the new administrator, with a Contact Submissions menu</figcaption>
 </figure>
 
@@ -208,7 +208,7 @@ if (isset($_REQUEST['cmd'])) {
 I zip it, upload it through Plugins > Add New > Upload Plugin, and activate it:
 
 <figure>
-<img src="media/evil-plugin.webp" alt="Installed plugins list showing Evil Plugin, definitely not a webshell, active" loading="lazy">
+<img width="1400" height="666" src="media/evil-plugin.webp" alt="Installed plugins list showing Evil Plugin, definitely not a webshell, active" loading="lazy">
 <figcaption>Installed plugins list showing Evil Plugin, definitely not a webshell, active</figcaption>
 </figure>
 
@@ -279,7 +279,7 @@ I forward the port with `ssh -L 8001:127.0.0.1:8001 walter@10.129.63.69` to use 
 The app is a canvas. Draw some text, it runs OCR on the drawing and shows what it read:
 
 <figure>
-<img src="media/ocr-app.webp" alt="MakeSense: Draw text. Read it back. A blank canvas for handwriting" loading="lazy">
+<img width="1053" height="649" src="media/ocr-app.webp" alt="MakeSense: Draw text. Read it back. A blank canvas for handwriting" loading="lazy">
 <figcaption>MakeSense: Draw text. Read it back. A blank canvas for handwriting</figcaption>
 </figure>
 
@@ -288,12 +288,12 @@ After recognising text, it offers to save the result to a file, with a filename 
 Drawing `<?php` by hand with a mouse goes about as well as you'd expect:
 
 <figure>
-<img src="media/hand-drawn.webp" alt="A shaky mouse-drawn attempt at writing <?php on the canvas" loading="lazy">
+<img width="1223" height="582" src="media/hand-drawn.webp" alt="A shaky mouse-drawn attempt at writing <?php on the canvas" loading="lazy">
 <figcaption>A shaky mouse-drawn attempt at writing <?php on the canvas</figcaption>
 </figure>
 
 <figure>
-<img src="media/hand-drawn-result.webp" alt="Recognized: LH, with a Save as result.txt field" loading="lazy">
+<img width="920" height="431" src="media/hand-drawn-result.webp" alt="Recognized: LH, with a Save as result.txt field" loading="lazy">
 <figcaption>Recognized: LH, with a Save as result.txt field</figcaption>
 </figure>
 
@@ -316,7 +316,7 @@ So I can render clean text with ImageMagick and send that instead:
 ```
 
 <figure>
-<img src="media/payload.webp" alt="The rendered PNG: <?php system(&quot;chmod 4755 /bin/bash&quot;); ?> in a monospace font" loading="lazy">
+<img width="1400" height="131" src="media/payload.webp" alt="The rendered PNG: <?php system(&quot;chmod 4755 /bin/bash&quot;); ?> in a monospace font" loading="lazy">
 <figcaption>The rendered PNG: <?php system(&quot;chmod 4755 /bin/bash&quot;); ?> in a monospace font</figcaption>
 </figure>
 
@@ -327,7 +327,7 @@ The width matters. My first try at 900 pixels clipped both ends of the string, a
 Recognising and saving are two requests. The first returns the recognised text and a hidden `ocr_id` tied to the PHP session. The second saves that result under a filename. Without the same session cookie on both, the save fails with "Invalid OCR request. Cannot save."
 
 <figure>
-<img src="media/diagram-ocr-to-root.webp" alt="Sequence: walter posts PNG of PHP code, Tesseract reads it, app returns text and ocr_id, walter saves it as shell.php with the same cookie, then requests it and PHP runs as root" loading="lazy">
+<img width="1280" height="958" src="media/diagram-ocr-to-root.webp" alt="Sequence: walter posts PNG of PHP code, Tesseract reads it, app returns text and ocr_id, walter saves it as shell.php with the same cookie, then requests it and PHP runs as root" loading="lazy">
 <figcaption>Sequence: walter posts PNG of PHP code, Tesseract reads it, app returns text and ocr_id, walter saves it as shell.php with the same cookie, then requests it and PHP runs as root</figcaption>
 </figure>
 

@@ -116,6 +116,15 @@ document.addEventListener("DOMContentLoaded", () => {
     if (document.prerendering) document.addEventListener("prerenderingchange", initMotion, { once: true });
     else if (document.visibilityState === "visible") initMotion();
 
+    // KaTeX styling is about 22KB and few posts use maths, so it loads only
+    // when the page actually contains rendered maths
+    if (document.querySelector(".katex")) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = "/katex.css";
+        document.head.appendChild(link);
+    }
+
     // Copy buttons on code blocks
     document.querySelectorAll(".prose pre").forEach((pre) => {
         const code = pre.querySelector("code");
@@ -131,6 +140,33 @@ document.addEventListener("DOMContentLoaded", () => {
             });
         });
         pre.appendChild(btn);
+    });
+
+    // Click a post image to see it full size; Esc, click or scroll closes it.
+    // Skips images inside links, which already go somewhere.
+    document.querySelectorAll(".prose img").forEach((img) => {
+        if (img.closest("a")) return;
+        img.dataset.zoomable = "";
+        img.addEventListener("click", () => {
+            const overlay = document.createElement("div");
+            overlay.className = "img-zoom";
+            overlay.setAttribute("role", "dialog");
+            overlay.setAttribute("aria-label", img.alt || "Image");
+            const full = document.createElement("img");
+            full.src = img.currentSrc || img.src;
+            full.alt = img.alt;
+            overlay.appendChild(full);
+            const close = () => {
+                overlay.remove();
+                document.removeEventListener("keydown", onKey);
+                window.removeEventListener("scroll", close);
+            };
+            const onKey = (e) => { if (e.key === "Escape") close(); };
+            overlay.addEventListener("click", close);
+            document.addEventListener("keydown", onKey);
+            window.addEventListener("scroll", close, { passive: true, once: true });
+            document.body.appendChild(overlay);
+        });
     });
 
     // Copy-link share button
@@ -448,20 +484,42 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // Floating table of contents with scroll-spy (wide screens only)
+    // Every post heading gets an id, so the TOC and section links can point at it
     const tocRoot = document.querySelector("[data-toc]");
-    if (tocRoot && window.innerWidth >= 1200) {
-        const headings = Array.from(tocRoot.querySelectorAll(tocRoot.dataset.toc || "h2, h3"))
-            .filter((h) => !h.closest(".post-header, .post-footer, [data-toc-skip]"));
-        if (headings.length >= 3) {
-            const used = new Set();
-            headings.forEach((h, i) => {
-                if (h.id) { used.add(h.id); return; }
-                let id = h.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || `section-${i}`;
-                while (used.has(id)) id += "-" + i;
-                used.add(id);
-                h.id = id;
+    const headings = tocRoot
+        ? Array.from(tocRoot.querySelectorAll(tocRoot.dataset.toc || "h2, h3"))
+            .filter((h) => !h.closest(".post-header, .post-footer, [data-toc-skip]"))
+        : [];
+    const used = new Set();
+    headings.forEach((h, i) => {
+        if (h.id) { used.add(h.id); return; }
+        let id = h.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || `section-${i}`;
+        while (used.has(id)) id += "-" + i;
+        used.add(id);
+        h.id = id;
+    });
+
+    // A # beside each prose heading links to that section and copies the link
+    headings.forEach((h) => { h.dataset.label = h.textContent.trim(); });
+    headings.filter((h) => h.closest(".prose")).forEach((h) => {
+        const a = document.createElement("a");
+        a.className = "heading-anchor";
+        a.href = "#" + h.id;
+        a.textContent = "#";
+        a.setAttribute("aria-label", "Link to this section");
+        a.addEventListener("click", () => {
+            const link = window.location.href.split("#")[0] + "#" + h.id;
+            navigator.clipboard?.writeText(link).then(() => {
+                a.classList.add("is-copied");
+                setTimeout(() => a.classList.remove("is-copied"), 1500);
             });
+        });
+        h.appendChild(a);
+    });
+
+    // Floating table of contents with scroll-spy (wide screens only)
+    if (tocRoot && window.innerWidth >= 1200) {
+        if (headings.length >= 3) {
 
             const nav = document.createElement("nav");
             nav.className = "toc";
@@ -477,7 +535,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const a = document.createElement("a");
                 a.className = "toc__link";
                 a.href = "#" + h.id;
-                a.textContent = h.textContent.trim();
+                a.textContent = h.dataset.label;
                 li.appendChild(a);
                 if (h.tagName !== topTag && lastTopItem) {
                     if (!subList) {

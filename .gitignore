@@ -8,3 +8,7 @@ report.html
 .env
 scripts/notion-*.py
 scripts/NOTION-PIPELINE.md
+
+# Lighthouse CI output
+.lighthouseci/
+lighthouse-report/

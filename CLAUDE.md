@@ -53,16 +53,17 @@ A minimalist personal blog and portfolio website built with **blargh**, a custom
    %>
    <%= render("../../_partials/post-header.html", { title, image, url }) %>
 
-   <h1 class="toc-header">Table of contents</h1>
-   <div class="toc">
-   %%toc%%
-   </div>
-
    Your post content here...
 
    <%= render("../../_partials/post-footer.html", { title, url }) %>
    ```
 5. Add header image (png or jpg) to `media/` subdirectory
+
+### Pull content from Notion
+The Notion API key lives in `.env` at the repo root (`NOTION_API_KEY=...`). `.env` is git-ignored: never commit or print it.
+- `python scripts/notion-fetch.py <page-url-or-id> [out.md]` dumps a page (recursively) as Markdown.
+- `scripts/notion-upload.py` is the Markdown-to-Notion uploader from the notion notes maker project; `scripts/NOTION-PIPELINE.md` documents it.
+- A page must be connected to the **Video Notes Pipeline** integration (page `...` menu → Connections), otherwise the API returns 404.
 
 ### Figures and videos
 If you are asked to add an image with caption, use:
@@ -118,9 +119,30 @@ Push to `main` on GitHub — `.github/workflows/deploy.yml` builds with `blargh`
 
 ## Special Markdown Features
 
-- `%%toc%%` - Auto-generate table of contents (wrap in `<div class="toc">%%toc%%</div>`)
+- Table of contents: the post page builds its own "On this page" sidebar from h2/h3. Do NOT add `<div class="toc">%%toc%%</div>`: it collides with the sidebar's `.toc` styling
 - `<q-l href="..."></q-l>` - Styled external links
 - Standard GitHub Flavored Markdown support
+
+## HackTheBox Writeups
+
+Add an `htb` object to the post's `meta.json` and the post header renders a Box Info card (difficulty, OS, released, retired) above the intro, via `_partials/htb-box.html`:
+
+```json
+"htb": { "difficulty": "Hard", "os": "Linux", "released": "2026-06-20", "retired": "2026-11-14" }
+```
+
+Dates are YYYY-MM-DD in UTC, as HackTheBox lists them. Difficulty is Easy, Medium, Hard or Insane, and each has its own colour.
+
+## Code Blocks
+
+Every fenced code block needs a language, and `scripts/check-code-blocks.cjs` enforces the rules below. It runs before every deploy and every commit (`.githooks/pre-commit`; enable once per clone with `git config core.hooksPath .githooks`). Run it yourself after writing a post: `node scripts/check-code-blocks.cjs`.
+
+- Terminal sessions (prompt, command, output): ```` ```terminal ````. The post must load the highlighter in its header: `require(path.resolve(path.dirname(inputPath), "../../_partials/hljs-terminal.js"));`
+- Every `terminal` block needs at least one known prompt: `❯ `, `user@host:dir$ `, `bash-5.2# `, `*Evil-WinRM* PS ...> `, `PS C:\...> `, `C:\...> `, `SQL> `, `mysql> `, `smb: \> `, `ligolo-ng » `, `[Agent : ...] » `, `msf6 > `, `meterpreter > `
+- A new prompt style: add it to `src/_partials/terminal-prompts.js` (shared by the highlighter and the check), never work around it
+- Pure output with no command: ```` ```text ````
+- Code and config files: their own language (`python`, `powershell`, `ini`, `yaml`), never `terminal`
+- Multi-line commands work: trailing `\` or a PowerShell backtick, `python3 -c "` ... `"`, and `<<EOF` heredocs
 
 ## Writing Guidelines
 

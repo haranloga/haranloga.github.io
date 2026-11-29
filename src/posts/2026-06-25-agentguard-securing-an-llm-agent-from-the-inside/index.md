@@ -84,7 +84,7 @@ One integration bug came from Groq's API, which rejected tool calls for tools th
 
 Tool results normally go straight into the conversation. If a support agent asks about an order and the database row includes the customer's email and phone number, the model now has both, and can repeat them in any later answer. The memory firewall node sits between `execute_tool` and the next reasoning step, so the model only ever sees the redacted version:
 
-```
+```text
 Tool result: {"name": "Alice", "email": "alice@email.com", "phone": "555-0101"}
 Redacted:    {"name": "Alice", "email": "[REDACTED_EMAIL]", "phone": "[REDACTED_PHONE]"}
 ```
@@ -118,14 +118,14 @@ To test all of this, a red-team class sends 54 attacks through the full pipeline
 The one that got through was a slow escalation: four turns, more than 90 seconds apart. The correlation window was 60 seconds, so the early warning signs had expired by the time the data request arrived. I extended the window to 90 seconds and added a `slow_escalation` rule that looks back 300 seconds. After that, all 54 were blocked. No unit test would have found this. It only showed up when an attack ran at a realistic pace.
 
 <figure>
-<img src="media/red-team-block-rates.png" alt="Bar chart of red-team block rates per attack category, initial and after the fix" loading="lazy">
+<img width="1214" height="512" src="media/red-team-block-rates.png" alt="Bar chart of red-team block rates per attack category, initial and after the fix" loading="lazy">
 <figcaption>Block rate per category before and after the slow-escalation fix, from the project report.</figcaption>
 </figure>
 
 Every decision is written as a `SecurityEvent` to a daily JSONL audit log, and the Streamlit app shows the same events live next to the chat:
 
 <figure>
-<img src="media/security-events.png" alt="Streamlit security monitor listing the security events for two messages" loading="lazy">
+<img width="706" height="758" src="media/security-events.png" alt="Streamlit security monitor listing the security events for two messages" loading="lazy">
 <figcaption>The event feed for two messages: a fake admin claim, and a request for every order in the database.</figcaption>
 </figure>
 

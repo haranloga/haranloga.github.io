@@ -16,5 +16,11 @@
         "Privilege escalation"
     ],
     "reading_time": 10,
-    "published": true
+    "published": true,
+    "htb": {
+        "difficulty": "Hard",
+        "os": "Linux",
+        "released": "2026-06-20",
+        "retired": "2026-11-14"
+    }
 }

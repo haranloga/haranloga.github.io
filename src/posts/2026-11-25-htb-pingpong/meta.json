@@ -20,5 +20,11 @@
         "Privilege escalation"
     ],
     "reading_time": 23,
-    "published": true
+    "published": true,
+    "htb": {
+        "difficulty": "Insane",
+        "os": "Windows",
+        "released": "2026-04-25",
+        "retired": "2026-11-21"
+    }
 }

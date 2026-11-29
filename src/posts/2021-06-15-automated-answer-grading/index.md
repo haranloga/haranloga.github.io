@@ -21,7 +21,7 @@ That module had two jobs. First, given a paragraph and a question, find the sent
 I used about 1,500 question and answer pairs from SQuAD, Stanford's question answering dataset. SQuAD is written for adults, so I also annotated about 500 pairs myself, from children's story and general knowledge books and simple Wikipedia articles about places and people. I used an open-source tool called QA Annotator for this. You paste in a paragraph, then type questions and select their answers:
 
 <figure>
-<img src="media/qa-annotator.png" alt="QA Annotator tool with a paragraph and fields for a question and answer" loading="lazy">
+<img width="425" height="449" src="media/qa-annotator.png" alt="QA Annotator tool with a paragraph and fields for a question and answer" loading="lazy">
 <figcaption>The QA Annotator tool used to build the children's dataset. It exports JSON, which I converted to CSV.</figcaption>
 </figure>
 
@@ -40,7 +40,7 @@ Each paragraph is split into sentences with TextBlob, and punctuation is removed
 The model predicts the index of the answering sentence. Every paragraph was treated as having 10 sentence slots. When a paragraph had fewer than 10 sentences, the empty slots got the worst possible values: a cosine distance of 1 and a Euclidean distance of 60.
 
 <figure>
-<img src="media/sentence-design.png" alt="Design diagram: preprocessing, feature extraction with root match, Euclidean and cosine features, then supervised model building" loading="lazy">
+<img width="769" height="470" src="media/sentence-design.png" alt="Design diagram: preprocessing, feature extraction with root match, Euclidean and cosine features, then supervised model building" loading="lazy">
 <figcaption>The sentence selection design from the report: preprocessing, the three features, then a supervised classifier.</figcaption>
 </figure>
 
@@ -60,7 +60,7 @@ The root match feature did the most work. It lifted logistic regression from 57.
 Knowing the sentence isn't enough to answer a child's question, so the second component extracts the answer span. SQuAD-style data only records where the answer starts, so I wrote an `add_end_idx` function to work out where each answer ends. The paragraph and question were then tokenised with the Hugging Face tokenizer, and the start and end positions converted from characters to tokens.
 
 <figure>
-<img src="media/answer-design.png" alt="Design diagram: paragraph and question tokenised with CLS and SEP tokens, embedded, passed to the pretrained model, then softmax over start and end positions" loading="lazy">
+<img width="672" height="453" src="media/answer-design.png" alt="Design diagram: paragraph and question tokenised with CLS and SEP tokens, embedded, passed to the pretrained model, then softmax over start and end positions" loading="lazy">
 <figcaption>The answer extraction design from the report. The report's diagram says BERT; the model used was DistilBERT base.</figcaption>
 </figure>
 

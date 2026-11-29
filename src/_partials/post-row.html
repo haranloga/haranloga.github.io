@@ -14,6 +14,6 @@
 <div>
 <h3 class="post-row__title"><% if (_m.pinned) { %><span class="post-row__pin" title="Featured">&#9733; </span><% } %><%= _m.title %></h3><% if (_m.description) { %>
 <p class="post-row__desc"><%= _m.description %></p><% } %>
-<div class="post-row__meta"><% if (_label) { %><span class="post-row__tag"><%= _m.category ? _label : render("./tag-label.html", { tag: _label }) %></span><% } %><% if (_label && _m.reading_time) { %><span class="dot-sep"></span><% } %><% if (_m.reading_time) { %><span><%= _m.reading_time %> min read</span><% } %></div>
+<div class="post-row__meta"><% if (_label) { %><span class="post-row__tag"><%= _m.category ? _label : render("./tag-label.html", { tag: _label }) %></span><% } %><% if (_m.htb && _m.htb.difficulty) { %><span class="dot-sep"></span><span class="post-row__diff box-info__diff--<%= String(_m.htb.difficulty).toLowerCase() %>"><%= _m.htb.difficulty %></span><% if (_m.htb.os) { %><span class="dot-sep"></span><span><%= _m.htb.os %></span><% } %><% } %><% if (_label && _m.reading_time) { %><span class="dot-sep"></span><% } %><% if (_m.reading_time) { %><span><%= _m.reading_time %> min read</span><% } %></div>
 </div>
 </a></li>

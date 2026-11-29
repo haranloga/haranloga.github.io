@@ -56,7 +56,7 @@ The domain is `ping.htb`, the host is DC1, and port 2179 (`vmrdp`) means Hyper-V
 
 This is also a cross-forest box, `ping.htb` trusts `pong.htb`, so from the start I keep a `krb5.conf` that knows about both realms, rather than discovering that need later and redoing every ticket:
 
-```terminal
+```ini
 [libdefaults]
     default_realm = PING.HTB
     dns_lookup_realm = false
@@ -120,7 +120,7 @@ Certificate Templates
 
 ESC13 is a certificate template whose issuance policy is linked to a group through an OID extension. Enrolling in the template and authenticating with the resulting certificate gets a Kerberos PAC carrying membership in that linked group, `TempWinRMAccess`, regardless of whether c.roberts is actually in it. `TempWinRMAccess` happens to be exactly the group DC1's WinRM service checks for, which is the whole reason a plain password-based TGT was never going to get a shell here.
 
-<img src="media/diagram-esc13.webp" alt="ESC13: a low-privilege user enrolls in a certificate template whose issuance policy carries an OID group-link to a privileged group; the CA stamps that OID into the issued certificate, and the KDC inserts the linked group into the Kerberos PAC at logon, granting membership without ever touching the group itself" loading="lazy">
+<img width="1000" height="558" src="media/diagram-esc13.webp" alt="ESC13: a low-privilege user enrolls in a certificate template whose issuance policy carries an OID group-link to a privileged group; the CA stamps that OID into the issued certificate, and the KDC inserts the linked group into the Kerberos PAC at logon, granting membership without ever touching the group itself" loading="lazy">
 
 Requesting a certificate from the template needs a bit of fixing: the default RPC transport tries a dynamic endpoint-mapper port and times out, so I pin it to the named-pipe transport with `-dc-host` and `-target-ip` together:
 
@@ -230,7 +230,7 @@ ligolo-ng » session
 Connection to 192.168.2.2 445 port [tcp/microsoft-ds] succeeded!
 ```
 
-<img src="media/diagram-network.webp" alt="Network: Kali reaches DC1 at 10.129.245.56; DC1 is dual-homed onto an internal Hyper-V switch at 192.168.2.0/24; DC2 (pong.htb) sits on that internal switch at 192.168.2.2, reached through a ligolo-ng tunnel via DC1" loading="lazy">
+<img width="1100" height="246" src="media/diagram-network.webp" alt="Network: Kali reaches DC1 at 10.129.245.56; DC1 is dual-homed onto an internal Hyper-V switch at 192.168.2.0/24; DC2 (pong.htb) sits on that internal switch at 192.168.2.2, reached through a ligolo-ng tunnel via DC1" loading="lazy">
 
 Both binary versions (agent/proxy) have to match exactly or the handshake fails silently, and `ligolo-proxy` needs a genuinely interactive terminal, not a piped one, since its console is itself a readline loop that exits the moment stdin hits EOF.
 
@@ -275,7 +275,7 @@ member: CN=S-1-5-21-2410575906-3092493790-2123333151-1124,CN=ForeignSecurityPrin
 
 Two members resolve to normal `ping.htb` accounts. The third comes back as a bare SID under `CN=ForeignSecurityPrincipals`, the container AD uses for a placeholder object representing an account from a trusted outside domain. A direct LSA RPC call (not `bloodyAD`, which doesn't resolve a foreign SID correctly here) against `dc2.pong.htb`'s own LSA policy resolves it:
 
-```terminal
+```python
 # impacket's lsat/lsad modules, over the lsarpc named pipe against dc2.pong.htb
 resp = lsat.hLsarLookupSids(dce, policyHandle, [sid], lsat.LSAP_LOOKUP_LEVEL.LsapLookupWksta)
 # -> pong\R.Martinelli
@@ -283,7 +283,7 @@ resp = lsat.hLsarLookupSids(dce, policyHandle, [sid], lsat.LSAP_LOOKUP_LEVEL.Lsa
 
 That SID belongs to `pong\R.Martinelli`, a real account in the other forest. BloodHound's own graph shows the same thing visually: two solid, resolved `ping.htb` users on `CA Managers`, and a plain "?" node for the one it never collected data on, since the collection only ran against `ping.htb`:
 
-<img src="media/bh-ca-managers.webp" alt="BloodHound graph: P.Paul and M.Wallace are MemberOf CA MANAGERS@PING.HTB with solid resolved user nodes; a third member shows as an unresolved '?' node, the foreign security principal that later resolves to pong\R.Martinelli" loading="lazy">
+<img width="900" height="562" src="media/bh-ca-managers.webp" alt="BloodHound graph: P.Paul and M.Wallace are MemberOf CA MANAGERS@PING.HTB with solid resolved user nodes; a third member shows as an unresolved '?' node, the foreign security principal that later resolves to pong\R.Martinelli" loading="lazy">
 
 This is the eventual bridge back into `ping.htb`, but I don't have any way to use it yet. I keep going on `pong.htb`'s own side first.
 
@@ -335,7 +335,7 @@ msDS-ManagedPassword.B64ENCODED: <blob>
 
 The managed password comes back as an `MSDS-MANAGEDPASSWORD_BLOB` structure, and this domain only accepts AES-based Kerberos logins for this account, so the raw NTLM hash alone isn't enough. Deriving the AES key from the blob directly with the standard string-to-key function fails every time with `PREAUTH_FAILED`, even with the correct salt (confirmed by reading the KDC's own `PA-ETYPE-INFO2` error field) and an RFC-3962-verified implementation. The fix, found by reading `gMSADumper.py`'s source rather than guessing further: the raw password bytes have to be decoded as UTF-16LE text first, then re-encoded as UTF-8, and *that* byte string is the real input to string-to-key:
 
-```terminal
+```python
 current_password = blob['CurrentPassword'][:-2]
 password_material = current_password.decode('utf-16-le', 'replace').encode('utf-8')
 key = string_to_key(Enctype.AES256, password_material, b'PONG.HTBhostpong_gmsa.pong.htb')
@@ -343,7 +343,7 @@ key = string_to_key(Enctype.AES256, password_material, b'PONG.HTBhostpong_gmsa.p
 
 With that key, `impacket-getTGT -aesKey` gets a real ticket for `Pong_gMSA$@PONG.HTB` on the first try.
 
-<img src="media/diagram-gmsa-takeover.webp" alt="Diagram: c.roberts owns IT@ping.htb, which owns gMSA Managers@pong.htb; ownership grants GenericAll; the group's scope is flipped from Global to Domain Local so it can hold a foreign member; c.roberts joins it and reads Pong_gMSA$'s msDS-ManagedPassword, which is then converted from a UTF-16LE blob into a usable AES Kerberos key" loading="lazy">
+<img width="1000" height="558" src="media/diagram-gmsa-takeover.webp" alt="Diagram: c.roberts owns IT@ping.htb, which owns gMSA Managers@pong.htb; ownership grants GenericAll; the group's scope is flipped from Global to Domain Local so it can hold a foreign member; c.roberts joins it and reads Pong_gMSA$'s msDS-ManagedPassword, which is then converted from a UTF-16LE blob into a usable AES Kerberos key" loading="lazy">
 
 ## A JEA bypass and a leaked password
 
@@ -364,7 +364,7 @@ ktutil:  quit
 
 A small `pypsrp` helper opens that connection over WinRM:
 
-```terminal
+```python
 with WSMan("dc1.ping.htb", auth="kerberos", ssl=False, port=5985) as wsman:
     with RunspacePool(wsman) as pool:
         ps = PowerShell(pool)
@@ -376,21 +376,21 @@ What comes back isn't a normal shell, it's a JEA (Just Enough Administration) en
 
 What actually works is wrapping that same call inside a script block for the call operator:
 
-```terminal
+```powershell
 & { powershell.exe -NoProfile -NonInteractive -Command "whoami" }
 ```
 
 JEA's command-visibility filter is evidently enforced at the point a bare command name is resolved by the parser, not once that call is nested inside `& { }`. That one syntax difference spawns a brand-new, completely unrestricted PowerShell process, and ConstrainedLanguage only ever applied to the JEA session itself, not to whatever it can spawn outside it. Through that bypass, reading `ConsoleHost_history.txt`, PowerShell's own plaintext command-history log, turns up a leftover line where someone built a credential object with a real password typed directly on the command line:
 
-```terminal
+```powershell
 & { powershell.exe -NoProfile -NonInteractive -Command "Get-Content 'C:\Users\Pong_gMSA$\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'" }
 ```
 
-```terminal
+```text
 pong\c.carlssen : <redacted>
 ```
 
-<img src="media/diagram-jea-bypass.webp" alt="Diagram of Phase 7: four Kerberos/GSSAPI plumbing fixes get a connection to the restricted JEA endpoint on DC1; an XXE attempt and a bare powershell.exe call both fail, but wrapping the same call inside the call operator's script block, & { powershell.exe ... }, spawns an unrestricted process; reading ConsoleHost_history.txt from Pong_gMSA$'s profile then leaks a plaintext PSCredential for pong\c.carlssen" loading="lazy">
+<img width="1000" height="558" src="media/diagram-jea-bypass.webp" alt="Diagram of Phase 7: four Kerberos/GSSAPI plumbing fixes get a connection to the restricted JEA endpoint on DC1; an XXE attempt and a bare powershell.exe call both fail, but wrapping the same call inside the call operator's script block, & { powershell.exe ... }, spawns an unrestricted process; reading ConsoleHost_history.txt from Pong_gMSA$'s profile then leaks a plaintext PSCredential for pong\c.carlssen" loading="lazy">
 
 A `getTGT` against `dc2.pong.htb` with that password confirms it's real.
 
@@ -430,7 +430,7 @@ CurrentUser: NT AUTHORITY\SYSTEM
 
 Two real gotchas here. Any file write performed by a process spawned through GodPotato's impersonation chain silently reports success but the file is gone moments later, because that token's logon session is transient; persistent writes have to happen from the outer `svc_sql` process instead, with GodPotato used only to capture command output. And spawning a second full `powershell.exe` host process nested *under* a GodPotato-impersonated process reliably kills the `xp_cmdshell`/TDS connection it's running through, across every invocation style tried, so each GodPotato call needs to stay single-level: one command or one pre-compiled binary, never another PowerShell host nested inside it. `user.txt`, on C.Carlssen's desktop, is read this way.
 
-<img src="media/diagram-rbcd-godpotato.webp" alt="Diagram of Phase 8: the leaked c.carlssen credential becomes a TGT, bloodyAD writes RBCD rights for Pong_gMSA$ onto svc_sql, S4U2Self/S4U2Proxy impersonates c.adam to get a service ticket, impacket-mssqlclient and xp_cmdshell get OS command execution as pong\svc_sql, and GodPotato.exe escalates that to NT AUTHORITY\SYSTEM" loading="lazy">
+<img width="1000" height="747" src="media/diagram-rbcd-godpotato.webp" alt="Diagram of Phase 8: the leaked c.carlssen credential becomes a TGT, bloodyAD writes RBCD rights for Pong_gMSA$ onto svc_sql, S4U2Self/S4U2Proxy impersonates c.adam to get a service ticket, impacket-mssqlclient and xp_cmdshell get OS command execution as pong\svc_sql, and GodPotato.exe escalates that to NT AUTHORITY\SYSTEM" loading="lazy">
 
 ## DCSync, and the real cross-forest bridge
 
@@ -515,7 +515,7 @@ With the template ESC1-exploitable, a certificate request naming `administrator@
 
 `root.txt` is on the Administrator desktop on DC1. Full compromise of both forests: `ping.htb` through this certificate chain, `pong.htb` earlier through RBCD and GodPotato.
 
-<img src="media/htb-solved.webp" alt="HTB PingPong machine marked as solved and retired" loading="lazy">
+<img width="694" height="444" src="media/htb-solved.webp" alt="HTB PingPong machine marked as solved and retired" loading="lazy">
 
 ## Takeaways
 

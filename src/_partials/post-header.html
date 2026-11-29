@@ -24,7 +24,7 @@
     }
     const _vtName = 'cover-' + _postDir.replace(/[^a-zA-Z0-9_-]/g, '');
 %><%= render("./header.html", { title, description: description ?? "", url, image: image ? url + image : null, extras: true, ogType: 'article', datePublished: date }) %>
-<article class="post" data-progress data-toc="h2, h3">
+<article class="post" data-progress data-toc="h2, h3"<% if (_cat) { %> data-category="<%= _slug(_cat) %>"<% } %>>
 <header class="post-header">
 <a href="/posts/" class="back-link"><span aria-hidden="true">&larr;</span> All writing</a><% if (_eyebrow) { %>
 <p class="post-eyebrow"><a href="<%= _eyebrowHref %>"><%= _cat ? _cat : render("./tag-label.html", { tag: _eyebrow }) %></a><% if (_cat && _isProject) { %><span class="post-eyebrow__sep" aria-hidden="true">/</span><a href="/projects/">Project</a><% } %></p><% } %>
@@ -43,5 +43,9 @@
 <picture><% if (_hasCoverWebp) { %><source srcset="<%= _coverWebp %>" type="image/webp"><% } %><img src="<%= image %>" alt="<%= _cap || title %>" fetchpriority="high" decoding="async"<% if (_coverW) { %> width="<%= _coverW %>" height="<%= _coverH %>"<% } %><% if (_postDir) { %> style="view-transition-name: <%= _vtName %>"<% } %>></picture><% } %><% if (_cap) { %>
 <figcaption><%= _cap %></figcaption><% } %>
 </figure><% } %>
-<div class="prose">
+<div class="prose"><%
+    // HackTheBox writeups: Box Info card from the post's own meta.json "htb" object
+    const _metaFile = _postDir ? _path.resolve(inputPath, '../..', 'posts', _postDir, 'meta.json') : '';
+    const _box = _metaFile && _fs.existsSync(_metaFile) ? JSON.parse(_fs.readFileSync(_metaFile, 'utf8')).htb : null;
+%><% if (_box) { %><%= render("./htb-box.html", { box: _box }) %><% } %>
 

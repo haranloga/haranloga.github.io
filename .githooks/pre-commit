@@ -1,0 +1,9 @@
+#!/bin/sh
+# Blocks a commit that would publish broken code blocks, images or links.
+# Enable once per clone: git config core.hooksPath .githooks
+# Skip in an emergency with: git commit --no-verify
+# (Lighthouse runs only on deploy; it takes about a minute.)
+set -e
+node scripts/check-code-blocks.cjs
+npx --no-install blargh --in src --out html >/dev/null
+node scripts/check-links.cjs

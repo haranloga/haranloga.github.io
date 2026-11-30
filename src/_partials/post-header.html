@@ -48,7 +48,7 @@
         const _idx = _parts.findIndex(p => p.directory === _postDir);
         if (_parts.length > 1 && _idx >= 0) _series = { name: _meta.series, parts: _parts, idx: _idx };
     }
-%><%= render("./header.html", { title, description: description ?? "", url, image: image ? url + image : null, extras: true, ogType: 'article', datePublished: date, dateModified: _updated, noindex: _meta.published === false }) %>
+%><%= render("./header.html", { title, description: description ?? "", url, image: image ? url + image : null, extras: true, ogType: 'article', datePublished: date, dateModified: _updated, noindex: _meta.published === false, markdown: _postDir && _meta.published === true && _meta.listed !== false ? url + 'index.md' : null }) %>
 <article class="post" data-progress data-toc="h2, h3"<% if (_cat) { %> data-category="<%= _slug(_cat) %>"<% } %>>
 <header class="post-header">
 <a href="/posts/" class="back-link"><span aria-hidden="true">&larr;</span> All writing</a><% if (_eyebrow) { %>

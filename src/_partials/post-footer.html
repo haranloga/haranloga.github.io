@@ -39,7 +39,7 @@
     let _pmeta = {};
     try { _pmeta = JSON.parse(_fs.readFileSync(_path.join(_postFolder, 'meta.json'), 'utf8')); } catch (e) { _pmeta = {}; }
     // MITRE ATT&CK mapping: meta.json "attack": [{ tactic, id, name, how }]
-    const { text: _text, links: _links, escape: _esc } = require(_path.resolve(inputPath, '..', 'post-extras.js'));
+    const { text: _text, links: _links, escape: _esc, citation: _citation } = require(_path.resolve(inputPath, '..', 'post-extras.js'));
     const _attack = Array.isArray(_pmeta.attack) ? _pmeta.attack.filter(t => t && t.id) : [];
     const _attackUrl = (id) => /^T\d{4}(\.\d{3})?$/.test(String(id).trim()) ? 'https://attack.mitre.org/techniques/' + String(id).trim().replace('.', '/') + '/' : '';
     // References: every outside link in the post body (see post-extras.js)
@@ -49,6 +49,12 @@
     const _secCats = ['CTF Writeups', 'AI Security', 'Application Security', 'Cloud Security', 'Malware & Integrity', 'DevSecOps & MLOps'];
     const _disclaim = typeof _pmeta.disclaimer === 'boolean' ? _pmeta.disclaimer : _secCats.includes(_pmeta.category);
     const _editUrl = _curSlug ? 'https://github.com/haranloga/haranloga.github.io/edit/main/src/posts/' + _curSlug + '/index.md' : '';
+    // Markdown copy of this post for /llms.txt (published, listed posts only)
+    if (_curSlug && _pmeta.published === true && _pmeta.listed !== false) {
+        require(_path.resolve(inputPath, '..', 'ai-files.js')).writePage({ srcFile: _path.join(_postFolder, 'index.md'), outputPath, kind: 'posts', dir: _curSlug, pageUrl: url, meta: _pmeta, date: _pmeta.date });
+    }
+    // "Cite this post"; meta.json "cite": false turns it off
+    const _cite = _pmeta.title && _pmeta.date && _pmeta.cite !== false ? _citation({ title: _pmeta.title, date: _pmeta.date, url, slug: _curSlug }) : null;
 %><% if (_attack.length) { %>
 <h2 id="mitre-attck">MITRE ATT&amp;CK mapping</h2>
 <div class="table-wrap">
@@ -64,6 +70,11 @@
 <ol><% for (const r of _refs) { %>
 <li><a href="<%= _esc(r.href) %>"><%= _esc(r.text) %></a> <span class="references__host"><%= _esc(r.host) %></span></li><% } %>
 </ol>
+</details><% } %><% if (_cite) { %>
+<details class="references cite">
+<summary><span class="references__title">Cite this post</span></summary>
+<p class="cite__text"><%= _esc(_cite.text) %></p>
+<pre class="cite__bib"><code class="language-text"><%= _esc(_cite.bibtex) %></code></pre>
 </details><% } %></div>
 <footer class="post-footer">
 <div class="post-footer__row"><% if (_tags.length) { %>

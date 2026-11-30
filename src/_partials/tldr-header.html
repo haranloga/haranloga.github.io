@@ -19,7 +19,7 @@
     const _topicCount = _topics.filter(t => t.name).length;
     // Only a dated, published week is listed and indexed
     const _hidden = _meta.published !== true || !_isDate;
-%><%= render("./header.html", { title: _title + ' - TL;DR', description: _desc || (_isDate ? 'What I read in the week of ' + _fmt(_week) + '.' : 'What I read this week.'), url, extras: true, ogType: 'article', datePublished: _isDate ? _week : undefined, noindex: _hidden }) %>
+%><%= render("./header.html", { title: _title + ' - TL;DR', description: _desc || (_isDate ? 'What I read in the week of ' + _fmt(_week) + '.' : 'What I read this week.'), url, extras: true, ogType: 'article', datePublished: _isDate ? _week : undefined, noindex: _hidden, markdown: _hidden ? null : url + 'index.md' }) %>
 <article class="post tldr-page" data-progress data-toc="h2, h3">
 <header class="post-header">
 <a href="/tldr/" class="back-link"><span aria-hidden="true">&larr;</span> All TL;DRs</a>

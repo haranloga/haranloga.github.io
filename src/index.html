@@ -5,6 +5,10 @@
     // Projects get their own section, so the writing list only shows everything else
     const writing = posts.filter(p => !isProject(p));
     const latest = writing.slice(0, 5);
+    // "Start with these": pinned posts that aren't already in Latest writing.
+    // Shown once there are enough posts for it not to repeat the list below.
+    const _latestDirs = new Set(latest.map(p => p.directory));
+    const favourites = writing.filter(p => p.meta.pinned && !_latestDirs.has(p.directory)).slice(0, 5);
     const projects = posts.filter(isProject).slice(0, 3);
 
     const channel = {
@@ -21,7 +25,7 @@
 
     // blargh only templates .html/.md/.css/.js, so the sitemap is written from here
     const _today = new Date().toISOString().slice(0, 10);
-    const _pages = [["/", "1.0"], ["/about/", "0.9"], ["/posts/", "0.8"], ["/projects/", "0.7"], ["/tldr/", "0.6"], ["/tags/", "0.5"]]
+    const _pages = [["/", "1.0"], ["/about/", "0.9"], ["/posts/", "0.8"], ["/start/", "0.8"], ["/projects/", "0.7"], ["/tldr/", "0.6"], ["/tags/", "0.5"]]
         .map(([p, pr]) => `<url><loc>${url}${p}</loc><lastmod>${_today}</lastmod><priority>${pr}</priority></url>`);
     const _postUrls = posts.map(p => `<url><loc>${url}/posts/${p.directory}/</loc><lastmod>${p.meta.updated && p.meta.updated > p.meta.date ? p.meta.updated : p.meta.date}</lastmod><priority>0.7</priority></url>`);
     // Weekly TL;DRs (src/tldr/YYYY-MM-DD/)
@@ -31,15 +35,28 @@
         require("path").resolve(require("path").dirname(outputPath), "sitemap.xml"),
         `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${_pages.concat(_postUrls, _weekUrls).join("\n")}\n</urlset>\n`
     );
+    // llms.txt and a Markdown copy of every post and week (see _partials/ai-files.js)
+    const _path = require("path");
+    const _weeks = metas("./tldr").filter(w => w.meta.published === true && /^\d{4}-\d{2}-\d{2}$/.test(w.directory)).sort((a, b) => b.directory.localeCompare(a.directory));
+    const stats = require(_path.resolve(_path.dirname(inputPath), "_partials", "ai-files.js")).write({
+        srcDir: _path.dirname(inputPath),
+        outDir: _path.dirname(outputPath),
+        url,
+        site: { name: "Araharan Loganayagam", description },
+        posts,
+        weeks: _weeks,
+    });
+    const _n = (x) => x.toLocaleString("en-US");
 %>
 <%= render("./_partials/header.html", { title, description, url }) %>
 
 <section class="hero">
 <h1 class="hero-title reveal-1">Security engineer for software and AI systems, from code to cloud.</h1>
 <p class="hero-lead reveal-2">I'm <strong>Araharan Loganayagam</strong>. I started in backend engineering, and now I secure the whole path: the application, the CI/CD and ML pipelines, the cloud it runs on, and the AI features on top.</p>
+<p class="hero-lead hero-lead--links reveal-2">Here I write up <a href="/posts/?category=ctf-writeups">HackTheBox machines</a>, share <a href="/projects/">security projects</a>, and post a <a href="/tldr/">weekly TL;DR</a> of what I read.</p>
 <div class="hero-actions reveal-3">
-<% if (latest.length) { %><a href="/posts/" class="btn btn-primary">Read the writing</a>
-<a href="/about/" class="btn btn-ghost">About me <span class="arrow" aria-hidden="true">&rarr;</span></a><% } else if (projects.length) { %><a href="/projects/" class="btn btn-primary">See my projects</a>
+<% if (latest.length) { %><a href="/start/" class="btn btn-primary">Start here</a>
+<a href="/posts/" class="btn btn-ghost">All writing <span class="arrow" aria-hidden="true">&rarr;</span></a><% } else if (projects.length) { %><a href="/projects/" class="btn btn-primary">See my projects</a>
 <a href="/about/" class="btn btn-ghost">About me <span class="arrow" aria-hidden="true">&rarr;</span></a><% } else { %><a href="/about/" class="btn btn-primary">About me</a>
 <a href="https://github.com/haranloga" class="btn btn-ghost" rel="me noopener">GitHub <span class="arrow" aria-hidden="true">&rarr;</span></a><% } %>
 </div>
@@ -79,5 +96,17 @@
 </ul><% } else { %>
 <div class="empty-state"><strong>Nothing here yet.</strong>My first posts are in progress. You can follow along via <a href="/rss.xml">RSS</a> or <a href="https://www.linkedin.com/in/dream4ip/">LinkedIn</a>.</div><% } %>
 </section><% } %>
+<% if (favourites.length) { %>
+<section class="section" aria-labelledby="favourites-title">
+<div class="section-head">
+<h2 class="section-title" id="favourites-title">Start with these</h2>
+<a href="/start/" class="text-link">Start here <span class="arrow" aria-hidden="true">&rarr;</span></a>
+</div>
+<ul class="post-rows"><% for (const post of favourites) { %>
+<%= render("./_partials/post-row.html", { post }) %><% } %>
+</ul>
+</section><% } %>
+<% if (stats.posts) { %>
+<p class="site-stats"><%= _n(stats.posts) %> post<%= stats.posts === 1 ? '' : 's' %><% if (stats.weeks) { %>, <%= _n(stats.weeks) %> weekly TL;DR<%= stats.weeks === 1 ? '' : 's' %><% } %>, <%= _n(stats.words) %> words<% if (stats.since) { %>, since <%= stats.since.slice(0, 4) %><% } %>.</p><% } %>
 
 <%= render("./_partials/footer.html") %>

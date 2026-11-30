@@ -116,4 +116,28 @@ function weekTopics(md) {
     return out.map((t) => ({ name: String(t.name).replace(/\s+/g, " ").trim(), items: t.items })).filter((t) => t.items.length);
 }
 
-module.exports = { text, links, escape, weekTopics };
+// "Cite this post": a plain citation and a BibTeX entry, from meta.json
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function citation({ title, date, url, slug, author = "Loganayagam, Araharan" }) {
+    const [y, m] = String(date || "").split("-");
+    const mon = MONTHS[+m - 1] || "";
+    const t = String(title || "").replace(/\s+/g, " ").trim();
+    const words = String(slug || "").replace(/^\d{4}-\d{2}-\d{2}-/, "").split("-").filter(Boolean).slice(0, 3).join("");
+    const key = ("loganayagam" + (y || "") + words).toLowerCase().replace(/[^a-z0-9]/g, "");
+    const bib = (s) => String(s).replace(/([&%$#_{}])/g, "\\$1");
+    return {
+        text: `${author}. (${mon ? mon + " " : ""}${y || ""}). ${t}. haranloga.github.io. ${url}`,
+        bibtex: [
+            `@article{${key},`,
+            `  title   = {${bib(t)}},`,
+            `  author  = {${author}},`,
+            `  journal = {haranloga.github.io},`,
+            `  year    = {${y || ""}},`,
+            mon ? `  month   = {${mon}},` : null,
+            `  url     = {${url}}`,
+            `}`,
+        ].filter((l) => l !== null).join("\n"),
+    };
+}
+
+module.exports = { text, links, escape, weekTopics, citation };

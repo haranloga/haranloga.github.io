@@ -13,5 +13,6 @@
         "kubectl"
     ],
     "reading_time": 12,
-    "published": true
+    "published": true,
+    "pinned": true
 }

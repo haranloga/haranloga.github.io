@@ -1,0 +1,34 @@
+<% meta("../meta.json") %><% meta() %><%
+    url = url + "/start/";
+    // Sections and posts come from meta.json "sections"; a slug that isn't a
+    // published post is skipped, and an empty section isn't shown
+    const { escape: _esc } = require(require('path').resolve(inputPath, '..', '..', '_partials', 'post-extras.js'));
+    const _posts = metas("../posts").filter(p => p.meta.published && p.meta.listed !== false);
+    const _bySlug = Object.fromEntries(_posts.map(p => [p.directory, p]));
+    const _sections = (Array.isArray(sections) ? sections : [])
+        .map(s => ({ ...s, items: (Array.isArray(s.posts) ? s.posts : []).filter(x => x && _bySlug[x.slug]).map(x => ({ post: _bySlug[x.slug], pitch: x.pitch || _bySlug[x.slug].meta.description || '' })) }))
+        .filter(s => s.items.length);
+    const _slug = (s) => String(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+%>
+<%= render("../_partials/header.html", { title, description, url }) %>
+
+<header class="page-header">
+<h1 class="page-title reveal">Start here</h1>
+<p class="page-lead reveal-1">New here? These are the posts I'd start with, grouped by theme. For everything else, see <a href="/posts/">all writing</a>, browse by <a href="/tags/">topic</a>, or read the <a href="/tldr/">weekly TL;DR</a>.</p>
+</header>
+<% if (_sections.length > 1) { %>
+<nav class="start-contents reveal-2" aria-label="Themes"><% for (const s of _sections) { %><a href="#<%= _slug(s.name) %>" class="chip"><%= _esc(s.name) %></a><% } %></nav><% } %>
+<% for (const s of _sections) { %>
+<section class="section start-section" id="<%= _slug(s.name) %>" aria-labelledby="<%= _slug(s.name) %>-title">
+<div class="section-head"><h2 class="section-title" id="<%= _slug(s.name) %>-title"><%= _esc(s.name) %></h2></div><% if (s.blurb) { %>
+<p class="start-section__blurb"><%= _esc(s.blurb) %></p><% } %>
+<ul class="start-list"><% for (const it of s.items) { %>
+<li><a href="/posts/<%= it.post.directory %>/" class="start-item">
+<span class="start-item__title"><%= _esc(it.post.meta.title) %></span>
+<span class="start-item__pitch"><%= _esc(it.pitch) %></span><% if (it.post.meta.reading_time) { %>
+<span class="start-item__meta"><%= it.post.meta.reading_time %> min read</span><% } %>
+</a></li><% } %>
+</ul>
+</section><% } %>
+
+<%= render("../_partials/footer.html") %>

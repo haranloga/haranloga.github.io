@@ -167,6 +167,14 @@ In templates, don't put output inside a callback (`arr.forEach(x => { %>...<% })
 
 Page and post titles use the Newsreader serif (`--font-serif`); everything else is Inter. `/` or Ctrl/Cmd+K opens search from any page.
 
+## Start here, favourites, citations, llms.txt
+
+- `/start/` is curated from `src/start/meta.json` `sections` ({ name, blurb, posts: [{ slug, pitch }] }); unpublished slugs are skipped. Linked from the homepage hero button and the footer.
+- `"pinned": true` posts: star in lists, and a homepage "Start with these" block for pinned posts not already in the latest five.
+- Every post ends with a "Cite this post" box (plain citation and BibTeX, from `post-extras.js` `citation`); `"cite": false` turns it off.
+- `_partials/ai-files.js`: `write()` (called from `src/index.html`) writes `/llms.txt` and returns the homepage stats line (posts, weeks, words, since); `writePage()` (called from post and week footers) writes each page's Markdown copy to `<page>/index.md`, linked as `rel="alternate" type="text/markdown"`. In a partial, `outputPath` is the partial's own path, so pages are found from the site root.
+- About has a copyable third-person "Short bio" (`data-copy-text="#bio-text"`).
+
 ## Weekly TL;DR
 
 `/tldr/` (menu: TL;DR) lists one post per week from `src/tldr/YYYY-MM-DD/` (the Monday). Start one with `node scripts/new-tldr.cjs`. Each week has `meta.json` (title, description, tags, published) and `index.md` with `## Topic` sections and `### [Title](url)` items, rendered by `_partials/tldr-header.html` and `tldr-footer.html`. `src/tldr/index.html` reads those headings to list each week's topics and items, and reuses `listing-controls.html` for search and tag filtering. Weeks are in the sitemap, not the RSS feed. Details: WRITING-GUIDE.md section 14.

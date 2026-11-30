@@ -423,6 +423,13 @@ The pre-commit check refuses a published week (`"published": true`) that:
 
 Unpublished weeks are left out of the TL;DR page and the sitemap and marked `noindex`, but like drafts they're online at their URL once pushed.
 
+## 12b. After publishing: Start here and favourites
+
+- **Start here** (`/start/`): a hand-picked list by theme, in `src/start/meta.json` under `sections`. When a new post is one of your best on its theme, add it there with a one-line `pitch` (what the reader gets, under about 20 words). A new theme is a new section with a `name` and `blurb`. Slugs that aren't published are skipped.
+- **Favourites**: `"pinned": true` in a post's `meta.json` gives it a star in lists, and the homepage shows pinned posts in a "Start with these" block once they're no longer among the latest five. Keep it to your 3 to 5 best.
+- **Cite this post** appears on every post automatically. Turn it off with `"cite": false` (for a short note, say).
+- **llms.txt and Markdown copies** are automatic: every published post and week gets a plain Markdown copy at its URL + `index.md`, listed in `/llms.txt` for AI tools. Write the `description` well: it's the summary there too.
+
 ## 13. Updating a published post
 
 - Fix typos freely, without changing anything else.

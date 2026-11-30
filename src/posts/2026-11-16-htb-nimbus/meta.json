@@ -66,5 +66,6 @@
             "name": "Escape to Host",
             "how": "Mounting the host disk from the privileged container"
         }
-    ]
+    ],
+    "pinned": true
 }

@@ -208,6 +208,19 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 
+    // Copy the text of another element: <button data-copy-text="#id">
+    document.querySelectorAll("[data-copy-text]").forEach((btn) => {
+        const label = btn.textContent;
+        btn.addEventListener("click", () => {
+            const target = document.querySelector(btn.dataset.copyText);
+            if (!target || !navigator.clipboard) return;
+            navigator.clipboard.writeText(target.innerText.trim()).then(() => {
+                btn.textContent = "Copied";
+                setTimeout(() => { btn.textContent = label; }, 1600);
+            });
+        });
+    });
+
     // Share buttons are <button>s so URL-based content blockers don't hide them
     const shareTargets = {
         linkedin: (u) => `https://www.linkedin.com/sharing/share-offsite/?url=${u}`,

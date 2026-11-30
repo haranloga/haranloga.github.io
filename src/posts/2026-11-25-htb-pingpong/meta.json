@@ -113,5 +113,6 @@
             "name": "Pass the Ticket",
             "how": "PKINIT TGT for Administrator on DC1"
         }
-    ]
+    ],
+    "pinned": true
 }

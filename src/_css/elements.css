@@ -3187,3 +3187,114 @@ img.img-loaded {
 .tldr-page .prose h3 {
     overflow-wrap: anywhere;
 }
+
+/* ==========================================================================
+   Start here (/start/)
+   ========================================================================== */
+.page-lead a {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+}
+
+.start-contents {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.5rem;
+}
+
+.start-section {
+    scroll-margin-top: 84px;
+}
+
+.start-section__blurb {
+    margin: -0.4rem 0 1rem;
+    font-size: 0.925rem;
+    color: var(--fg-muted);
+}
+
+.start-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.6rem;
+}
+
+.start-item {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.95rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.start-item:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+}
+
+.start-item__title {
+    font-weight: 600;
+    color: var(--fg);
+    overflow-wrap: anywhere;
+}
+
+.start-item__pitch {
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: var(--fg-muted);
+}
+
+.start-item__meta {
+    font-size: 0.8rem;
+    color: var(--fg-subtle);
+}
+
+/* Homepage: links in the intro, and the stats line at the end */
+.hero-lead--links {
+    margin-top: 0.9rem;
+}
+
+.hero-lead--links a {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+}
+
+.hero-lead--links a:hover {
+    color: var(--accent);
+}
+
+.site-stats {
+    margin-top: 3rem;
+    font-size: 0.85rem;
+    color: var(--fg-subtle);
+    text-align: center;
+}
+
+/* About: the copyable short bio */
+.bio-card {
+    margin: 1rem 0 0.75rem;
+    padding: 1rem 1.25rem;
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev);
+    color: var(--fg);
+    line-height: 1.7;
+}
+
+/* Cite this post */
+.cite__text {
+    font-size: 0.9rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}

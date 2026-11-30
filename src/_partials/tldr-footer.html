@@ -6,6 +6,11 @@
     const _i = _all.findIndex(w => w.directory === _week);
     const _older = _i >= 0 && _i < _all.length - 1 ? _all[_i + 1] : null;
     const _newer = _i > 0 ? _all[_i - 1] : null;
+    // Markdown copy of this week for /llms.txt (published, dated weeks only)
+    if (_i >= 0) {
+        const _p = require('path');
+        require(_p.resolve(inputPath, '..', 'ai-files.js')).writePage({ srcFile: _p.resolve(inputPath, '../..', 'tldr', _week, 'index.md'), outputPath, kind: 'tldr', dir: _week, pageUrl: url, meta: _all[_i].meta, date: _week });
+    }
     const _wk = (d) => { const _m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const [y, m, dd] = d.split('-'); return _m[+m - 1] + ' ' + (+dd) + ', ' + y; };
 %></div>
 <footer class="post-footer"><% if (_older || _newer) { %>

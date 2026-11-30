@@ -142,30 +142,55 @@ document.addEventListener("DOMContentLoaded", () => {
         pre.appendChild(btn);
     });
 
-    // Click a post image to see it full size; Esc, click or scroll closes it.
-    // Skips images inside links, which already go somewhere.
-    document.querySelectorAll(".prose img").forEach((img) => {
+    // Click (or Enter/Space on) a post image or the cover to see it full size;
+    // Esc, click or scroll closes it. Skips images inside links, which already
+    // go somewhere. For a <picture>, the zoom shows the largest srcset file,
+    // not the phone-size one the page may have loaded.
+    const largestSrc = (img) => {
+        const source = img.closest("picture")?.querySelector("source[srcset]");
+        if (!source) return img.currentSrc || img.src;
+        const best = source.srcset.split(",")
+            .map((s) => s.trim().split(/\s+/))
+            .map(([url, w]) => ({ url, w: parseInt(w, 10) || 0 }))
+            .sort((a, b) => b.w - a.w)[0];
+        return best ? new URL(best.url, img.baseURI).href : img.currentSrc || img.src;
+    };
+    document.querySelectorAll(".prose img, .post-cover img").forEach((img) => {
         if (img.closest("a")) return;
         img.dataset.zoomable = "";
-        img.addEventListener("click", () => {
+        img.tabIndex = 0;
+        img.setAttribute("role", "button");
+        img.setAttribute("aria-label", "Enlarge image" + (img.alt ? ": " + img.alt : ""));
+        const open = () => {
             const overlay = document.createElement("div");
             overlay.className = "img-zoom";
             overlay.setAttribute("role", "dialog");
+            overlay.setAttribute("aria-modal", "true");
             overlay.setAttribute("aria-label", img.alt || "Image");
+            overlay.tabIndex = -1;
             const full = document.createElement("img");
-            full.src = img.currentSrc || img.src;
+            full.src = largestSrc(img);
             full.alt = img.alt;
             overlay.appendChild(full);
             const close = () => {
                 overlay.remove();
                 document.removeEventListener("keydown", onKey);
                 window.removeEventListener("scroll", close);
+                img.focus({ preventScroll: true });
             };
             const onKey = (e) => { if (e.key === "Escape") close(); };
             overlay.addEventListener("click", close);
             document.addEventListener("keydown", onKey);
             window.addEventListener("scroll", close, { passive: true, once: true });
             document.body.appendChild(overlay);
+            overlay.focus({ preventScroll: true });
+        };
+        img.addEventListener("click", open);
+        img.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                open();
+            }
         });
     });
 
@@ -370,7 +395,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     terms.every((t) => haystack.includes(t)) &&
                     (!state.category || item.dataset.category === state.category) &&
                     (!state.tag || tags.includes(state.tag)) &&
-                    (!state.type || item.dataset.type === state.type);
+                    (!state.type || (item.dataset.type || "article") === state.type);
                 (item.closest("li") || item).hidden = !match;
                 if (match) visible++;
             });
@@ -505,13 +530,31 @@ document.addEventListener("DOMContentLoaded", () => {
             location.href = "/posts/#search";
         }
     });
-    if (location.hash === "#search") {
+    // Arriving at, or clicking the header's search icon on, /posts/#search
+    const focusSearchFromHash = () => {
+        if (location.hash !== "#search") return;
         const search = document.querySelector("[data-search-input]");
         if (search) {
             search.focus();
             history.replaceState(null, "", location.pathname + location.search);
         }
-    }
+    };
+    focusSearchFromHash();
+    window.addEventListener("hashchange", focusSearchFromHash);
+
+    // Printing shows collapsed References too
+    window.addEventListener("beforeprint", () => {
+        document.querySelectorAll("details.references:not([open])").forEach((d) => {
+            d.open = true;
+            d.dataset.printOpened = "";
+        });
+    });
+    window.addEventListener("afterprint", () => {
+        document.querySelectorAll("details.references[data-print-opened]").forEach((d) => {
+            d.open = false;
+            delete d.dataset.printOpened;
+        });
+    });
 
     // Every post heading gets an id, so the TOC and section links can point at it
     const tocRoot = document.querySelector("[data-toc]");

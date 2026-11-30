@@ -14,7 +14,7 @@
     };
     rss("./rss.xml", channel, posts.map((p) => ({
         title: p.meta.title,
-        description: p.meta.description,
+        description: p.meta.description || p.meta.title,
         pubdate: p.meta.date,
         url: channel.url + `/posts/${p.directory}/`
     })));

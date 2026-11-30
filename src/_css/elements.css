@@ -1098,8 +1098,15 @@ a.chip:hover {
 }
 
 /* Post images open full size on click (components.js) */
-.prose img[data-zoomable] {
+.prose img[data-zoomable],
+.post-cover img[data-zoomable] {
     cursor: zoom-in;
+}
+
+.prose img[data-zoomable]:focus-visible,
+.post-cover img[data-zoomable]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
 }
 
 .img-zoom {
@@ -1109,8 +1116,10 @@ a.chip:hover {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 2rem;
-    background: rgba(0, 0, 0, 0.88);
+    padding: clamp(0.5rem, 3vw, 2rem);
+    background: rgba(0, 0, 0, 0.92);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
     cursor: zoom-out;
     animation: img-zoom-in 0.18s ease;
 }
@@ -2358,6 +2367,11 @@ img.img-loaded {
 
     .site-nav__link {
         padding: 0.4rem 0.35rem;
+    }
+
+    /* No room for the search icon; the Writing page has its own search box */
+    .nav-search {
+        display: none;
     }
 }
 

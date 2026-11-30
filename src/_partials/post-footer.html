@@ -39,44 +39,30 @@
     let _pmeta = {};
     try { _pmeta = JSON.parse(_fs.readFileSync(_path.join(_postFolder, 'meta.json'), 'utf8')); } catch (e) { _pmeta = {}; }
     // MITRE ATT&CK mapping: meta.json "attack": [{ tactic, id, name, how }]
-    const _attack = Array.isArray(_pmeta.attack) ? _pmeta.attack : [];
-    const _attackUrl = (id) => 'https://attack.mitre.org/techniques/' + String(id).replace('.', '/') + '/';
-    // References: every outside link in the post body, in order of first use.
-    // Code blocks are skipped, and so are lab addresses (IPs, *.htb).
+    const { text: _text, links: _links, escape: _esc } = require(_path.resolve(inputPath, '..', 'post-extras.js'));
+    const _attack = Array.isArray(_pmeta.attack) ? _pmeta.attack.filter(t => t && t.id) : [];
+    const _attackUrl = (id) => /^T\d{4}(\.\d{3})?$/.test(String(id).trim()) ? 'https://attack.mitre.org/techniques/' + String(id).trim().replace('.', '/') + '/' : '';
+    // References: every outside link in the post body (see post-extras.js)
     let _refs = [];
-    try {
-        const _src = _fs.readFileSync(_path.join(_postFolder, 'index.md'), 'utf8')
-            .replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm, '')
-            .replace(/`[^`\n]*`/g, '');
-        const _seen = new Set();
-        const _clean = (t) => String(t).replace(/<[^>]+>/g, '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
-        const _re = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|<a\s[^>]*href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
-        let _m;
-        while ((_m = _re.exec(_src))) {
-            const href = _m[2] || _m[3];
-            const text = _clean(_m[1] || _m[4]) || href;
-            let host = '';
-            try { host = new URL(href).hostname; } catch (e) { continue; }
-            if (/^[\d.]+$/.test(host) || /\.htb$/i.test(host) || host === 'localhost' || _seen.has(href)) continue;
-            _seen.add(href);
-            _refs.push({ href, text, host: host.replace(/^www\./, '') });
-        }
-    } catch (e) { _refs = []; }
+    try { _refs = _links(_fs.readFileSync(_path.join(_postFolder, 'index.md'), 'utf8')); } catch (e) { _refs = []; }
+    // Education-only note on security posts; meta.json "disclaimer": true/false overrides
+    const _secCats = ['CTF Writeups', 'AI Security', 'Application Security', 'Cloud Security', 'Malware & Integrity', 'DevSecOps & MLOps'];
+    const _disclaim = typeof _pmeta.disclaimer === 'boolean' ? _pmeta.disclaimer : _secCats.includes(_pmeta.category);
     const _editUrl = _curSlug ? 'https://github.com/haranloga/haranloga.github.io/edit/main/src/posts/' + _curSlug + '/index.md' : '';
 %><% if (_attack.length) { %>
 <h2 id="mitre-attck">MITRE ATT&amp;CK mapping</h2>
 <div class="table-wrap">
 <table class="attack-table">
 <thead><tr><th scope="col">Tactic</th><th scope="col">Technique</th><th scope="col">How it was used</th></tr></thead>
-<tbody><% for (const t of _attack) { %>
-<tr><td><%= t.tactic %></td><td><a href="<%= _attackUrl(t.id) %>" class="attack-id"><%= t.id %></a> <%= t.name %></td><td><%= t.how %></td></tr><% } %>
+<tbody><% for (const t of _attack) { const _u = _attackUrl(t.id); %>
+<tr><td><%= _text(t.tactic) %></td><td><% if (_u) { %><a href="<%= _u %>" class="attack-id"><%= _esc(t.id) %></a><% } else { %><span class="attack-id"><%= _esc(t.id) %></span><% } %> <%= _text(t.name) %></td><td><%= _text(t.how) %></td></tr><% } %>
 </tbody>
 </table>
 </div><% } %><% if (_refs.length) { %>
 <details class="references">
 <summary><span class="references__title">References</span> <span class="references__count"><%= _refs.length %> link<%= _refs.length === 1 ? "" : "s" %></span></summary>
 <ol><% for (const r of _refs) { %>
-<li><a href="<%= r.href %>"><%= r.text %></a> <span class="references__host"><%= r.host %></span></li><% } %>
+<li><a href="<%= _esc(r.href) %>"><%= _esc(r.text) %></a> <span class="references__host"><%= _esc(r.host) %></span></li><% } %>
 </ol>
 </details><% } %></div>
 <footer class="post-footer">
@@ -110,7 +96,7 @@
 </div>
 <a href="/about/" class="text-link">About me <span class="arrow" aria-hidden="true">&rarr;</span></a>
 </div>
-<p class="post-fineprint"><% if (_editUrl) { %><a href="<%= _editUrl %>">Spotted a mistake? Suggest an edit on GitHub</a>. <% } %>Techniques here are for education and authorized testing only.</p><% if (_olderNav || _newerNav) { %>
+<p class="post-fineprint"><% if (_editUrl) { %><a href="<%= _editUrl %>">Spotted a mistake? Suggest an edit on GitHub</a>.<% } %><% if (_disclaim) { %> Techniques here are for education and authorized testing only.<% } %></p><% if (_olderNav || _newerNav) { %>
 <nav class="post-nav" aria-label="More posts"><% if (_olderNav) { %>
 <a href="/posts/<%= _olderNav.directory %>/" class="card post-nav__link"><span class="post-nav__label">&larr; Older</span><span class="post-nav__title"><%= _olderNav.meta.title %></span></a><% } %><% if (_newerNav) { %>
 <a href="/posts/<%= _newerNav.directory %>/" class="card post-nav__link post-nav__link--next"><span class="post-nav__label">Newer &rarr;</span><span class="post-nav__title"><%= _newerNav.meta.title %></span></a><% } %>

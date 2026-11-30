@@ -34,10 +34,11 @@
     const _metaFile = _postDir ? _path.resolve(inputPath, '../..', 'posts', _postDir, 'meta.json') : '';
     const _meta = _metaFile && _fs.existsSync(_metaFile) ? JSON.parse(_fs.readFileSync(_metaFile, 'utf8')) : {};
     const _box = _meta.htb || null;
-    const _tldr = Array.isArray(_meta.tldr) ? _meta.tldr : [];
+    const { text: _text, escape: _esc } = require(_path.resolve(inputPath, '..', 'post-extras.js'));
+    const _tldr = (Array.isArray(_meta.tldr) ? _meta.tldr : (_meta.tldr ? [_meta.tldr] : [])).filter(Boolean);
     const _isNote = _meta.type === 'note';
     const _fmt = (d) => { const [y, m, dd] = String(d || '').split('-'); return m ? _months[+m - 1] + ' ' + (+dd) + ', ' + y : ''; };
-    const _updated = _meta.updated && _meta.updated > (date || '') ? _meta.updated : '';
+    const _updated = /^\d{4}-\d{2}-\d{2}$/.test(_meta.updated || '') && _meta.updated > (date || '') ? _meta.updated : '';
     // Series: every published post with the same "series" name, oldest first
     let _series = null;
     if (_meta.series) {
@@ -72,8 +73,8 @@
 <figcaption><%= _cap %></figcaption><% } %>
 </figure><% } %>
 <div class="prose"><% if (_series) { %>
-<nav class="series-box" aria-label="Series: <%= _series.name %>">
-<p class="series-box__label">Part <%= _series.idx + 1 %> of <%= _series.parts.length %> in the series <strong><%= _series.name %></strong></p>
+<nav class="series-box" aria-label="Series: <%= _esc(_series.name) %>">
+<p class="series-box__label">Part <%= _series.idx + 1 %> of <%= _series.parts.length %> in the series <strong><%= _esc(_series.name) %></strong></p>
 <ol class="series-box__list"><% for (let i = 0; i < _series.parts.length; i++) { const p = _series.parts[i]; %>
 <li><% if (i === _series.idx) { %><span aria-current="page"><%= p.meta.title %></span><% } else { %><a href="/posts/<%= p.directory %>/"><%= p.meta.title %></a><% } %></li><% } %>
 </ol>
@@ -81,7 +82,7 @@
 <aside class="tldr" aria-labelledby="tldr-label">
 <p class="tldr__label" id="tldr-label">TL;DR</p>
 <ol class="tldr__list"><% for (const step of _tldr) { %>
-<li><%= step %></li><% } %>
+<li><%= _text(step) %></li><% } %>
 </ol>
 </aside><% } %>
 

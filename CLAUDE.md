@@ -152,10 +152,14 @@ Optional `meta.json` fields, all read by `_partials/post-header.html` and `post-
 - `"series": "Series Name"`: every published post with the same name is listed in a "Part N of M" box at the top, oldest first.
 - `"type": "note"`: a short post (one technique, command or fix). It gets a Note badge, and the Writing page shows an Everything / Articles / Notes switch once any note exists. Notes usually have no cover, so their header line must not assume `image` or `caption` exist:
   ```ejs
-  <%= render("../../_partials/post-header.html", { title, image: typeof image !== "undefined" ? image : null, url, description, caption: typeof caption !== "undefined" ? caption : "", date, tags, reading_time: typeof reading_time !== "undefined" ? reading_time : 0 }) %>
+  <%= render("../../_partials/post-header.html", { title, image: typeof image !== "undefined" ? image : null, url, description: typeof description !== "undefined" ? description : "", caption: typeof caption !== "undefined" ? caption : "", date, tags: typeof tags !== "undefined" ? tags : [], reading_time: typeof reading_time !== "undefined" ? reading_time : 0 }) %>
   ```
 - References are automatic: every outside link in the post body (not in code blocks, not lab IPs or `*.htb`) is listed in a collapsible References box at the end.
-- Every post footer has Hacker News and Reddit share buttons, a "Suggest an edit on GitHub" link, and an education-only disclaimer.
+  and the footer line likewise passes `tags: typeof tags !== "undefined" ? tags : []`. Give every post a `description` anyway: the RSS feed falls back to the title without one.
+- Every post footer has Hacker News and Reddit share buttons and a "Suggest an edit on GitHub" link. Posts in a security category (CTF Writeups, AI Security, Application Security, Cloud Security, Malware & Integrity, DevSecOps & MLOps) also get an education-only disclaimer; `"disclaimer": true` or `false` overrides that.
+- `tldr` (a string or an array), `attack` cells and the series name are HTML-escaped by `_partials/post-extras.js`, and `` `code` `` becomes `<code>`. `post-extras.js` also finds the References links with blargh's own marked parser.
+- `updated` is ignored unless it is a valid `YYYY-MM-DD` later than `date`.
+- Every image in a post body and every cover can be clicked (or focused and opened with Enter) to view it full size; the zoom uses the largest file in its srcset. Images inside a link are left alone.
 
 In templates, don't put output inside a callback (`arr.forEach(x => { %>...<% })`): blargh compiles output to `await`, which fails inside a non-async function. Use a `for` loop.
 

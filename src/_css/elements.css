@@ -3180,3 +3180,10 @@ img.img-loaded {
 .tldr-page .prose h3 + p {
     margin-top: 0.3rem;
 }
+
+/* Long titles and URLs wrap instead of widening the page */
+.tldr-week__title,
+.tldr-week__items li,
+.tldr-page .prose h3 {
+    overflow-wrap: anywhere;
+}

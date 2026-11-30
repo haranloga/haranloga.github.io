@@ -372,8 +372,8 @@ It creates `src/tldr/<Monday's date>/` with `meta.json` and an `index.md` templa
 }
 ```
 
-- `title`: "Week of ..." is fine, or name the week after its theme ("Prompt injection everywhere").
-- `tags`: as many as the week covers, same spelling as the post tags. They show on the week and filter the TL;DR page (`/tldr/?tag=cloud`).
+- `title`: "Week of ..." is fine, or name the week after its theme ("Prompt injection everywhere"). Leave it out and the week is called "Week of <date>".
+- `tags`: a list (or a single string), as many as the week covers, same spelling as the post tags. They show on the week and filter the TL;DR page (`/tldr/?tag=cloud`).
 - Set `"published": true` when the week is done. The folder name must stay the Monday date: it gives the week its URL and its order.
 
 ### index.md
@@ -405,11 +405,23 @@ Authors, venue
 - The main point.
 ```
 
-- The `###` line must be exactly `### [Title](https://link)`: the TL;DR page reads those lines to list each week's items under its topics. A heading without a link is shown on the week's page but not on the list.
+- Write each item as `### [Title](https://link)`: the TL;DR page reads those headings to list each week's items under its topics. Links with parentheses (Wikipedia) and links to your own posts (`/posts/...`) work. A `###` heading without a link is listed as plain text.
+- Items before the first `##` are listed without a topic. `##` and `###` lines inside code blocks are ignored.
+- In headings, write `<` as `\<` (or put it in backticks): Markdown treats `<word>` as HTML and hides it.
 - The line under each heading is the source, shown small and grey.
 - 2 to 4 bullets per item, in your own words. Don't paste paragraphs from the original.
 - Topics are free text, but reuse the same names week to week (the blog categories are a good default: AI Security, Application Security, Cloud Security, DevSecOps & MLOps...).
-- Code blocks follow the same rules as posts (section 8).
+- Code blocks follow the same rules as posts (section 8), and the same check runs on them.
+
+### Before you publish
+
+The pre-commit check refuses a published week (`"published": true`) that:
+
+- has `meta.json` that isn't valid JSON (a broken one stops the whole site from building),
+- isn't in a `YYYY-MM-DD` folder,
+- still has text from the template (`example.com`, "Article title", the placeholder description or intro).
+
+Unpublished weeks are left out of the TL;DR page and the sitemap and marked `noindex`, but like drafts they're online at their URL once pushed.
 
 ## 13. Updating a published post
 

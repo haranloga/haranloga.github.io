@@ -1,30 +1,35 @@
 <%
     // Header of one weekly TL;DR page (src/tldr/YYYY-MM-DD/index.md)
     const _fs = require('fs'), _path = require('path');
-    const { escape: _esc } = require(_path.resolve(inputPath, '..', 'post-extras.js'));
+    const { escape: _esc, weekTopics: _weekTopics } = require(_path.resolve(inputPath, '..', 'post-extras.js'));
     const _week = String(url || '').split('/tldr/')[1]?.replace(/\/+$/, '') || '';
     let _meta = {};
     try { _meta = JSON.parse(_fs.readFileSync(_path.resolve(inputPath, '../..', 'tldr', _week, 'meta.json'), 'utf8')); } catch (e) { _meta = {}; }
     const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const _fmt = (d) => { const [y, m, dd] = String(d).split('-'); return m ? _months[+m - 1] + ' ' + (+dd) + ', ' + y : ''; };
-    const _desc = typeof description !== 'undefined' && description ? description : '';
+    const _isDate = /^\d{4}-\d{2}-\d{2}$/.test(_week) && !isNaN(new Date(_week + 'T00:00:00Z'));
+    const _fmt = (d) => { const [y, m, dd] = String(d).split('-'); return _months[+m - 1] + ' ' + (+dd) + ', ' + y; };
+    const _title = _meta.title ? String(_meta.title) : (_isDate ? 'Week of ' + _fmt(_week) : 'Weekly TL;DR');
+    // From the week's own meta.json: blargh's meta() falls back to the site's title and description
+    const _desc = _meta.description ? String(_meta.description) : '';
     const _slug = (s) => String(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    const _wtags = (Array.isArray(_meta.tags) ? _meta.tags : []).filter(Boolean);
-    let _topicCount = 0;
-    try { _topicCount = (_fs.readFileSync(_path.resolve(inputPath, '../..', 'tldr', _week, 'index.md'), 'utf8').match(/^##\s+[^#]/gm) || []).length; } catch (e) { _topicCount = 0; }
-    let _count = 0;
-    try { _count = (_fs.readFileSync(_path.resolve(inputPath, '../..', 'tldr', _week, 'index.md'), 'utf8').match(/^###\s+\[[^\]]+\]\(https?:\/\//gm) || []).length; } catch (e) { _count = 0; }
-%><%= render("./header.html", { title: title + ' - TL;DR', description: _desc || 'What I read in the week of ' + _fmt(_week) + '.', url, extras: true, ogType: 'article', datePublished: _week, noindex: _meta.published === false }) %>
+    const _wtags = (Array.isArray(_meta.tags) ? _meta.tags : (_meta.tags ? [_meta.tags] : [])).map(String).map(t => t.trim()).filter(t => t && _slug(t));
+    let _topics = [];
+    try { _topics = _weekTopics(_fs.readFileSync(_path.resolve(inputPath, '../..', 'tldr', _week, 'index.md'), 'utf8')); } catch (e) { _topics = []; }
+    const _count = _topics.reduce((n, t) => n + t.items.length, 0);
+    const _topicCount = _topics.filter(t => t.name).length;
+    // Only a dated, published week is listed and indexed
+    const _hidden = _meta.published !== true || !_isDate;
+%><%= render("./header.html", { title: _title + ' - TL;DR', description: _desc || (_isDate ? 'What I read in the week of ' + _fmt(_week) + '.' : 'What I read this week.'), url, extras: true, ogType: 'article', datePublished: _isDate ? _week : undefined, noindex: _hidden }) %>
 <article class="post tldr-page" data-progress data-toc="h2, h3">
 <header class="post-header">
 <a href="/tldr/" class="back-link"><span aria-hidden="true">&larr;</span> All TL;DRs</a>
 <p class="post-eyebrow"><a href="/tldr/">Weekly TL;DR</a></p>
-<h1 class="post-title"><%= _esc(title) %></h1><% if (_desc) { %>
+<h1 class="post-title"><%= _esc(_title) %></h1><% if (_desc) { %>
 <p class="post-dek"><%= _esc(_desc) %></p><% } %>
 <div class="post-meta">
 <span class="post-meta__author"><span class="avatar" aria-hidden="true">AL</span>Araharan Loganayagam</span>
 <span class="dot-sep" aria-hidden="true"></span>
-<span>Week of <time datetime="<%= _week %>"><%= _fmt(_week) %></time></span><% if (_count) { %>
+<% if (_isDate) { %><span>Week of <time datetime="<%= _week %>"><%= _fmt(_week) %></time></span><% } %><% if (_count) { %>
 <span class="dot-sep" aria-hidden="true"></span>
 <span><%= _count %> item<%= _count === 1 ? '' : 's' %><% if (_topicCount > 1) { %> in <%= _topicCount %> topics<% } %></span><% } %>
 </div><% if (_wtags.length) { %>

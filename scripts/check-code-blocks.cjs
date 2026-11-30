@@ -18,6 +18,9 @@
 //      its header, or every terminal block renders as plain text.
 //   6. Every <img> on every page has width and height, so the page doesn't jump while
 //      it loads. Fix with: node scripts/add-image-sizes.cjs
+//   7. A published weekly TL;DR (src/tldr/) is in a YYYY-MM-DD folder, has valid
+//      meta.json, and has no placeholder text left from scripts/new-tldr.cjs.
+// Rules 1 to 5 apply to TL;DR weeks too.
 
 const fs = require("fs");
 const path = require("path");
@@ -60,8 +63,31 @@ for (const file of pages(path.join(root, "src"))) {
     }
 }
 
-for (const dir of fs.readdirSync(postsDir)) {
-    const file = path.join(postsDir, dir, "index.md");
+// Posts and weekly TL;DRs are both Markdown with code blocks
+const tldrDir = path.join(root, "src/tldr");
+const mdFiles = [postsDir, tldrDir]
+    .filter((d) => fs.existsSync(d))
+    .flatMap((d) => fs.readdirSync(d).map((dir) => path.join(d, dir, "index.md")));
+
+// 7. A published weekly TL;DR has its own date folder, and no text left
+//    over from scripts/new-tldr.cjs's template
+const TEMPLATE_LEFTOVERS = [/example\.com/i, /^### \[(Another )?[Aa]rticle title\]/m, /One sentence: the theme of this week/, /One or two sentences on what stood out this week\./];
+if (fs.existsSync(tldrDir)) {
+    for (const dir of fs.readdirSync(tldrDir)) {
+        const metaFile = path.join(tldrDir, dir, "meta.json");
+        if (!fs.existsSync(metaFile)) continue;
+        const rel = path.relative(root, path.join(tldrDir, dir)).replace(/\\/g, "/");
+        let meta;
+        try { meta = JSON.parse(fs.readFileSync(metaFile, "utf8")); } catch (e) { problems.push(`${rel}/meta.json  is not valid JSON (it breaks the whole build): ${e.message}`); continue; }
+        if (meta.published !== true) continue;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dir) || isNaN(new Date(dir + "T00:00:00Z"))) problems.push(`${rel}  a published week's folder must be its Monday's date, YYYY-MM-DD`);
+        const md = fs.existsSync(path.join(tldrDir, dir, "index.md")) ? fs.readFileSync(path.join(tldrDir, dir, "index.md"), "utf8") : "";
+        const all = JSON.stringify(meta) + "\n" + md;
+        for (const re of TEMPLATE_LEFTOVERS) if (re.test(all)) problems.push(`${rel}  published, but still has template text: ${re.source}`);
+    }
+}
+
+for (const file of mdFiles) {
     if (!fs.existsSync(file)) continue;
     const text = fs.readFileSync(file, "utf8");
     const lines = text.split(/\r?\n/);

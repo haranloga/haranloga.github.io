@@ -83,4 +83,37 @@ function links(md) {
     return out;
 }
 
-module.exports = { text, links, escape };
+// A weekly TL;DR's topics and items: every "## Topic" heading, and every
+// "### [Title](url)" heading under it. Parsed with marked, so a "## " line
+// inside a code block isn't a topic, and links with parentheses, titles or
+// <angle brackets> work. An item heading without a link keeps an empty href.
+function weekTopics(md) {
+    const src = String(md).replace(/<%[\s\S]*?%>/g, "");
+    const out = [];
+    let cur = null;
+    const topic = (name) => { cur = { name, items: [] }; out.push(cur); };
+    const headings = marked
+        ? marked.lexer(src).filter((t) => t.type === "heading")
+        : [...src.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm, "").matchAll(/^(#{2,3})\s+(.+?)\s*#*\s*$/gm)]
+            .map((m) => ({ depth: m[1].length, text: m[2], tokens: null }));
+    for (const h of headings) {
+        if (h.depth === 2) topic(plain(h.tokens) || h.text);
+        else if (h.depth === 3) {
+            let link = null;
+            if (h.tokens) link = h.tokens.find((t) => t.type === "link");
+            else {
+                const m = h.text.match(/^\[([^\]]+)\]\((\S+?)\)$/);
+                if (m) link = { href: m[2], tokens: null, text: m[1] };
+            }
+            if (!cur) topic("");
+            const href = link ? String(link.href || "").trim().replace(/ /g, "%20") : "";
+            let host = "";
+            if (/^https?:\/\//i.test(href)) { try { host = new URL(href).hostname.replace(/^www\./, ""); } catch (e) { host = ""; } }
+            const title = (link ? (plain(link.tokens) || link.text) : (plain(h.tokens) || h.text)).replace(/\s+/g, " ").trim();
+            cur.items.push({ title, href, host });
+        }
+    }
+    return out.map((t) => ({ name: String(t.name).replace(/\s+/g, " ").trim(), items: t.items })).filter((t) => t.items.length);
+}
+
+module.exports = { text, links, escape, weekTopics };

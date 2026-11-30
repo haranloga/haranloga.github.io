@@ -444,10 +444,12 @@ a.chip:hover {
     margin-bottom: 2.5rem;
 }
 
+/* Page and post titles use the serif; everything else stays Inter */
 .page-title {
-    font-size: clamp(2rem, 5vw, 2.6rem);
-    font-weight: 700;
-    letter-spacing: -0.035em;
+    font-family: var(--font-serif);
+    font-size: clamp(2.15rem, 5.4vw, 2.85rem);
+    font-weight: 560;
+    letter-spacing: -0.015em;
     line-height: 1.1;
 }
 
@@ -535,10 +537,11 @@ a.chip:hover {
 
 .hero-title {
     margin-top: 1.25rem;
-    font-size: clamp(1.85rem, 5vw, 2.6rem);
-    font-weight: 600;
-    letter-spacing: -0.04em;
-    line-height: 1.08;
+    font-family: var(--font-serif);
+    font-size: clamp(2rem, 5.4vw, 2.85rem);
+    font-weight: 520;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
 }
 
 .br-sm {
@@ -963,10 +966,11 @@ a.chip:hover {
 }
 
 .post-title {
-    font-size: clamp(2rem, 5.5vw, 2.75rem);
-    font-weight: 700;
-    letter-spacing: -0.035em;
-    line-height: 1.12;
+    font-family: var(--font-serif);
+    font-size: clamp(2.15rem, 5.8vw, 3rem);
+    font-weight: 560;
+    letter-spacing: -0.015em;
+    line-height: 1.1;
 }
 
 .post-dek {
@@ -2836,4 +2840,177 @@ img.img-loaded {
 
 .notfound-list a:hover {
     color: var(--accent);
+}
+
+/* ── Post extras: TL;DR, series, ATT&CK, references, notes ───────────────── */
+/* TL;DR from meta.json "tldr" (_partials/post-header.html) */
+.tldr {
+    margin: 1.5rem 0 2rem;
+    padding: 1rem 1.25rem 1.1rem;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--accent-soft);
+}
+
+.tldr__label {
+    margin: 0 0 0.4rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+}
+
+.prose .tldr__list {
+    margin: 0;
+    padding-left: 1.2rem;
+    font-size: 0.95rem;
+    line-height: 1.6;
+}
+
+.prose .tldr__list li + li {
+    margin-top: 0.35rem;
+}
+
+/* Series box from meta.json "series" */
+.series-box {
+    margin: 0 0 2rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev);
+    font-size: 0.925rem;
+}
+
+.prose .series-box__label {
+    margin: 0 0 0.5rem;
+    color: var(--fg-muted);
+}
+
+.prose .series-box__list {
+    margin: 0;
+    padding-left: 1.3rem;
+}
+
+.series-box__list [aria-current] {
+    font-weight: 600;
+    color: var(--fg);
+}
+
+/* ATT&CK table from meta.json "attack" (_partials/post-footer.html) */
+.table-wrap {
+    overflow-x: auto;
+}
+
+.prose .attack-table td:first-child {
+    white-space: nowrap;
+    color: var(--fg-muted);
+}
+
+.prose .attack-id {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    font-weight: 600;
+}
+
+/* References: the post's outside links, collected at build time */
+.references {
+    margin-top: 2.5rem;
+    padding: 0.85rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.9rem;
+}
+
+.references summary {
+    cursor: pointer;
+    list-style-position: inside;
+}
+
+.references__title {
+    font-weight: 600;
+}
+
+.references__count,
+.references__host {
+    color: var(--fg-subtle);
+    font-size: 0.85em;
+}
+
+.prose .references ol {
+    margin: 0.75rem 0 0.25rem;
+}
+
+.references li {
+    overflow-wrap: anywhere;
+}
+
+/* Edit link and disclaimer under the author card */
+.post-fineprint {
+    margin-top: 1.25rem;
+    font-size: 0.8rem;
+    line-height: 1.6;
+    color: var(--fg-subtle);
+}
+
+.post-fineprint a {
+    color: var(--fg-muted);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+}
+
+.post-fineprint a:hover {
+    color: var(--fg);
+}
+
+/* Notes: short posts with "type": "note" in meta.json */
+.note-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--fg-muted);
+}
+
+.type-switch {
+    display: inline-flex;
+    gap: 0.25rem;
+    margin-bottom: 1rem;
+    padding: 0.2rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+.type-switch__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: 30px;
+    padding: 0 0.85rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.type-switch__btn:hover {
+    color: var(--fg);
+}
+
+.type-switch__btn[aria-pressed="true"] {
+    background: var(--bg-hover);
+    color: var(--fg);
+    font-weight: 600;
+}
+
+.post-meta__updated {
+    color: var(--fg-muted);
 }

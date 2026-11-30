@@ -361,4 +361,13 @@ uid=1000(walter) gid=1000(walter) euid=0(root) groups=1000(walter)
 
 `root.txt` is in `/root`.
 
+## Detection and mitigation
+
+How a defender would have caught or stopped each step:
+
+- **Client-side keys are public.** Any key shipped to the browser can be read and reused. Validate and sanitise submissions on the server, and encode them when the admin views them, so a forged message is just text.
+- **Watch for new administrators and plugins.** Alert when a WordPress account gets the administrator role, and when a new folder appears in `wp-content/plugins/` (file-integrity monitoring). `define('DISALLOW_FILE_MODS', true);` in `wp-config.php` blocks plugin uploads from the dashboard entirely.
+- **One secret per purpose.** The database password was also walter's login password. Give each service its own secret, use SSH keys, and set `PasswordAuthentication no`.
+- **Don't run web apps as root.** The OCR app ran PHP's development server as root and let users choose the filename it saved under its docroot. Run it as an unprivileged user, save output outside the web root with a fixed extension, and alert on new SUID binaries (a baseline of `find / -perm -4000`, or auditd rules on `chmod`).
+
 <%= render("../../_partials/post-footer.html", { url, title, tags, prevPost, nextPost }) %>

@@ -26,6 +26,7 @@
         ? _tagKeys.filter(k => _tagCounts[k] >= 2).sort((a, b) => _tagCounts[b] - _tagCounts[a] || String(_tagNames[a]).localeCompare(String(_tagNames[b]))).slice(0, 5)
         : [];
     const _n = items.length;
+    const _notes = items.filter(it => it.meta.type === 'note').length;
 %>
 <div class="listing-controls reveal-2" data-listing-controls data-noun="<%= noun %>" data-noun-plural="<%= nounPlural %>">
 <label class="search" for="search-<%= nounPlural %>">
@@ -33,7 +34,12 @@
 <span class="sr-only">Search <%= nounPlural %></span>
 <input type="search" id="search-<%= nounPlural %>" placeholder="<%= placeholder %>" autocomplete="off" data-search-input data-filter-search>
 <span class="kbd-hint" aria-hidden="true">/</span>
-</label><% if (_cats.length) { %>
+</label><% if (_notes) { %>
+<div class="type-switch" role="group" aria-label="Filter by type" data-filter-types>
+<button type="button" class="type-switch__btn" data-type="" aria-pressed="true">Everything</button>
+<button type="button" class="type-switch__btn" data-type="article" data-label="Articles" aria-pressed="false">Articles <span class="cat-tab__count"><%= _n - _notes %></span></button>
+<button type="button" class="type-switch__btn" data-type="note" data-label="Notes" aria-pressed="false">Notes <span class="cat-tab__count"><%= _notes %></span></button>
+</div><% } %><% if (_cats.length) { %>
 <div class="cat-tabs" role="group" aria-label="Filter by category" data-filter-categories>
 <button type="button" class="cat-tab" data-category="" aria-pressed="true">All <span class="cat-tab__count"><%= _n %></span></button><% for (const c of _cats) { %>
 <button type="button" class="cat-tab" data-category="<%= _slug(c) %>" data-label="<%= c %>" aria-pressed="false"><%= c %> <span class="cat-tab__count"><%= _catCounts[c] %></span></button><% } %>

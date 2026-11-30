@@ -41,6 +41,7 @@
         mainEntityOfPage: url,
         image: typeof image !== 'undefined' && image ? image : undefined,
         datePublished: typeof datePublished !== 'undefined' && datePublished ? datePublished : undefined,
+        dateModified: typeof dateModified !== 'undefined' && dateModified ? dateModified : (typeof datePublished !== 'undefined' && datePublished ? datePublished : undefined),
         author: _person
     } : {
         "@context": "https://schema.org",
@@ -86,6 +87,7 @@ try{if(localStorage.getItem('cookie-consent')==='granted')window.loadAnalytics()
 <a href="/" class="brand" aria-label="Araharan Loganayagam, home"><span>Araharan<span class="brand__last"> Loganayagam</span></span></a>
 <nav class="site-nav" aria-label="Main"><% for (const item of _nav) { %>
 <a href="<%= item.href %>" class="site-nav__link<%= item.wideOnly ? ' site-nav__link--wide' : '' %>"<%= item.active ? ' aria-current="page"' : '' %>><%= item.label %></a><% } %>
+<a href="/posts/#search" class="theme-toggle nav-search" aria-label="Search posts" title="Search (press /)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>
 <theme-toggle></theme-toggle>
 </nav>
 </div>

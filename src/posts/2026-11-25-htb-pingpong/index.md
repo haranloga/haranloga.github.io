@@ -517,6 +517,16 @@ With the template ESC1-exploitable, a certificate request naming `administrator@
 
 <img width="694" height="444" src="media/htb-solved.webp" alt="HTB PingPong machine marked as solved and retired" loading="lazy">
 
+## Detection and mitigation
+
+How a defender would have caught or stopped each step:
+
+- **Audit certificate templates.** `certipy find -vulnerable` (or Locksmith) flags ESC13 issuance-policy group links and ESC4 template ACLs. Only Domain Admins should be able to write a template; alert on 5136 changes to `pKICertificateTemplate` objects and review CA events 4886/4887 for unexpected requesters.
+- **Ownership is a privilege.** Owning an object means being able to rewrite its DACL. Make Domain Admins the owner of privileged groups and gMSA-related groups, and alert on 4662 reads of `msDS-ManagedPassword` by accounts that aren't the gMSA's intended hosts.
+- **JEA is only as strong as its role capability.** Allow only the cmdlets the role needs, never `powershell.exe` or the call operator, and keep secrets out of PSReadLine history (`Set-PSReadLineOption -HistorySaveStyle SaveNothing` on admin and service accounts).
+- **Watch delegation and replication.** Alert on 5136 changes to `msDS-AllowedToActOnBehalfOfOtherIdentity`, and on 4662 events with the replication GUIDs (`1131f6aa-9c07-11d1-f79f-00c04fc2dcd2` and `1131f6ad-9c07-11d1-f79f-00c04fc2dcd2`) from anything that isn't a domain controller. That catches DCSync even when the rights were granted moments before.
+- **Foreign principals in privileged groups bridge forests.** Review `ForeignSecurityPrincipals` membership in every group with rights over the PKI or Tier 0; SID filtering doesn't help when the foreign account is a legitimate member.
+
 ## Takeaways
 
 - The two domain controllers are dual-homed across a Hyper-V internal switch that isn't visible from outside, so the second forest never shows up in a port scan, only after there's already a shell on the first DC.

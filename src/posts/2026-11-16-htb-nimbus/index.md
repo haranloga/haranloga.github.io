@@ -233,6 +233,15 @@ Busybox picks its applet from `argv[0]`. Saved as `/tmp/bb`, it fails with `appl
 
 Methods A and B are real code-execution primitives, so they can point at a reverse-shell script instead. Method C is a file-write primitive, and the equivalent there is planting an SSH key in the host's `/root/.ssh/authorized_keys`.
 
+## Detection and mitigation
+
+How a defender would have caught or stopped each step (the Takeaways below cover the root causes):
+
+- **Close the metadata path.** IMDSv2 with a hop limit of 1, plus an egress rule blocking `169.254.169.254` from application containers, stops SSRF from reaching it at all.
+- **Spot stolen role keys.** Instance credentials used from an IP outside the instance is a strong signal; GuardDuty reports it as `InstanceCredentialExfiltration`.
+- **Treat queue messages as untrusted input.** Validate jobs against a schema and never pass a field to `exec()` or `eval()`, however the message was parsed on the way in.
+- **Alert on privileged builds.** A `CreateProject` event in CloudTrail with `privilegedMode: true` should be rare and reviewed. Inside containers, a runtime rule (for example Falco) on mounting host block devices catches the escape itself.
+
 ## Takeaways
 
 - The SSRF filter checked the textual form of the IP, not the resolved address, so octal notation walked past it. The fix is to resolve the host and check the result against a deny list, and to block the metadata service itself (IMDSv2 with hop limit 1).

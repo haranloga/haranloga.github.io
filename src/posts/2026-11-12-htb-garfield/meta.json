@@ -24,5 +24,79 @@
         "os": "Windows",
         "released": "2026-04-04",
         "retired": "2026-11-07"
-    }
+    },
+    "tldr": [
+        "The given account can write l.wilson's scriptPath and the SYSVOL scripts folder, so a replaced logon script gives a shell as l.wilson.",
+        "ForceChangePassword gives l.wilson_adm, who can add themself to RODC Administrators.",
+        "RODC01 sits behind a Hyper-V switch; through a chisel tunnel, RBCD gives SYSTEM on it.",
+        "RODC01's krbtgt_8245 key plus an opened password replication policy let a Key List request return Administrator's NT hash from DC01."
+    ],
+    "attack": [
+        {
+            "tactic": "Initial Access",
+            "id": "T1078.002",
+            "name": "Valid Accounts: Domain Accounts",
+            "how": "Given j.arbuckle credentials"
+        },
+        {
+            "tactic": "Discovery",
+            "id": "T1087.002",
+            "name": "Account Discovery: Domain Account",
+            "how": "BloodHound and bloodyAD writable-attribute checks"
+        },
+        {
+            "tactic": "Persistence",
+            "id": "T1037.001",
+            "name": "Logon Script (Windows)",
+            "how": "scriptPath pointed at a replaced printerDetect.bat in SYSVOL"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1098",
+            "name": "Account Manipulation",
+            "how": "ForceChangePassword on l.wilson_adm"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1098.007",
+            "name": "Additional Local or Domain Groups",
+            "how": "AddSelf into RODC Administrators"
+        },
+        {
+            "tactic": "Command and Control",
+            "id": "T1090",
+            "name": "Proxy",
+            "how": "chisel reverse SOCKS to reach RODC01 on the internal switch"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1558",
+            "name": "Steal or Forge Kerberos Tickets",
+            "how": "RBCD and S4U for SYSTEM on RODC01"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1003.001",
+            "name": "LSASS Memory",
+            "how": "mimikatz reads krbtgt_8245 from LSASS"
+        },
+        {
+            "tactic": "Defense Evasion",
+            "id": "T1484",
+            "name": "Domain or Tenant Policy Modification",
+            "how": "Administrator allowed in RODC01's password replication policy"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1558.001",
+            "name": "Golden Ticket",
+            "how": "RODC golden ticket and a Key List request for Administrator's keys"
+        },
+        {
+            "tactic": "Lateral Movement",
+            "id": "T1550.002",
+            "name": "Pass the Hash",
+            "how": "WinRM to DC01 with Administrator's NT hash"
+        }
+    ]
 }

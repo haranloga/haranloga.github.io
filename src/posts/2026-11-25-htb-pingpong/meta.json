@@ -26,5 +26,92 @@
         "os": "Windows",
         "released": "2026-04-25",
         "retired": "2026-11-21"
-    }
+    },
+    "tldr": [
+        "ESC13: enrolling in an issuance-policy template puts c.roberts in a group with WinRM access on DC1.",
+        "DC1 is dual-homed into a second forest, pong.htb, reached through a ligolo-ng tunnel.",
+        "Through a group it belongs to, c.roberts owns gMSA Managers; owning it gives full control, and joining it reads Pong_gMSA$'s password.",
+        "A JEA bypass leaks c.carlssen's password; RBCD and S4U as c.adam reach MSSQL as sysadmin, and GodPotato gives SYSTEM on DC2.",
+        "DCSync gives R.Martinelli, a foreign member of CA Managers. Its WriteDacl turns a template from ESC4 into ESC1, and PKINIT as Administrator finishes ping.htb."
+    ],
+    "attack": [
+        {
+            "tactic": "Initial Access",
+            "id": "T1078.002",
+            "name": "Valid Accounts: Domain Accounts",
+            "how": "Assumed-breach c.roberts credentials"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1649",
+            "name": "Steal or Forge Authentication Certificates",
+            "how": "ESC13 certificate grants TempWinRMAccess"
+        },
+        {
+            "tactic": "Lateral Movement",
+            "id": "T1021.006",
+            "name": "Windows Remote Management",
+            "how": "evil-winrm to DC1 with the PKINIT ticket"
+        },
+        {
+            "tactic": "Discovery",
+            "id": "T1482",
+            "name": "Domain Trust Discovery",
+            "how": "Second forest found from a gMSA profile and DC1's internal switch"
+        },
+        {
+            "tactic": "Command and Control",
+            "id": "T1090",
+            "name": "Proxy",
+            "how": "ligolo-ng tunnel into 192.168.2.0/24"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1098.007",
+            "name": "Additional Local or Domain Groups",
+            "how": "Owner rights over gMSA Managers, then joining it"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1555",
+            "name": "Credentials from Password Stores",
+            "how": "Reading Pong_gMSA$'s msDS-ManagedPassword"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1552.001",
+            "name": "Credentials In Files",
+            "how": "Password in a PSReadLine history file, via the JEA bypass"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1558",
+            "name": "Steal or Forge Kerberos Tickets",
+            "how": "RBCD on svc_sql and S4U as c.adam"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1134.001",
+            "name": "Token Impersonation/Theft",
+            "how": "GodPotato from svc_sql's SeImpersonatePrivilege"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1003.006",
+            "name": "DCSync",
+            "how": "Replication rights granted as SYSTEM, then secretsdump"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1649",
+            "name": "Steal or Forge Authentication Certificates",
+            "how": "ESC4 to ESC1 on a template, certificate as Administrator"
+        },
+        {
+            "tactic": "Lateral Movement",
+            "id": "T1550.003",
+            "name": "Pass the Ticket",
+            "how": "PKINIT TGT for Administrator on DC1"
+        }
+    ]
 }

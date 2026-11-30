@@ -22,5 +22,49 @@
         "os": "Linux",
         "released": "2026-06-20",
         "retired": "2026-11-14"
-    }
+    },
+    "tldr": [
+        "The preview form's SSRF filter checks the IP as text, so an octal IP reaches the metadata service and leaks a role's keys.",
+        "The role can only write to an SQS queue, but the worker exec()s the job's script field, which gives code execution.",
+        "The worker starts a privileged CodeBuild container, and an exported Bash function named id hijacks its privilege drop, so the build stays root.",
+        "Privileged mode makes container root host root: mounting the host disk escapes to the real machine."
+    ],
+    "attack": [
+        {
+            "tactic": "Initial Access",
+            "id": "T1190",
+            "name": "Exploit Public-Facing Application",
+            "how": "SSRF in the preview form with an octal-IP bypass"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1552.005",
+            "name": "Cloud Instance Metadata API",
+            "how": "Role credentials from the metadata service"
+        },
+        {
+            "tactic": "Discovery",
+            "id": "T1580",
+            "name": "Cloud Infrastructure Discovery",
+            "how": "Working out what the stolen role can do"
+        },
+        {
+            "tactic": "Execution",
+            "id": "T1059.006",
+            "name": "Python",
+            "how": "The queue worker exec()s Python from the job"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1574",
+            "name": "Hijack Execution Flow",
+            "how": "BASH_FUNC_id%% keeps the build container running as root"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1611",
+            "name": "Escape to Host",
+            "how": "Mounting the host disk from the privileged container"
+        }
+    ]
 }

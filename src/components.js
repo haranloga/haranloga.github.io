@@ -187,6 +187,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const shareTargets = {
         linkedin: (u) => `https://www.linkedin.com/sharing/share-offsite/?url=${u}`,
         x: (u, t) => `https://x.com/intent/post?url=${u}&text=${t}`,
+        hn: (u, t) => `https://news.ycombinator.com/submitlink?u=${u}&t=${t}`,
+        reddit: (u, t) => `https://www.reddit.com/submit?url=${u}&title=${t}`,
     };
     document.querySelectorAll("[data-share]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -273,6 +275,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const groups = Array.from(root.querySelectorAll("[data-group]"));
         const search = controls.querySelector("[data-filter-search]");
         const catButtons = Array.from(controls.querySelectorAll("[data-category]"));
+        const typeButtons = Array.from(controls.querySelectorAll("[data-filter-types] [data-type]"));
         const picker = controls.querySelector("[data-tag-picker]");
         const tagButtons = Array.from(controls.querySelectorAll("[data-tag]"));
         const tagSearch = controls.querySelector("[data-tag-search]");
@@ -290,11 +293,13 @@ document.addEventListener("DOMContentLoaded", () => {
             q: params.get("q") || "",
             category: params.get("category") || "",
             tag: params.get("tag") || "",
+            type: params.get("type") || "",
             sort: params.get("sort") === "old" ? "old" : "new",
         };
         // Ignore values that don't exist on this page (e.g. an old link)
         if (!catButtons.some((b) => b.dataset.category === state.category)) state.category = "";
         if (!tagButtons.some((b) => b.dataset.tag === state.tag)) state.tag = "";
+        if (!typeButtons.some((b) => b.dataset.type === state.type)) state.type = "";
 
         const labelFor = (buttons, attr, value) => {
             const b = buttons.find((x) => x.dataset[attr] === value);
@@ -306,6 +311,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (state.q) p.set("q", state.q);
             if (state.category) p.set("category", state.category);
             if (state.tag) p.set("tag", state.tag);
+            if (state.type) p.set("type", state.type);
             if (state.sort === "old") p.set("sort", "old");
             const qs = p.toString();
             history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
@@ -313,6 +319,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const renderActive = () => {
             const chips = [];
+            if (state.type) chips.push(["type", "Type", labelFor(typeButtons, "type", state.type)]);
             if (state.category) chips.push(["category", "Category", labelFor(catButtons, "category", state.category)]);
             if (state.tag) chips.push(["tag", "Tag", labelFor(tagButtons, "tag", state.tag)]);
             if (state.q) chips.push(["q", "Search", "“" + state.q + "”"]);
@@ -362,27 +369,29 @@ document.addEventListener("DOMContentLoaded", () => {
                 const match =
                     terms.every((t) => haystack.includes(t)) &&
                     (!state.category || item.dataset.category === state.category) &&
-                    (!state.tag || tags.includes(state.tag));
+                    (!state.tag || tags.includes(state.tag)) &&
+                    (!state.type || item.dataset.type === state.type);
                 (item.closest("li") || item).hidden = !match;
                 if (match) visible++;
             });
             groups.forEach((g) => {
                 g.hidden = !g.querySelector("li:not([hidden])");
             });
-            const filtered = terms.length || state.category || state.tag;
+            const filtered = terms.length || state.category || state.tag || state.type;
             countEl.textContent = filtered
                 ? `${visible} of ${items.length} ${items.length === 1 ? noun[0] : noun[1]}`
                 : `${items.length} ${items.length === 1 ? noun[0] : noun[1]}`;
             if (emptyEl) emptyEl.hidden = visible !== 0;
             catButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.category === state.category)));
             tagButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tag === state.tag)));
+            typeButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.type === state.type)));
             if (picker) picker.classList.toggle("is-active", !!state.tag);
             renderActive();
             syncUrl();
         };
 
         const clearAll = () => {
-            state.q = state.category = state.tag = "";
+            state.q = state.category = state.tag = state.type = "";
             search.value = "";
             apply();
         };
@@ -406,6 +415,13 @@ document.addEventListener("DOMContentLoaded", () => {
         catButtons.forEach((b) =>
             b.addEventListener("click", () => {
                 state.category = b.dataset.category;
+                apply();
+            })
+        );
+
+        typeButtons.forEach((b) =>
+            b.addEventListener("click", () => {
+                state.type = b.dataset.type;
                 apply();
             })
         );
@@ -472,17 +488,30 @@ document.addEventListener("DOMContentLoaded", () => {
         apply();
     });
 
-    // "/" focuses the page's search box
+    // "/" or Ctrl/Cmd+K: focus the page's search box, or open Writing's search
+    // from any page that has none (posts/index.html focuses it on #search)
     document.addEventListener("keydown", (e) => {
-        if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+        const slash = e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey;
+        const cmdK = (e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+        if (!slash && !cmdK) return;
         const active = document.activeElement;
-        if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable)) return;
+        if (slash && active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable)) return;
+        e.preventDefault();
         const search = document.querySelector("[data-search-input]");
         if (search) {
-            e.preventDefault();
             search.focus();
+            search.select();
+        } else {
+            location.href = "/posts/#search";
         }
     });
+    if (location.hash === "#search") {
+        const search = document.querySelector("[data-search-input]");
+        if (search) {
+            search.focus();
+            history.replaceState(null, "", location.pathname + location.search);
+        }
+    }
 
     // Every post heading gets an id, so the TOC and section links can point at it
     const tocRoot = document.querySelector("[data-toc]");

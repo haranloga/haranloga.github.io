@@ -24,5 +24,56 @@
         "os": "Linux",
         "released": "2026-07-04",
         "retired": "2026-10-31"
-    }
+    },
+    "tldr": [
+        "The voice-message widget encrypts submissions with an AES-GCM key shipped in its own JavaScript, so payloads can be forged.",
+        "A forged message is stored XSS in wp-admin: when the admin reads it, their browser creates a rogue administrator.",
+        "As administrator, a plugin upload gives a webshell as www-data.",
+        "The database password in wp-config.php is walter's password too, which gives SSH.",
+        "A root-run OCR app on localhost saves recognised text under its own docroot with any filename, so a picture of PHP runs as root and sets SUID on bash."
+    ],
+    "attack": [
+        {
+            "tactic": "Initial Access",
+            "id": "T1190",
+            "name": "Exploit Public-Facing Application",
+            "how": "Forged widget payload stores XSS that runs in the admin's session"
+        },
+        {
+            "tactic": "Persistence",
+            "id": "T1136",
+            "name": "Create Account",
+            "how": "The XSS creates a new WordPress administrator"
+        },
+        {
+            "tactic": "Persistence",
+            "id": "T1505.003",
+            "name": "Web Shell",
+            "how": "Malicious plugin with a command parameter"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1552.001",
+            "name": "Credentials In Files",
+            "how": "Database password read from wp-config.php"
+        },
+        {
+            "tactic": "Lateral Movement",
+            "id": "T1021.004",
+            "name": "Remote Services: SSH",
+            "how": "SSH as walter with the reused password"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1068",
+            "name": "Exploitation for Privilege Escalation",
+            "how": "OCR output saved as .php and run by root's PHP server"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1548.001",
+            "name": "Setuid and Setgid",
+            "how": "chmod 4755 /bin/bash, then bash -p"
+        }
+    ]
 }

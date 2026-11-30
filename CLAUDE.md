@@ -135,6 +135,32 @@ Add an `htb` object to the post's `meta.json` and the post header renders a Box 
 
 Dates are YYYY-MM-DD in UTC, as HackTheBox lists them. Difficulty is Easy, Medium, Hard or Insane, and each has its own colour.
 
+Every HTB writeup also gets:
+
+- `"tldr"`: 3 to 5 short strings, one per step of the attack chain. Rendered as a TL;DR box under Box Info.
+- `"attack"`: the MITRE ATT&CK mapping, rendered as a table at the end of the post, with each ID linked to attack.mitre.org:
+  ```json
+  "attack": [{ "tactic": "Credential Access", "id": "T1003.006", "name": "DCSync", "how": "Replication rights granted as SYSTEM, then secretsdump" }]
+  ```
+- A `## Detection and mitigation` section in `index.md`, before `## Takeaways` (or at the end): how a defender would have caught or stopped each step, with event IDs and the fix.
+
+## Post Extras (any post)
+
+Optional `meta.json` fields, all read by `_partials/post-header.html` and `post-footer.html`:
+
+- `"updated": "YYYY-MM-DD"`: shows "Updated <date>" next to the date, and sets `dateModified` and the sitemap `lastmod`. Set it when a post changes meaningfully.
+- `"series": "Series Name"`: every published post with the same name is listed in a "Part N of M" box at the top, oldest first.
+- `"type": "note"`: a short post (one technique, command or fix). It gets a Note badge, and the Writing page shows an Everything / Articles / Notes switch once any note exists. Notes usually have no cover, so their header line must not assume `image` or `caption` exist:
+  ```ejs
+  <%= render("../../_partials/post-header.html", { title, image: typeof image !== "undefined" ? image : null, url, description, caption: typeof caption !== "undefined" ? caption : "", date, tags, reading_time: typeof reading_time !== "undefined" ? reading_time : 0 }) %>
+  ```
+- References are automatic: every outside link in the post body (not in code blocks, not lab IPs or `*.htb`) is listed in a collapsible References box at the end.
+- Every post footer has Hacker News and Reddit share buttons, a "Suggest an edit on GitHub" link, and an education-only disclaimer.
+
+In templates, don't put output inside a callback (`arr.forEach(x => { %>...<% })`): blargh compiles output to `await`, which fails inside a non-async function. Use a `for` loop.
+
+Page and post titles use the Newsreader serif (`--font-serif`); everything else is Inter. `/` or Ctrl/Cmd+K opens search from any page.
+
 ## Code Blocks
 
 Every fenced code block needs a language, and `scripts/check-code-blocks.cjs` enforces the rules below. It runs before every deploy and every commit (`.githooks/pre-commit`; enable once per clone with `git config core.hooksPath .githooks`). Run it yourself after writing a post: `node scripts/check-code-blocks.cjs`.

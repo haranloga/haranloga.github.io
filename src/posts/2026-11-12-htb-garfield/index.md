@@ -343,4 +343,13 @@ With Administrator's NT hash, WinRM to DC01:
 
 `root.txt` is on Administrator's desktop.
 
+## Detection and mitigation
+
+How a defender would have caught or stopped each step:
+
+- **Logon scripts are code execution.** Only Domain Admins should be able to write `scriptPath` or the SYSVOL `scripts` folder. Audit `scriptPath` changes with event 5136 (directory object modified) and enable file auditing on SYSVOL.
+- **Delegated rights on admin accounts are tier 0.** ForceChangePassword on an `_adm` account and AddSelf on an admin group are direct paths to the top. Review them with BloodHound regularly, and alert on event 4724 (password reset by another account) and 4728/4732 (member added to a security group) for privileged accounts and groups.
+- **Watch RBCD.** Alert on 5136 changes to `msDS-AllowedToActOnBehalfOfOtherIdentity`, especially on domain controllers.
+- **RODC Administrators control the RODC's secrets.** Treat that group as tier 0. Alert on changes to `msDS-RevealOnDemandGroup` and `msDS-NeverRevealGroup`, and keep privileged accounts in the Denied RODC Password Replication Group so a compromised RODC can never ask for their keys.
+
 <%= render("../../_partials/post-footer.html", { url, title, tags, prevPost, nextPost }) %>

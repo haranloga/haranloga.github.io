@@ -348,6 +348,69 @@ To keep a post as a draft, set `"published": false`. Committing it locally is fi
 
 ---
 
+## 14. Weekly TL;DR
+
+The TL;DR page (`/tldr/`, in the menu) has one post per week: what you read that week, grouped by topic, with the key points from each piece.
+
+### Start a week
+
+```bash
+node scripts/new-tldr.cjs              # this week
+node scripts/new-tldr.cjs 2026-12-07   # the week containing that date
+```
+
+It creates `src/tldr/<Monday's date>/` with `meta.json` and an `index.md` template, unpublished. Add to it during the week.
+
+### meta.json
+
+```json
+{
+    "title": "Week of Dec 7, 2026",
+    "description": "One sentence: the theme of this week's reading.",
+    "tags": ["AI Security", "Cloud", "Kubernetes"],
+    "published": false
+}
+```
+
+- `title`: "Week of ..." is fine, or name the week after its theme ("Prompt injection everywhere").
+- `tags`: as many as the week covers, same spelling as the post tags. They show on the week and filter the TL;DR page (`/tldr/?tag=cloud`).
+- Set `"published": true` when the week is done. The folder name must stay the Monday date: it gives the week its URL and its order.
+
+### index.md
+
+One `##` heading per topic, as many topics as the week had. Under each, one `###` linked heading per thing you read:
+
+```markdown
+One or two sentences on what stood out this week.
+
+## AI Security
+
+### [Article title](https://example.com/article)
+Source or author
+
+- The main point, in one sentence.
+- A second point worth remembering.
+- Why it matters, or what I'll do with it.
+
+### [A second article](https://example.com/second)
+Source or author
+
+- The main point.
+
+## Cloud Security
+
+### [Paper title](https://example.com/paper)
+Authors, venue
+
+- The main point.
+```
+
+- The `###` line must be exactly `### [Title](https://link)`: the TL;DR page reads those lines to list each week's items under its topics. A heading without a link is shown on the week's page but not on the list.
+- The line under each heading is the source, shown small and grey.
+- 2 to 4 bullets per item, in your own words. Don't paste paragraphs from the original.
+- Topics are free text, but reuse the same names week to week (the blog categories are a good default: AI Security, Application Security, Cloud Security, DevSecOps & MLOps...).
+- Code blocks follow the same rules as posts (section 8).
+
 ## 13. Updating a published post
 
 - Fix typos freely, without changing anything else.

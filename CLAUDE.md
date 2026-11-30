@@ -167,6 +167,12 @@ In templates, don't put output inside a callback (`arr.forEach(x => { %>...<% })
 
 Page and post titles use the Newsreader serif (`--font-serif`); everything else is Inter. `/` or Ctrl/Cmd+K opens search from any page.
 
+## Weekly TL;DR
+
+`/tldr/` (menu: TL;DR) lists one post per week from `src/tldr/YYYY-MM-DD/` (the Monday). Start one with `node scripts/new-tldr.cjs`. Each week has `meta.json` (title, description, tags, published) and `index.md` with `## Topic` sections and `### [Title](url)` items, rendered by `_partials/tldr-header.html` and `tldr-footer.html`. `src/tldr/index.html` reads those headings to list each week's topics and items, and reuses `listing-controls.html` for search and tag filtering. Weeks are in the sitemap, not the RSS feed. Details: WRITING-GUIDE.md section 14.
+
+In templates, never write `%>` inside a `<% %>` block, even in a comment or regex: it ends the block. Build it from pieces (`'%' + '>'`).
+
 ## Code Blocks
 
 Every fenced code block needs a language, and `scripts/check-code-blocks.cjs` enforces the rules below. It runs before every deploy and every commit (`.githooks/pre-commit`; enable once per clone with `git config core.hooksPath .githooks`). Run it yourself after writing a post: `node scripts/check-code-blocks.cjs`.

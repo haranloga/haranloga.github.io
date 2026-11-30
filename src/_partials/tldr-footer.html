@@ -1,0 +1,18 @@
+<%
+    // Footer of one weekly TL;DR page: older and newer weeks
+    const _week = String(url || '').split('/tldr/')[1]?.replace(/\/+$/, '') || '';
+    const { escape: _esc } = require(require('path').resolve(inputPath, '..', 'post-extras.js'));
+    const _all = metas('../tldr').filter(w => w.meta.published && /^\d{4}-\d{2}-\d{2}$/.test(w.directory)).sort((a, b) => b.directory.localeCompare(a.directory));
+    const _i = _all.findIndex(w => w.directory === _week);
+    const _older = _i >= 0 && _i < _all.length - 1 ? _all[_i + 1] : null;
+    const _newer = _i > 0 ? _all[_i - 1] : null;
+%></div>
+<footer class="post-footer"><% if (_older || _newer) { %>
+<nav class="post-nav" aria-label="More weeks"><% if (_older) { %>
+<a href="/tldr/<%= _older.directory %>/" class="card post-nav__link"><span class="post-nav__label">&larr; Older week</span><span class="post-nav__title"><%= _esc(_older.meta.title) %></span></a><% } %><% if (_newer) { %>
+<a href="/tldr/<%= _newer.directory %>/" class="card post-nav__link post-nav__link--next"><span class="post-nav__label">Newer week &rarr;</span><span class="post-nav__title"><%= _esc(_newer.meta.title) %></span></a><% } %>
+</nav><% } %>
+<p class="post-fineprint"><a href="/tldr/">All weekly TL;DRs</a>. Summaries are my own notes; follow each link for the full piece.</p>
+</footer>
+</article>
+<%= render("./footer.html") %>

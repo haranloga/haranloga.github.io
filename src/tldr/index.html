@@ -1,0 +1,67 @@
+<% meta("../meta.json") %><% meta() %><%
+    url = url + "/tldr/";
+    // Every week is a folder here: src/tldr/YYYY-MM-DD/ (the Monday of that week)
+    const _fs = require('fs'), _path = require('path');
+    const { escape: _esc } = require(_path.resolve(inputPath, '..', '..', '_partials', 'post-extras.js'));
+    const weeks = metas("./").filter(w => w.meta.published && /^\d{4}-\d{2}-\d{2}$/.test(w.directory));
+    weeks.sort((a, b) => b.directory.localeCompare(a.directory));
+    const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const _fmt = (d) => { const [y, m, dd] = String(d).split('-'); return _months[+m - 1] + ' ' + (+dd) + ', ' + y; };
+    const _slug = (s) => String(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    // A week's topics ("## Topic") and the items under each ("### [Title](https://...)")
+    const _topics = (dir) => {
+        const out = [];
+        let md = '';
+        try { md = _fs.readFileSync(_path.resolve(inputPath, '..', dir, 'index.md'), 'utf8').replace(new RegExp('<' + '%[\\s\\S]*?%' + '>', 'g'), ''); } catch (e) { return out; }
+        let cur = null;
+        for (const line of md.split(/\r?\n/)) {
+            const h2 = line.match(/^##\s+(?!#)(.+?)\s*$/);
+            const h3 = line.match(/^###\s+\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/);
+            if (h2) { cur = { name: h2[1].replace(/[*_`]/g, ''), items: [] }; out.push(cur); }
+            else if (h3) {
+                if (!cur) { cur = { name: '', items: [] }; out.push(cur); }
+                let host = '';
+                try { host = new URL(h3[2]).hostname.replace(/^www\./, ''); } catch (e) { host = ''; }
+                cur.items.push({ title: h3[1], href: h3[2], host });
+            }
+        }
+        return out.filter(t => t.items.length);
+    };
+%>
+<%= render("../_partials/header.html", { title, description, url }) %>
+
+<header class="page-header">
+<h1 class="page-title reveal">TL;DR</h1>
+<p class="page-lead reveal-1">A weekly post on what I read: the articles, papers and talks from each week, grouped by topic, with the points worth remembering.</p>
+</header>
+<% if (weeks.length) { %>
+<div data-listing>
+<%= render("../_partials/listing-controls.html", { items: weeks, noun: "week", nounPlural: "weeks", placeholder: "Search weeks by topic, title or tag" }) %>
+<ol class="tldr-weeks reveal-3" data-listing-items><% for (const w of weeks) {
+    const _t = _topics(w.directory);
+    const _n = _t.reduce((s, t) => s + t.items.length, 0);
+    const _tags = (Array.isArray(w.meta.tags) ? w.meta.tags : []).filter(Boolean);
+    const _search = [w.meta.title, w.meta.description || '', ..._tags, ..._t.map(t => t.name), ..._t.flatMap(t => t.items.map(i => i.title))].join(' ').toLowerCase().replace(/"/g, ''); %>
+<li class="tldr-week" data-item data-date="<%= w.directory %>" data-tags="<%= _tags.map(_slug).join('|') %>" data-search="<%= _esc(_search) %>">
+<a class="tldr-week__head" href="/tldr/<%= w.directory %>/">
+<time class="tldr-week__date" datetime="<%= w.directory %>">Week of <%= _fmt(w.directory) %></time>
+<span class="tldr-week__title"><%= _esc(w.meta.title) %></span><% if (w.meta.description) { %>
+<span class="tldr-week__desc"><%= _esc(w.meta.description) %></span><% } %>
+<span class="tldr-week__count"><%= _n %> item<%= _n === 1 ? '' : 's' %><% if (_t.filter(t => t.name).length) { %> in <%= _t.filter(t => t.name).length %> topic<%= _t.filter(t => t.name).length === 1 ? '' : 's' %><% } %> <span aria-hidden="true">&rarr;</span></span>
+</a><% if (_t.length) { %>
+<div class="tldr-week__topics"><% for (const t of _t) { %>
+<div class="tldr-topic"><% if (t.name) { %>
+<p class="tldr-topic__name"><%= _esc(t.name) %></p><% } %>
+<ul class="tldr-week__items"><% for (const it of t.items) { %>
+<li><a href="<%= _esc(it.href) %>"><%= _esc(it.title) %></a> <span class="tldr-week__host"><%= _esc(it.host) %></span></li><% } %>
+</ul>
+</div><% } %>
+</div><% } %><% if (_tags.length) { %>
+<div class="chips tldr-week__tags" aria-label="Tags"><% for (const tag of _tags) { %><a class="chip" href="/tldr/?tag=<%= _slug(tag) %>">#<%= render("../_partials/tag-label.html", { tag }) %></a><% } %></div><% } %>
+</li><% } %>
+</ol>
+<div class="empty-state" data-listing-empty hidden><strong>No weeks match these filters.</strong><button type="button" class="text-button" data-clear-filters>Clear all filters</button></div>
+</div><% } else { %>
+<div class="empty-state"><strong>The first weekly TL;DR is on its way.</strong>Each week I'll summarise what I read here. Until then, see the latest <a href="/posts/">writing</a>.</div><% } %>
+
+<%= render("../_partials/footer.html") %>

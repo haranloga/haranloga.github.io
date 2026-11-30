@@ -21,12 +21,15 @@
 
     // blargh only templates .html/.md/.css/.js, so the sitemap is written from here
     const _today = new Date().toISOString().slice(0, 10);
-    const _pages = [["/", "1.0"], ["/about/", "0.9"], ["/posts/", "0.8"], ["/projects/", "0.7"], ["/tags/", "0.5"]]
+    const _pages = [["/", "1.0"], ["/about/", "0.9"], ["/posts/", "0.8"], ["/projects/", "0.7"], ["/tldr/", "0.6"], ["/tags/", "0.5"]]
         .map(([p, pr]) => `<url><loc>${url}${p}</loc><lastmod>${_today}</lastmod><priority>${pr}</priority></url>`);
     const _postUrls = posts.map(p => `<url><loc>${url}/posts/${p.directory}/</loc><lastmod>${p.meta.updated && p.meta.updated > p.meta.date ? p.meta.updated : p.meta.date}</lastmod><priority>0.7</priority></url>`);
+    // Weekly TL;DRs (src/tldr/YYYY-MM-DD/)
+    const _weekUrls = metas("./tldr").filter(w => w.meta.published && /^\d{4}-\d{2}-\d{2}$/.test(w.directory))
+        .map(w => `<url><loc>${url}/tldr/${w.directory}/</loc><lastmod>${w.directory}</lastmod><priority>0.5</priority></url>`);
     require("fs").writeFileSync(
         require("path").resolve(require("path").dirname(outputPath), "sitemap.xml"),
-        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${_pages.concat(_postUrls).join("\n")}\n</urlset>\n`
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${_pages.concat(_postUrls, _weekUrls).join("\n")}\n</urlset>\n`
     );
 %>
 <%= render("./_partials/header.html", { title, description, url }) %>

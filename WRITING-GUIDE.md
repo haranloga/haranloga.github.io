@@ -74,27 +74,27 @@ src/posts/2026-12-05-htb-example/
 
 | Field | Rules |
 |---|---|
-| `title` | Says what the post is about. Title Case. HTB writeups: `HTB: Machine` |
+| `title` | Says what the post is about. Title Case, under about 70 characters. Plain text: HTML like `<b>` is rendered on the page. HTB writeups: `HTB: Machine` |
 | `date` | `YYYY-MM-DD`, same as the folder |
 | `image` | The cover, usually `media/cover.png`. Leave it out for notes |
 | `caption` | One sentence describing the cover. Leave it out with no cover |
-| `description` | **Always set it.** 1 to 3 sentences, about 150 to 300 characters. Plain text, no Markdown |
+| `description` | **Always set it.** 1 to 3 sentences, about 150 to 300 characters. Plain text, no Markdown or HTML. Quotes and `&` are fine |
 | `category` | Exactly one, from the list in `src/meta.json`: AI Security, Application Security, Cloud Security, DevSecOps & MLOps, Backend Engineering, Malware & Integrity, Machine Learning, CTF Writeups. Add a new one there only for a genuinely new subject |
 | `tags` | 3 to 8 tools and techniques. Reuse existing tags (check the Topics page) before inventing new ones. Same spelling every time |
 | `reading_time` | Minutes, about 200 words per minute, rounded |
-| `published` | `false` keeps it as a draft: built but not listed anywhere |
+| `published` | `false` makes it a draft: left out of every list, the RSS feed and the sitemap, and marked `noindex`. **It is still built, so once pushed it's online at its URL** (section 12) |
 
 ### Optional, any post
 
 | Field | Effect |
 |---|---|
 | `"type": "note"` | Note badge, and the Notes filter on the Writing page |
-| `"series": "Name"` | "Part N of M" box at the top, linking every published part, oldest first |
+| `"series": "Name"` | "Part N of M" box at the top, linking every published part, oldest first. It appears once 2 parts are published. The name must be spelled exactly the same on every part |
 | `"updated": "YYYY-MM-DD"` | Shows "Updated <date>". Set it when you change a post meaningfully (not for typos). Must be later than `date` |
-| `"tldr": [...]` | A TL;DR box at the top. Recommended for long posts. 3 to 5 short sentences, `` `code` `` allowed |
+| `"tldr": [...]` | A TL;DR box at the top (a single string also works). Recommended for long posts. 3 to 5 short sentences, `` `code` `` allowed |
 | `"attack": [...]` | MITRE ATT&CK table at the end (section 6.2) |
 | `"disclaimer": true/false` | Forces the "education and authorized testing only" line on or off. By default it shows on security categories |
-| `"listed": false` | Published and reachable by URL, but hidden from lists |
+| `"listed": false` | Published and reachable by URL (and indexable), but left out of every list, Related posts, Older/Newer links, the RSS feed and the sitemap |
 
 ### HackTheBox writeups also need
 
@@ -127,7 +127,7 @@ src/posts/2026-12-05-htb-example/
 	const path = require('path');
 	require(path.resolve(path.dirname(inputPath), "../../_partials/hljs-terminal.js"));
 	url = url + "/posts/" + path.basename(path.dirname(outputPath)) + "/";
-	const _allPosts = metas("../../posts").filter(p => p.meta.published);
+	const _allPosts = metas("../../posts").filter(p => p.meta.published && p.meta.listed !== false);
 	_allPosts.sort((a, b) => b.meta.date.localeCompare(a.meta.date));
 	const _mySlug = path.basename(path.dirname(outputPath));
 	const _myIdx = _allPosts.findIndex(p => p.directory === _mySlug);
@@ -344,7 +344,7 @@ git push
 
 The pre-commit hook checks the code blocks, does a clean build and checks every internal link. Pushing to `main` deploys to https://haranloga.github.io in about two minutes.
 
-To keep a post as a draft, set `"published": false` and commit as usual.
+To keep a post as a draft, set `"published": false`. Committing it locally is fine. **Pushing it puts it online** at its URL (hidden from lists and search engines, but anyone with the link can read it), so don't push a draft you aren't ready to share, and never one with secrets in it.
 
 ---
 

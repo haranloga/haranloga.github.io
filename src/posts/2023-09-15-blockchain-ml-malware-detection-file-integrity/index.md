@@ -3,7 +3,7 @@
 	meta()
 	const path = require('path');
 	url = url + "/posts/" + path.basename(path.dirname(outputPath)) + "/";
-	const _allPosts = metas("../../posts").filter(p => p.meta.published);
+	const _allPosts = metas("../../posts").filter(p => p.meta.published && p.meta.listed !== false);
 	_allPosts.sort((a, b) => b.meta.date.localeCompare(a.meta.date));
 	const _mySlug = path.basename(path.dirname(outputPath));
 	const _myIdx = _allPosts.findIndex(p => p.directory === _mySlug);

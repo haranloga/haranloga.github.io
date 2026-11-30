@@ -13,8 +13,11 @@
 <link rel="canonical" href="<%= url %>"><% } %>
 <link rel="alternate" type="application/rss+xml" title="Araharan Loganayagam" href="/rss.xml">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000000'/%3E%3Ctext x='50%25' y='54%25' font-family='system-ui,sans-serif' font-size='14' font-weight='700' fill='%23ffffff' text-anchor='middle' dominant-baseline='middle'%3EAL%3C/text%3E%3C/svg%3E">
-<title><%= title %></title>
-<meta name="description" content="<%= description %>">
+<%
+    // Titles and descriptions come from meta.json as plain text, and blargh's output tags don't escape
+    const _a = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+%><title><%= _a(title) %></title>
+<meta name="description" content="<%= _a(description) %>">
 <meta name="author" content="Araharan Loganayagam">
 <meta name="google-site-verification" content="IYP3uzt5A8ELzd5690hKPEqXEa01K01_2LwrP1wH9kc">
 <%
@@ -53,14 +56,14 @@
 %>
 <script type="application/ld+json"><%= JSON.stringify(_ld).replace(/</g, '\\u003c') %></script>
 <meta property="og:site_name" content="Araharan Loganayagam">
-<meta property="og:title" content="<%= title %>">
+<meta property="og:title" content="<%= _a(title) %>">
 <meta property="og:type" content="<%= typeof ogType !== 'undefined' && ogType ? ogType : 'website' %>">
-<meta property="og:description" content="<%= description %>">
+<meta property="og:description" content="<%= _a(description) %>">
 <meta property="og:image" content="<%= typeof image !== 'undefined' && image ? image : 'https://haranloga.github.io/img/band.png' %>">
 <meta property="og:url" content="<%= url %>">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="<%= title %>">
-<meta name="twitter:description" content="<%= description %>">
+<meta name="twitter:title" content="<%= _a(title) %>">
+<meta name="twitter:description" content="<%= _a(description) %>">
 <meta name="twitter:image" content="<%= typeof image !== 'undefined' && image ? image : 'https://haranloga.github.io/img/band.png' %>">
 <script>!function(){var d=document.documentElement;d.classList.add("js");var q=/[?&]theme=(light|dark)/.exec(location.search);try{var t=(q&&q[1])||localStorage.getItem("theme")||"dark";d.setAttribute("data-theme",t)}catch(e){d.setAttribute("data-theme",q?q[1]:"dark")}}();</script>
 <script type="speculationrules">{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.xml"}},{"not":{"href_matches":"/*\\?*"}}]},"eagerness":"moderate"}]}</script>

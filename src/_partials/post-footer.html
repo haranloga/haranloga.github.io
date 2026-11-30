@@ -2,8 +2,8 @@
     const _shareUrl = encodeURIComponent(typeof url !== 'undefined' ? url : '');
     const _shareTitle = encodeURIComponent(typeof title !== 'undefined' ? title : '');
     const _tags = (typeof tags !== 'undefined' && Array.isArray(tags)) ? tags : [];
-    const _older = typeof prevPost !== 'undefined' && prevPost ? prevPost : null;
-    const _newer = typeof nextPost !== 'undefined' && nextPost ? nextPost : null;
+    const _older = typeof prevPost !== 'undefined' && prevPost && prevPost.meta && prevPost.meta.listed !== false ? prevPost : null;
+    const _newer = typeof nextPost !== 'undefined' && nextPost && nextPost.meta && nextPost.meta.listed !== false ? nextPost : null;
     // Related posts: score every other published post by shared tags (plus a point
     // for the same category), newest first as the tiebreak. Empty when nothing overlaps.
     const _curSlug = String(url || '').replace(/\/+$/, '').split('/').pop();

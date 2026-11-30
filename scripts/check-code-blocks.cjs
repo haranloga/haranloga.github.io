@@ -20,6 +20,7 @@
 //      it loads. Fix with: node scripts/add-image-sizes.cjs
 //   7. A published weekly TL;DR (src/tldr/) is in a YYYY-MM-DD folder, has valid
 //      meta.json, and has no placeholder text left from scripts/new-tldr.cjs.
+//   8. Every post on the Start here page (src/start/meta.json) exists and is published.
 // Rules 1 to 5 apply to TL;DR weeks too.
 
 const fs = require("fs");
@@ -123,6 +124,24 @@ for (const file of mdFiles) {
             problems.push(`${at}  ${lang} block contains prompts; use terminal  > ${first}`);
         }
         i = end;
+    }
+}
+
+// 8. Every post listed on the Start here page (src/start/meta.json) exists
+//    and is published, so a typo doesn't silently drop it from the page
+const startMeta = path.join(root, "src/start/meta.json");
+if (fs.existsSync(startMeta)) {
+    let start = null;
+    try { start = JSON.parse(fs.readFileSync(startMeta, "utf8")); } catch (e) { problems.push(`src/start/meta.json  is not valid JSON (it breaks the whole build): ${e.message}`); }
+    for (const section of (start && Array.isArray(start.sections) ? start.sections : [])) {
+        for (const entry of (Array.isArray(section.posts) ? section.posts : [])) {
+            const slug = entry && entry.slug;
+            const metaFile = slug ? path.join(postsDir, slug, "meta.json") : "";
+            let meta = null;
+            try { meta = JSON.parse(fs.readFileSync(metaFile, "utf8")); } catch (e) { meta = null; }
+            if (!meta) problems.push(`src/start/meta.json  "${section.name}" lists "${slug}", which isn't a post folder in src/posts/`);
+            else if (meta.published !== true || meta.listed === false) problems.push(`src/start/meta.json  "${section.name}" lists "${slug}", which isn't published and listed, so it won't show`);
+        }
     }
 }
 

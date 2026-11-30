@@ -31,6 +31,11 @@ function words(md) {
         .filter((w) => /[A-Za-z0-9]/.test(w)).length;
 }
 
+// Link text in llms.txt: brackets would end the Markdown link early
+function linkText(s) {
+    return oneLine(s).replace(/([\[\]])/g, "\\$1");
+}
+
 function oneLine(s) {
     return String(s || "").replace(/\s+/g, " ").trim();
 }
@@ -75,14 +80,14 @@ function write({ srcDir, outDir, url, site, posts, weeks }) {
         stats.posts++;
         stats.words += words(done.raw);
         if (!stats.since || p.meta.date < stats.since) stats.since = String(p.meta.date);
-        postLines.push(`- [${oneLine(p.meta.title)}](${done.pageUrl}index.md): ${oneLine(p.meta.description)}`);
+        postLines.push(`- [${linkText(p.meta.title)}](${done.pageUrl}index.md): ${oneLine(p.meta.description)}`);
     }
     for (const w of weeks) {
         const done = copy("tldr", w.directory);
         if (!done) continue;
         stats.weeks++;
         stats.words += words(done.raw);
-        weekLines.push(`- [${oneLine(w.meta.title) || "Week of " + w.directory}](${done.pageUrl}index.md)${w.meta.description ? ": " + oneLine(w.meta.description) : ""}`);
+        weekLines.push(`- [${linkText(w.meta.title) || "Week of " + w.directory}](${done.pageUrl}index.md)${w.meta.description ? ": " + oneLine(w.meta.description) : ""}`);
     }
 
     const llms = [

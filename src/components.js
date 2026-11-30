@@ -557,7 +557,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Printing shows collapsed References too
     window.addEventListener("beforeprint", () => {
-        document.querySelectorAll("details.references:not([open])").forEach((d) => {
+        document.querySelectorAll("details.references:not(.cite):not([open])").forEach((d) => {
             d.open = true;
             d.dataset.printOpened = "";
         });

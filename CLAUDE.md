@@ -24,6 +24,8 @@ A minimalist personal blog and portfolio website built with **blargh**, a custom
 
 ## Common Tasks
 
+**Writing a post: follow [WRITING-GUIDE.md](WRITING-GUIDE.md)** (post types, meta.json fields, template, structure per type, style, code blocks, images, safety, publishing). The notes below are the technical reference.
+
 ### Add a New Blog Post
 1. Check today's date first: `date +%Y-%m-%d`
 2. Create directory: `src/posts/YYYY-MM-DD-post-title/` (use short slugs)
@@ -154,8 +156,8 @@ Optional `meta.json` fields, all read by `_partials/post-header.html` and `post-
   ```ejs
   <%= render("../../_partials/post-header.html", { title, image: typeof image !== "undefined" ? image : null, url, description: typeof description !== "undefined" ? description : "", caption: typeof caption !== "undefined" ? caption : "", date, tags: typeof tags !== "undefined" ? tags : [], reading_time: typeof reading_time !== "undefined" ? reading_time : 0 }) %>
   ```
-- References are automatic: every outside link in the post body (not in code blocks, not lab IPs or `*.htb`) is listed in a collapsible References box at the end.
   and the footer line likewise passes `tags: typeof tags !== "undefined" ? tags : []`. Give every post a `description` anyway: the RSS feed falls back to the title without one.
+- References are automatic: every outside link in the post body (not in code blocks, not lab IPs or `*.htb`) is listed in a collapsible References box at the end.
 - Every post footer has Hacker News and Reddit share buttons and a "Suggest an edit on GitHub" link. Posts in a security category (CTF Writeups, AI Security, Application Security, Cloud Security, Malware & Integrity, DevSecOps & MLOps) also get an education-only disclaimer; `"disclaimer": true` or `false` overrides that.
 - `tldr` (a string or an array), `attack` cells and the series name are HTML-escaped by `_partials/post-extras.js`, and `` `code` `` becomes `<code>`. `post-extras.js` also finds the References links with blargh's own marked parser.
 - `updated` is ignored unless it is a valid `YYYY-MM-DD` later than `date`.

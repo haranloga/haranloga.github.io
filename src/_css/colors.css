@@ -86,6 +86,7 @@
     --border: #ececef;
     --border-strong: #d9d9de;
     --accent: #0b5fd9;
+    --marker: rgba(250, 204, 21, 0.45);
     --accent-soft: rgba(11, 95, 217, 0.08);
     --header-bg: rgba(255, 255, 255, 0.78);
     --code-bg: #0d0d10;
@@ -125,6 +126,7 @@
     --border: #2a2a2f;
     --border-strong: #37373d;
     --accent: #6ea8ff;
+    --marker: rgba(190, 160, 50, 0.45);
     --accent-soft: rgba(110, 168, 255, 0.12);
     --header-bg: rgba(24, 24, 27, 0.8);
     --code-bg: #101013;

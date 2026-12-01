@@ -3262,16 +3262,43 @@ img.img-loaded {
     margin-top: 0.9rem;
 }
 
-.hero-lead--links a {
+/* Highlighter-pen marker behind the name and the intro links */
+.marker {
+    padding: 0 0.12em;
+    margin: 0 -0.12em;
+    border-radius: 0.2em 0.35em 0.25em 0.3em;
+    background: linear-gradient(100deg, transparent 0.5%, var(--marker) 2%, var(--marker) 97%, transparent 99.5%);
+    background-size: 100% 78%;
+    background-position: 0 70%;
+    background-repeat: no-repeat;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
     color: var(--fg);
-    text-decoration: underline;
-    text-decoration-color: var(--accent);
-    text-decoration-thickness: 2px;
-    text-underline-offset: 4px;
 }
 
-.hero-lead--links a:hover {
-    color: var(--accent);
+a.marker {
+    text-decoration: none;
+    transition: background-size 0.15s ease;
+}
+
+a.marker:hover,
+a.marker:focus-visible {
+    background-size: 100% 100%;
+}
+
+.hero-intro {
+    margin-top: 1.25rem;
+    font-family: var(--font-serif);
+    font-size: clamp(1.45rem, 3.4vw, 1.8rem);
+    font-weight: 460;
+    letter-spacing: -0.005em;
+    line-height: 1.45;
+    color: var(--fg);
+    max-width: 36ch;
+}
+
+.hero-intro + .hero-lead--links {
+    margin-top: 1.1rem;
 }
 
 .site-stats {

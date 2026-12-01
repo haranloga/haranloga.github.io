@@ -173,7 +173,7 @@ Page and post titles use the Newsreader serif (`--font-serif`); everything else 
 - `"pinned": true` posts: star in lists, and a homepage "Start with these" block for pinned posts not already in the latest five.
 - Every post ends with a "Cite this post" box (plain citation and BibTeX, from `post-extras.js` `citation`); `"cite": false` turns it off.
 - `_partials/ai-files.js`: `write()` (called from `src/index.html`) writes `/llms.txt` and returns the homepage stats line (posts, weeks, words, since); `writePage()` (called from post and week footers) writes each page's Markdown copy to `<page>/index.md`, linked as `rel="alternate" type="text/markdown"`. In a partial, `outputPath` is the partial's own path, so pages are found from the site root.
-- About has a copyable third-person "Short bio" (`data-copy-text="#bio-text"`).
+- `data-copy-text="#id"` on a button copies that element's text (components.js).
 
 ## Weekly TL;DR
 

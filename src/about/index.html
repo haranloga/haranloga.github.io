@@ -6,13 +6,13 @@
 <header class="page-header about-hero">
 <p class="eyebrow reveal">About</p>
 <h1 class="page-title reveal-1" style="margin-top: 0.9rem;">Hi, I'm Araharan.</h1>
-<p class="page-lead reveal-2">I'm a security engineer for software and AI systems, from code to cloud. I started in backend engineering, and now I secure the whole path: the application, the CI/CD and ML pipelines, the cloud it runs on, and the AI features on top.</p>
+<p class="page-lead reveal-2">I build and secure software and AI systems, from backend services and system design to LLM apps and AI agents, so they stay safe and reliable when they meet real users. I started in backend engineering, and I still look at every system the way the person who built it would.</p>
 <div class="hero-actions reveal-3">
 <a href="#contact" class="btn btn-primary">Get in touch</a>
 <% if (hasPosts) { %><a href="/posts/" class="btn btn-ghost">Read my writing <span class="arrow" aria-hidden="true">&rarr;</span></a><% } else { %><a href="https://github.com/haranloga" class="btn btn-ghost" rel="me noopener">GitHub <span class="arrow" aria-hidden="true">&rarr;</span></a><% } %>
 </div>
 <dl class="fact-grid reveal-4">
-<div class="fact"><dt class="fact__label">Focus</dt><dd class="fact__value">Backend engineering, application, cloud &amp; AI security</dd></div>
+<div class="fact"><dt class="fact__label">Focus</dt><dd class="fact__value">AI agents &amp; LLMs, system design, backend &amp; security</dd></div>
 <div class="fact"><dt class="fact__label">Code</dt><dd class="fact__value">Java, Python, Go, TypeScript</dd></div>
 <div class="fact"><dt class="fact__label">Education</dt><dd class="fact__value">MSc Cyber Security (UWL), BSc (Hons) IT (UoM)</dd></div>
 <div class="fact"><dt class="fact__label">Currently</dt><dd class="fact__value">Pursuing OSCP &amp; AI red-team certs</dd></div>
@@ -72,15 +72,6 @@
 <p>Most of my work now is application security, DevSecOps, and cloud security architecture: landing zones, IAM boundaries, and network segmentation, often around Kubernetes workloads. Lately I've also spent a lot of time on AI systems: LLM apps, RAG pipelines, and agents built with LangChain and LangGraph. They are reaching production faster than anyone is testing them, and problems like prompt injection and over-permissioned tools are very real.</p>
 <p>Right now I'm digging into how LLMs are served, mostly vLLM: how continuous batching keeps GPUs busy per iteration instead of per request, how PagedAttention stores the KV cache in small blocks so memory doesn't fragment, and how speculative decoding uses a small draft model to speed things up without changing the output. Same habit as everything else: I want to understand how something is built before I try to secure it.</p>
 <p>Outside of work I play Hack The Box and CTFs, help people who are trying to get into security, and build agentic AI apps and play with open-source models for fun. I'm also working towards the OSCP. This blog is where I write up what I learn, and the <a href="/projects/">projects page</a> has the things I've built.</p>
-</div>
-</section>
-
-<section class="section about-section" id="bio">
-<h2 class="section-title">Short bio</h2>
-<div class="about-body">
-<p>For talks, events and introductions. Use it as it is.</p>
-<blockquote class="bio-card" id="bio-text"><p>Araharan Loganayagam is a security engineer for software and AI systems, from code to cloud. Starting out in backend engineering, Araharan now works across application security, DevSecOps and MLOps security, cloud security architecture on AWS, Azure and GCP, and testing LLM apps and agents for prompt injection and tool misuse. Araharan holds an MSc in Cyber Security from the University of West London and a BSc (Hons) in Information Technology from the University of Moratuwa, and writes about HackTheBox machines, AI security and the projects behind them at haranloga.github.io.</p></blockquote>
-<button type="button" class="text-button" data-copy-text="#bio-text">Copy bio</button>
 </div>
 </section>
 

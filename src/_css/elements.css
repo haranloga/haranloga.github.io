@@ -3308,17 +3308,6 @@ a.marker:focus-visible {
     text-align: center;
 }
 
-/* About: the copyable short bio */
-.bio-card {
-    margin: 1rem 0 0.75rem;
-    padding: 1rem 1.25rem;
-    border-left: 3px solid var(--accent);
-    border-radius: var(--radius-sm);
-    background: var(--bg-elev);
-    color: var(--fg);
-    line-height: 1.7;
-}
-
 /* Cite this post */
 .cite__text {
     font-size: 0.9rem;

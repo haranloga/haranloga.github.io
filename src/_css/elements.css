@@ -3314,3 +3314,23 @@ a.marker:focus-visible {
     line-height: 1.6;
     overflow-wrap: anywhere;
 }
+
+/* About: three facts in a row; stacked on phones */
+.fact-grid--three {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+@media (max-width: 760px) {
+    .fact-grid--three {
+        grid-template-columns: 1fr;
+    }
+
+    .fact-grid--three .fact {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .fact-grid--three .fact:last-child {
+        border-bottom: 0;
+    }
+}

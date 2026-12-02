@@ -18,8 +18,9 @@
 //      its header, or every terminal block renders as plain text.
 //   6. Every <img> on every page has width and height, so the page doesn't jump while
 //      it loads. Fix with: node scripts/add-image-sizes.cjs
-//   7. A published weekly TL;DR (src/tldr/) is in a YYYY-MM-DD folder, has valid
-//      meta.json, and has no placeholder text left from scripts/new-tldr.cjs.
+//   7. A published weekly TL;DR (src/tldr/) is in its Monday's YYYY-MM-DD folder,
+//      has valid meta.json, no placeholder text left from scripts/new-tldr.cjs,
+//      at least one item, only https:// or /site links, and no link twice.
 //   8. Every post on the Start here page (src/start/meta.json) exists and is published.
 // Rules 1 to 5 apply to TL;DR weeks too.
 
@@ -81,10 +82,23 @@ if (fs.existsSync(tldrDir)) {
         let meta;
         try { meta = JSON.parse(fs.readFileSync(metaFile, "utf8")); } catch (e) { problems.push(`${rel}/meta.json  is not valid JSON (it breaks the whole build): ${e.message}`); continue; }
         if (meta.published !== true) continue;
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dir) || isNaN(new Date(dir + "T00:00:00Z"))) problems.push(`${rel}  a published week's folder must be its Monday's date, YYYY-MM-DD`);
+        const day = new Date(dir + "T00:00:00Z");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dir) || isNaN(day) || day.toISOString().slice(0, 10) !== dir) problems.push(`${rel}  a published week's folder must be its Monday's date, YYYY-MM-DD`);
+        else if (day.getUTCDay() !== 1) problems.push(`${rel}  is not a Monday; rename the folder to src/tldr/${new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10)}`);
         const md = fs.existsSync(path.join(tldrDir, dir, "index.md")) ? fs.readFileSync(path.join(tldrDir, dir, "index.md"), "utf8") : "";
         const all = JSON.stringify(meta) + "\n" + md;
         for (const re of TEMPLATE_LEFTOVERS) if (re.test(all)) problems.push(`${rel}  published, but still has template text: ${re.source}`);
+        if (meta.title !== undefined && typeof meta.title !== "string") problems.push(`${rel}/meta.json  "title" must be a string`);
+        // Items are "### [Title](link)" headings outside code blocks
+        const body = md.replace(/<%[\s\S]*?%>/g, "").replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm, "");
+        const items = [...body.matchAll(/^###\s+\[([^\]]*)\]\((\S+?)\)\s*$/gm)];
+        if (!/^###\s+\S/m.test(body)) problems.push(`${rel}  published, but has no items: add at least one "### [Title](https://link)"`);
+        const seen = new Map();
+        for (const [, title, href] of items) {
+            if (!/^(https?:\/\/|\/(?!\/))/i.test(href)) problems.push(`${rel}  item "${title}" links to ${href}; use an https:// link or a /site/path`);
+            if (seen.has(href)) problems.push(`${rel}  "${title}" and "${seen.get(href)}" both link to ${href}`);
+            else seen.set(href, title);
+        }
     }
 }
 

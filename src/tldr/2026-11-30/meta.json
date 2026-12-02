@@ -1,6 +1,5 @@
 {
     "title": "Stolen sessions, galactic lattice attacks and agent swarms",
-    "description": "Why MFA doesn't stop session token theft, why Anthropic's new lattice algorithms don't break post-quantum crypto, and how agent swarms trade tokens for speed.",
     "tags": [
         "Identity",
         "Phishing",

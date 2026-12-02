@@ -2,10 +2,11 @@
     url = url + "/tldr/";
     // Every week is a folder here: src/tldr/YYYY-MM-DD/ (the Monday of that week)
     const _fs = require('fs'), _path = require('path');
-    const { escape: _esc, weekTopics: _weekTopics } = require(_path.resolve(inputPath, '..', '..', '_partials', 'post-extras.js'));
+    const { escape: _esc, weekTopics: _weekTopics, isWeek: _isWeek, weekRange: _range, safeHref: _safe } = require(_path.resolve(inputPath, '..', '..', '_partials', 'post-extras.js'));
     // A week's folder is its Monday's date; anything else isn't listed
-    const _isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(new Date(d + 'T00:00:00Z'));
-    const weeks = metas("./").filter(w => w.meta && w.meta.published && _isDate(w.directory));
+    const weeks = metas("./").filter(w => w.meta && w.meta.published === true && _isWeek(w.directory));
+    // Items shown on a week's card; the rest are behind "more"
+    const _SHOW = 5;
     weeks.sort((a, b) => b.directory.localeCompare(a.directory));
     const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const _fmt = (d) => { const [y, m, dd] = String(d).split('-'); return _months[+m - 1] + ' ' + (+dd) + ', ' + y; };
@@ -29,25 +30,25 @@
 <%= render("../_partials/listing-controls.html", { items: weeks, noun: "week", nounPlural: "weeks", placeholder: "Search weeks by topic, title or tag" }) %>
 <ol class="tldr-weeks reveal-3" data-listing-items><% for (const w of weeks) {
     const _t = _topics(w.directory);
-    const _n = _t.reduce((s, t) => s + t.items.length, 0);
+    // One flat list; the same link under two topics is shown once
+    const _seen = new Set();
+    const _items = _t.flatMap(t => t.items).filter(it => { const k = it.href || it.title; if (_seen.has(k)) return false; _seen.add(k); return true; });
+    const _more = Math.max(0, _items.length - _SHOW);
     const _tags = _tagsOf(w.meta);
-    const _wtitle = w.meta.title ? String(w.meta.title) : 'Week of ' + _fmt(w.directory);
-    const _named = _t.filter(t => t.name).length;
-    const _search = [_wtitle, w.meta.description || '', ..._tags, ..._t.map(t => t.name), ..._t.flatMap(t => t.items.map(i => i.title))].join(' ').toLowerCase().replace(/"/g, ''); %>
+    const _titled = !!(w.meta.title && String(w.meta.title).trim());
+    const _wtitle = _titled ? String(w.meta.title).trim() : 'Week of ' + _fmt(w.directory);
+    const _search = [_wtitle, _range(w.directory), w.meta.description || '', ..._tags, ..._t.map(t => t.name), ..._items.map(i => i.title)].join(' ').toLowerCase().replace(/"/g, ''); %>
 <li class="tldr-week" data-item data-date="<%= w.directory %>" data-tags="<%= _tags.map(_slug).join('|') %>" data-search="<%= _esc(_search) %>">
-<a class="tldr-week__head" href="/tldr/<%= w.directory %>/">
-<time class="tldr-week__date" datetime="<%= w.directory %>">Week of <%= _fmt(w.directory) %></time>
+<a class="tldr-week__head" href="/tldr/<%= w.directory %>/"><% if (_titled) { %>
+<time class="tldr-week__date" datetime="<%= w.directory %>"><%= _range(w.directory) %></time><% } %>
 <span class="tldr-week__title"><%= _esc(_wtitle) %></span><% if (w.meta.description) { %>
 <span class="tldr-week__desc"><%= _esc(w.meta.description) %></span><% } %>
-<span class="tldr-week__count"><%= _n %> item<%= _n === 1 ? '' : 's' %><% if (_named > 1) { %> in <%= _named %> topics<% } %> <span aria-hidden="true">&rarr;</span></span>
-</a><% if (_t.length) { %>
-<div class="tldr-week__topics"><% for (const t of _t) { %>
-<div class="tldr-topic"><% if (t.name) { %>
-<p class="tldr-topic__name"><%= _esc(t.name) %></p><% } %>
-<ul class="tldr-week__items"><% for (const it of t.items) { %>
-<li><% if (it.href) { %><a href="<%= _esc(it.href) %>"><%= _esc(it.title) %></a><% } else { %><span><%= _esc(it.title) %></span><% } %><% if (it.host) { %> <span class="tldr-week__host"><%= _esc(it.host) %></span><% } %></li><% } %>
-</ul>
-</div><% } %>
+</a><% if (_items.length) { %>
+<div class="tldr-week__topics">
+<ul class="tldr-week__items"><% for (const it of _items.slice(0, _SHOW)) { const _h = _safe(it.href); %>
+<li><% if (_h) { %><a href="<%= _esc(_h) %>"><%= _esc(it.title) %></a><% } else { %><span><%= _esc(it.title) %></span><% } %></li><% } %>
+</ul><% if (_more) { %>
+<a class="tldr-week__more" href="/tldr/<%= w.directory %>/">+ <%= _more %> more <span aria-hidden="true">&rarr;</span></a><% } %>
 </div><% } %><% if (_tags.length) { %>
 <div class="chips tldr-week__tags" aria-label="Tags"><% for (const tag of _tags) { %><a class="chip" href="/tldr/?tag=<%= _slug(tag) %>">#<%= render("../_partials/tag-label.html", { tag }) %></a><% } %></div><% } %>
 </li><% } %>

@@ -352,6 +352,8 @@ To keep a post as a draft, set `"published": false`. Committing it locally is fi
 
 The TL;DR page (`/tldr/`, in the menu) has one post per week: what you read that week, grouped by topic, with the key points from each piece.
 
+The full step-by-step process (choosing articles from the Blog Tracker, writing the bullets, checking and publishing) is in [TLDR-GUIDE.md](TLDR-GUIDE.md). This section is the reference.
+
 ### Start a week
 
 ```bash
@@ -366,13 +368,13 @@ It creates `src/tldr/<Monday's date>/` with `meta.json` and an `index.md` templa
 ```json
 {
     "title": "Week of Dec 7, 2026",
-    "description": "One sentence: the theme of this week's reading.",
     "tags": ["AI Security", "Cloud", "Kubernetes"],
     "published": false
 }
 ```
 
-- `title`: "Week of ..." is fine, or name the week after its theme ("Prompt injection everywhere"). Leave it out and the week is called "Week of <date>".
+- `title`: name the week after its theme ("Prompt injection everywhere"); the date range ("Nov 30 – Dec 6, 2026") is shown with it. Leave it out and the week is called "Week of <date>".
+- `description`: optional. Leave it out unless one sentence really adds something; the items speak for themselves.
 - `tags`: a list (or a single string), as many as the week covers, same spelling as the post tags. They show on the week and filter the TL;DR page (`/tldr/?tag=cloud`).
 - Set `"published": true` when the week is done. The folder name must stay the Monday date: it gives the week its URL and its order.
 
@@ -381,8 +383,6 @@ It creates `src/tldr/<Monday's date>/` with `meta.json` and an `index.md` templa
 One `##` heading per topic, as many topics as the week had. Under each, one `###` linked heading per thing you read:
 
 ```markdown
-One or two sentences on what stood out this week.
-
 ## AI Security
 
 ### [Article title](https://example.com/article)
@@ -409,7 +409,8 @@ Authors, venue
 - Items before the first `##` are listed without a topic. `##` and `###` lines inside code blocks are ignored.
 - In headings, write `<` as `\<` (or put it in backticks): Markdown treats `<word>` as HTML and hides it.
 - The line under each heading is the source, shown small and grey.
-- 2 to 4 bullets per item, in your own words. Don't paste paragraphs from the original.
+- 2 to 4 bullets per item, in your own words, saying what the writer is telling you ("Cloudflare's view is..."), not your own analysis on top. Don't paste paragraphs from the original.
+- The TL;DR page shows each week's first 5 items as plain linked titles (no topics, no counts), then "+ N more". A link that appears twice is shown once.
 - Topics are free text, but reuse the same names week to week (the blog categories are a good default: AI Security, Application Security, Cloud Security, DevSecOps & MLOps...).
 - Code blocks follow the same rules as posts (section 8), and the same check runs on them.
 
@@ -419,7 +420,9 @@ The pre-commit check refuses a published week (`"published": true`) that:
 
 - has `meta.json` that isn't valid JSON (a broken one stops the whole site from building),
 - isn't in a `YYYY-MM-DD` folder,
-- still has text from the template (`example.com`, "Article title", the placeholder description or intro).
+- still has text from the template (`example.com`, "Article title", the placeholder description or intro),
+- isn't in a Monday folder (the check names the right one),
+- has no `###` items, links an item to anything but `https://` or a `/site/path`, or links the same URL twice.
 
 Unpublished weeks are left out of the TL;DR page and the sitemap and marked `noindex`, but like drafts they're online at their URL once pushed.
 

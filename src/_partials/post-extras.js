@@ -140,4 +140,23 @@ function citation({ title, date, url, slug, author = "Loganayagam, Araharan" }) 
     };
 }
 
-module.exports = { text, links, escape, weekTopics, citation };
+// A TL;DR week folder is its Monday's date (YYYY-MM-DD)
+function isWeek(dir) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dir))) return false;
+    const d = new Date(dir + "T00:00:00Z");
+    return !isNaN(d) && d.toISOString().slice(0, 10) === dir && d.getUTCDay() === 1;
+}
+
+// "Nov 30 – Dec 6, 2026" for the week starting on that Monday
+function weekRange(dir) {
+    const a = new Date(dir + "T00:00:00Z"), b = new Date(a.getTime() + 6 * 864e5);
+    const md = (d) => MONTHS[d.getUTCMonth()] + " " + d.getUTCDate();
+    if (a.getUTCFullYear() !== b.getUTCFullYear()) return `${md(a)}, ${a.getUTCFullYear()} – ${md(b)}, ${b.getUTCFullYear()}`;
+    if (a.getUTCMonth() === b.getUTCMonth()) return `${md(a)} – ${b.getUTCDate()}, ${b.getUTCFullYear()}`;
+    return `${md(a)} – ${md(b)}, ${b.getUTCFullYear()}`;
+}
+
+// Only web links and site-relative links are rendered as links
+const safeHref = (href) => /^(https?:\/\/|\/(?!\/))/i.test(String(href || "")) ? String(href) : "";
+
+module.exports = { text, links, escape, weekTopics, citation, isWeek, weekRange, safeHref };

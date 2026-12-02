@@ -3154,6 +3154,17 @@ img.img-loaded {
     text-decoration-color: currentColor;
 }
 
+.tldr-week__more {
+    justify-self: start;
+    font-size: 0.82rem;
+    color: var(--fg-subtle);
+    text-decoration: none;
+}
+
+.tldr-week__more:hover {
+    color: var(--fg);
+}
+
 .tldr-week__host,
 .tldr-page .prose h3 + p {
     font-size: 0.82rem;

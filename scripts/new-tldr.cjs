@@ -26,7 +26,6 @@ const label = `${months[day.getMonth()]} ${day.getDate()}, ${day.getFullYear()}`
 
 fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify({
     title: `Week of ${label}`,
-    description: "One sentence: the theme of this week's reading.",
     tags: ["AI Security", "Cloud"],
     published: false,
 }, null, 4) + "\n");
@@ -39,8 +38,6 @@ fs.writeFileSync(path.join(dir, "index.md"), `<%
 \turl = url + "/tldr/" + path.basename(path.dirname(outputPath)) + "/";
 %>
 <%= render("../../_partials/tldr-header.html", { title, url, description: typeof description !== "undefined" ? description : "" }) %>
-
-One or two sentences on what stood out this week.
 
 ## AI Security
 

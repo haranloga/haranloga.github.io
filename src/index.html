@@ -29,7 +29,7 @@
         .map(([p, pr]) => `<url><loc>${url}${p}</loc><lastmod>${_today}</lastmod><priority>${pr}</priority></url>`);
     const _postUrls = posts.map(p => `<url><loc>${url}/posts/${p.directory}/</loc><lastmod>${p.meta.updated && p.meta.updated > p.meta.date ? p.meta.updated : p.meta.date}</lastmod><priority>0.7</priority></url>`);
     // Weekly TL;DRs (src/tldr/YYYY-MM-DD/)
-    const _weekUrls = metas("./tldr").filter(w => w.meta.published && /^\d{4}-\d{2}-\d{2}$/.test(w.directory))
+    const _weekUrls = metas("./tldr").filter(w => w.meta.published === true && require(require("path").resolve(require("path").dirname(inputPath), "_partials", "post-extras.js")).isWeek(w.directory))
         .map(w => `<url><loc>${url}/tldr/${w.directory}/</loc><lastmod>${w.directory}</lastmod><priority>0.5</priority></url>`);
     require("fs").writeFileSync(
         require("path").resolve(require("path").dirname(outputPath), "sitemap.xml"),
@@ -37,7 +37,7 @@
     );
     // llms.txt and a Markdown copy of every post and week (see _partials/ai-files.js)
     const _path = require("path");
-    const _weeks = metas("./tldr").filter(w => w.meta.published === true && /^\d{4}-\d{2}-\d{2}$/.test(w.directory)).sort((a, b) => b.directory.localeCompare(a.directory));
+    const _weeks = metas("./tldr").filter(w => w.meta.published === true && require(require("path").resolve(require("path").dirname(inputPath), "_partials", "post-extras.js")).isWeek(w.directory)).sort((a, b) => b.directory.localeCompare(a.directory));
     const stats = require(_path.resolve(_path.dirname(inputPath), "_partials", "ai-files.js")).write({
         srcDir: _path.dirname(inputPath),
         outDir: _path.dirname(outputPath),

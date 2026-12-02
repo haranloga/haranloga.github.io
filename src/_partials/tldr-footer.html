@@ -1,8 +1,8 @@
 <%
     // Footer of one weekly TL;DR page: older and newer weeks
     const _week = String(url || '').split('/tldr/')[1]?.replace(/\/+$/, '') || '';
-    const { escape: _esc } = require(require('path').resolve(inputPath, '..', 'post-extras.js'));
-    const _all = metas('../tldr').filter(w => w.meta.published && /^\d{4}-\d{2}-\d{2}$/.test(w.directory)).sort((a, b) => b.directory.localeCompare(a.directory));
+    const { escape: _esc, isWeek: _isWeek } = require(require('path').resolve(inputPath, '..', 'post-extras.js'));
+    const _all = metas('../tldr').filter(w => w.meta.published === true && _isWeek(w.directory)).sort((a, b) => b.directory.localeCompare(a.directory));
     const _i = _all.findIndex(w => w.directory === _week);
     const _older = _i >= 0 && _i < _all.length - 1 ? _all[_i + 1] : null;
     const _newer = _i > 0 ? _all[_i - 1] : null;

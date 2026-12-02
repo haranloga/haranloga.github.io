@@ -12,7 +12,7 @@
 <li><a href="/posts/<%= post.directory %>/" class="post-row" data-item data-date="<%= _m.date %>" data-category="<%= _m.category ? _slug(_m.category) : '' %>" data-type="<%= _m.type === 'note' ? 'note' : 'article' %>" data-tags="<%= _tagKeys %>" data-search="<%= _search %>">
 <time class="post-row__date" datetime="<%= _m.date %>"><%= _dateLabel %></time>
 <div>
-<h3 class="post-row__title"><% if (_m.pinned) { %><span class="post-row__pin" title="Featured">&#9733; </span><% } %><%= _m.title %></h3><% if (_m.description) { %>
+<h3 class="post-row__title"><%= _m.title %></h3><% if (_m.description) { %>
 <p class="post-row__desc"><%= _m.description %></p><% } %>
 <div class="post-row__meta"><% if (_m.type === 'note') { %><span class="note-badge">Note</span><% if (_label) { %><span class="dot-sep"></span><% } %><% } %><% if (_label) { %><span class="post-row__tag"><%= _m.category ? _label : render("./tag-label.html", { tag: _label }) %></span><% } %><% if (_m.htb && _m.htb.difficulty) { %><span class="dot-sep"></span><span class="post-row__diff box-info__diff--<%= String(_m.htb.difficulty).toLowerCase() %>"><%= _m.htb.difficulty %></span><% if (_m.htb.os) { %><span class="dot-sep"></span><span><%= _m.htb.os %></span><% } %><% } %><% if (_label && _m.reading_time) { %><span class="dot-sep"></span><% } %><% if (_m.reading_time) { %><span><%= _m.reading_time %> min read</span><% } %></div>
 </div>

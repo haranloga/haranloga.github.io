@@ -743,10 +743,6 @@ a.chip:hover {
     .heading-anchor { opacity: 0.45; }
 }
 
-.post-row__pin {
-    color: var(--accent);
-}
-
 .dot-sep {
     width: 3px;
     height: 3px;

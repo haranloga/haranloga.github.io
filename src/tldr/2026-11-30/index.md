@@ -7,8 +7,6 @@
 %>
 <%= render("../../_partials/tldr-header.html", { title, url, description: typeof description !== "undefined" ? description : "" }) %>
 
-Three pieces this week. They share one lesson: a headline claim tells you little until you check the concrete cost. A stolen token skips the MFA you paid for, a quantum attack on lattices turns out to need more than the galaxy has, and four agents run twice as fast for twice the tokens.
-
 ## Application Security
 
 ### [How Session Token Theft Works and How CrowdStrike Stops It](https://www.crowdstrike.com/en-us/blog/how-session-token-theft-works-how-crowdstrike-stops-it/)

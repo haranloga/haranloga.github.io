@@ -1,5 +1,5 @@
 {
-    "title": "Post-Quantum HTTPS for Your Website: A Practical 2026 Guide",
+    "title": "Post-Quantum HTTPS for Your Website",
     "date": "2026-12-03",
     "description": "You can make your site's HTTPS quantum-resistant today with one config line and a software update. How to enable the hybrid X25519MLKEM768 key exchange on a CDN, Caddy, nginx or Apache, and how to prove it works.",
     "category": "Application Security",

@@ -150,22 +150,4 @@ Most failed rollouts come from one of these five mistakes:
 - **Reloading after an OpenSSL upgrade.** A reload can leave the old library loaded. Restart the service once after upgrading OpenSSL.
 - **Forgetting the back end.** A CDN protects the visitor-to-edge hop. The edge-to-origin hop, internal APIs and load balancers need the same treatment.
 
-## Your checklist
-
-For most sites this is an afternoon's work:
-
-- Confirm your server or CDN supports `X25519MLKEM768` (OpenSSL 3.5 or newer, recent Caddy, or a CDN default).
-- Remove or update any classical-only curve lists.
-- Make sure TLS 1.3 is enabled.
-- Test the config, then reload (or restart after an OpenSSL upgrade).
-- Verify `X25519MLKEM768` is negotiated and plain X25519 still works.
-- Keep your current certificate, and revisit when post-quantum certificates reach public CAs in 2027.
-- Extend the same change to origin servers, internal APIs and load balancers.
-
-## Takeaways
-
-- The key exchange is the part that protects today's traffic from tomorrow's quantum computers.
-- Turn it on now, and leave the certificates for later.
-- Keep a classical fallback so no client is locked out.
-
 <%= render("../../_partials/post-footer.html", { url, title, tags, prevPost, nextPost }) %>

@@ -177,7 +177,7 @@ Page and post titles use the Newsreader serif (`--font-serif`); everything else 
 
 ## Weekly TL;DR
 
-`/tldr/` (menu: TL;DR) lists one post per week from `src/tldr/YYYY-MM-DD/` (the Monday). Start one with `node scripts/new-tldr.cjs`. Each week has `meta.json` (title, description, tags, published) and `index.md` with `## Topic` sections and `### [Title](url)` items, rendered by `_partials/tldr-header.html` and `tldr-footer.html`. `src/tldr/index.html` reads those headings to list each week's topics and items, and reuses `listing-controls.html` for search and tag filtering. Weeks are in the sitemap, not the RSS feed. Details: WRITING-GUIDE.md section 14.
+`/tldr/` (menu: TL;DR) lists one post per week from `src/tldr/YYYY-MM-DD/` (the Monday). Start one with `node scripts/new-tldr.cjs`. Each week has `meta.json` (title, description, tags, published) and `index.md` with `## Topic` sections and `### [Title](url)` items, rendered by `_partials/tldr-header.html` and `tldr-footer.html`. `src/tldr/index.html` reads those headings to list each week's topics and items, and reuses `listing-controls.html` for search and tag filtering. Weeks are in the sitemap, not the RSS feed. Details: WRITING-GUIDE.md section 14; how to write a week: TLDR-GUIDE.md.
 
 In templates, never write `%>` inside a `<% %>` block, even in a comment or regex: it ends the block. Build it from pieces (`'%' + '>'`).
 

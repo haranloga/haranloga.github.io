@@ -79,7 +79,7 @@ src/posts/2026-12-05-htb-example/
 | `image` | The cover, usually `media/cover.png`. Leave it out for notes |
 | `caption` | One sentence describing the cover. Leave it out with no cover |
 | `description` | **Always set it.** 1 to 3 sentences, about 150 to 300 characters. Plain text, no Markdown or HTML. Quotes and `&` are fine |
-| `category` | Exactly one, from the list in `src/meta.json`: AI Security, Application Security, Cloud Security, DevSecOps & MLOps, Backend Engineering, Malware & Integrity, Machine Learning, CTF Writeups. Add a new one there only for a genuinely new subject |
+| `category` | Exactly one, from the list in `src/meta.json`: AI Security, Application Security, Cloud Security, DevSecOps & MLOps, Backend Engineering, Malware & Integrity, Machine Learning, CTF Writeups, Tech General (broader technology topics and explainers). Add a new one there only for a genuinely new subject |
 | `tags` | 3 to 8 tools and techniques. Reuse existing tags (check the Topics page) before inventing new ones. Same spelling every time |
 | `reading_time` | Minutes, about 200 words per minute, rounded |
 | `published` | `false` makes it a draft: left out of every list, the RSS feed and the sitemap, and marked `noindex`. **It is still built, so once pushed it's online at its URL** (section 12) |

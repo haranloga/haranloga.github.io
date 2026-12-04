@@ -16,13 +16,20 @@ const path = require("path");
 
 const EJS = /<%[\s\S]*?%>/g;
 
+// Inline SVG charts and diagrams become a one-line description (their aria-label)
+// so the Markdown copy stays readable
+const SVG_BLOCK = /(?:<div\b[^>\n]*>\s*)?<svg\b[^>]*?aria-label="([^"]*)"[^>]*>[\s\S]*?<\/svg>(?:\s*<\/div>)?/g;
+function figures(md) {
+    return String(md).replace(SVG_BLOCK, (_, label) => "\n\n*Figure: " + label.replace(/&amp;/g, "&").replace(/&lt;/g, "<") + "*\n\n");
+}
+
 function clean(md) {
-    return String(md).replace(EJS, "").replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+    return figures(md).replace(EJS, "").replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
 function words(md) {
     // Prose words: no code blocks, HTML tags or link targets
-    return String(md)
+    return figures(md)
         .replace(EJS, "")
         .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm, "")
         .replace(/<[^>]+>/g, " ")

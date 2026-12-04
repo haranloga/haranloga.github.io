@@ -34,6 +34,10 @@
         {
             "name": "CTF Writeups",
             "description": "HackTheBox machine walkthroughs, from first scan to root."
+        },
+        {
+            "name": "Tech General",
+            "description": "Broader technology topics, trends and explainers."
         }
     ]
 }

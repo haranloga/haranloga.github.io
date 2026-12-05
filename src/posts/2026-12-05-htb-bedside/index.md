@@ -465,10 +465,10 @@ A full OpenSSH ed25519 private key, comment `developer@bedside`. Despite the `id
 
 ```plain text
 uid=1000(developer) gid=1000(developer) groups=1000(developer),100(users)
-74e2ce79c5aca66d1e4bf320b601cf07
+74e2ce79c5aca66d1e4bf320b6******
 ```
 
-**USER FLAG: `74e2ce79c5aca66d1e4bf320b601cf07`**
+**USER FLAG: `74e2ce79c5aca66d1e4bf320b6******`**
 
 ### sudo -l
 
@@ -572,10 +572,10 @@ cp /root/root.txt /datastore/staging/root_flag.txt && chmod 644 /datastore/stagi
 
 ```plain text
 datawrangler@data-wrangler:/app$ cat /datastore/staging/root_flag.txt
-a5d2395a47a96e10441d323f854a645b
+a5d2395a47a96e10441d323f85******
 ```
 
-**ROOT FLAG: `a5d2395a47a96e10441d323f854a645b`**
+**ROOT FLAG: `a5d2395a47a96e10441d323f85******`**
 
 <img width="773" height="484" src="media/htb-solved.webp" alt="HTB Bedside machine marked as solved and retired" loading="lazy">
 

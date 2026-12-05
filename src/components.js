@@ -142,6 +142,52 @@ document.addEventListener("DOMContentLoaded", () => {
         pre.appendChild(btn);
     });
 
+    // Code blocks over 15 lines collapse behind an Expand button; one left
+    // expanded auto-collapses again once scrolled fully out of view.
+    {
+        const LINES_BEFORE_COLLAPSE = 15;
+        const io = "IntersectionObserver" in window
+            ? new IntersectionObserver((entries) => {
+                  entries.forEach((entry) => {
+                      if (!entry.isIntersecting) entry.target.collapseCode?.();
+                  });
+              }, { threshold: 0 })
+            : null;
+
+        document.querySelectorAll(".prose pre").forEach((pre) => {
+            const code = pre.querySelector("code");
+            if (!code) return;
+            const lineCount = code.innerText.replace(/\n$/, "").split("\n").length;
+            if (lineCount <= LINES_BEFORE_COLLAPSE) return;
+
+            const style = getComputedStyle(pre);
+            const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6;
+            const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+            const collapsedHeight = Math.round(lineHeight * LINES_BEFORE_COLLAPSE + padY);
+
+            pre.classList.add("code-collapsible");
+            pre.style.maxHeight = collapsedHeight + "px";
+
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "code-expand-btn";
+            btn.textContent = "Expand";
+            pre.collapseCode = () => {
+                if (!pre.classList.contains("code-expanded")) return;
+                pre.classList.remove("code-expanded");
+                pre.style.maxHeight = collapsedHeight + "px";
+                btn.textContent = "Expand";
+            };
+            btn.addEventListener("click", () => {
+                const expanded = pre.classList.toggle("code-expanded");
+                pre.style.maxHeight = expanded ? "none" : collapsedHeight + "px";
+                btn.textContent = expanded ? "Collapse" : "Expand";
+            });
+            pre.appendChild(btn);
+            io?.observe(pre);
+        });
+    }
+
     // Click (or Enter/Space on) a post image or the cover to see it full size;
     // Esc, click or scroll closes it. Skips images inside links, which already
     // go somewhere. For a <picture>, the zoom shows the largest srcset file,

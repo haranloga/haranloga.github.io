@@ -1188,7 +1188,7 @@ a.chip:hover {
 }
 
 .prose img {
-    margin: 0 auto;
+    margin: 1.35rem auto;
     height: auto;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
@@ -1923,6 +1923,54 @@ a.chip:hover {
 
 .back-to-top:hover {
     color: var(--fg);
+}
+
+/* Long code blocks (components.js collapses anything over 15 lines) */
+.prose pre.code-collapsible {
+    overflow-y: hidden;
+}
+
+.prose pre.code-collapsible.code-expanded {
+    overflow-y: visible;
+}
+
+.prose pre.code-collapsible::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4rem;
+    background: linear-gradient(to bottom, transparent, var(--code-bg));
+    pointer-events: none;
+    z-index: 1;
+}
+
+.prose pre.code-collapsible.code-expanded::after {
+    display: none;
+}
+
+.code-expand-btn {
+    position: absolute;
+    left: 50%;
+    bottom: 0.7rem;
+    transform: translateX(-50%);
+    padding: 0.3rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--code-bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 0.78rem;
+    line-height: 1.2;
+    cursor: pointer;
+    z-index: 2;
+}
+
+.code-expand-btn:hover,
+.code-expand-btn:focus-visible {
+    border-color: var(--accent);
+    color: var(--accent);
 }
 
 .code-copy-btn {

@@ -177,11 +177,15 @@ document.addEventListener("DOMContentLoaded", () => {
                 pre.classList.remove("code-expanded");
                 pre.style.maxHeight = collapsedHeight + "px";
                 btn.textContent = "Expand";
+                // Expanding/collapsing shifts every heading below it, so nudge
+                // the floating TOC's scroll-spy (it only listens for scroll)
+                window.dispatchEvent(new Event("scroll"));
             };
             btn.addEventListener("click", () => {
                 const expanded = pre.classList.toggle("code-expanded");
                 pre.style.maxHeight = expanded ? "none" : collapsedHeight + "px";
                 btn.textContent = expanded ? "Collapse" : "Expand";
+                window.dispatchEvent(new Event("scroll"));
             });
             pre.appendChild(btn);
             io?.observe(pre);

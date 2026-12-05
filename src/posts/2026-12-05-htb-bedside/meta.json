@@ -16,7 +16,7 @@
         "PyTorch",
         "Privilege escalation"
     ],
-    "reading_time": 14,
+    "reading_time": 19,
     "published": true,
     "htb": {
         "difficulty": "Medium",

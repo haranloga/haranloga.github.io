@@ -23,7 +23,21 @@ Bedside is a Medium Linux box, and the thing that makes it interesting isn't any
 ❯ nmap -Pn -sT -p- --min-rate 1500 -oN full-tcp.txt 10.129.248.191
 ```
 
-A full TCP sweep across all 65535 ports, skipping host discovery since HTB targets routinely drop ICMP, confirms only two ports are open.
+```plain text
+Starting Nmap 7.99 ( https://nmap.org ) at 2026-12-05 04:01 -0500
+Nmap scan report for 10.129.248.191
+Host is up (0.078s latency).
+Not shown: 65532 closed tcp ports (conn-refused)
+PORT     STATE    SERVICE
+22/tcp   open     ssh
+80/tcp   open     http
+3000/tcp filtered ppp
+Nmap done: 1 IP address (1 host up) scanned in 31.86 seconds
+```
+
+<img width="511" height="310" src="media/nmap-full-tcp.webp" alt="Full TCP port scan showing ports 22 and 80 open, 3000 filtered" loading="lazy">
+
+A full TCP sweep across all 65535 ports, skipping host discovery since HTB targets routinely drop ICMP, confirms two open ports and one `filtered`, not closed: `3000/tcp`. A filtered port means something between here and the target is dropping the probe rather than refusing it, and that detail matters a lot later, once there's a shell and that same port turns out to answer from the inside.
 
 ### Service and Version Scan
 
@@ -38,6 +52,8 @@ A full TCP sweep across all 65535 ports, skipping host discovery since HTB targe
 |_http-server-header: Apache/2.4.68 (Debian)
 Service Info: Host: default; OS: Linux; CPE: cpe:/o:linux:linux_kernel
 ```
+
+<img width="526" height="427" src="media/nmap-service-scan.webp" alt="Service and version scan output for ports 22 and 80" loading="lazy">
 
 There's a redirect to `bedside.htb` on port 80, so that goes in `/etc/hosts` before anything else.
 
@@ -72,12 +88,57 @@ The site is a marketing page for a cardiology clinic, "Pioneering Heart Health w
     -mc all -of json -o ffuf_vhost.json -s
 ```
 
-I'll match every status code (`-mc all`) since the real signal here is response size, not status; a name-based vhost setup makes every unmatched name fall through to the default site with a 301.
+I'll match every status code (`-mc all`) since the real signal here is response size, not status; a name-based vhost setup makes every unmatched name fall through to the default site with a 301. With almost 20,000 results, counting by response shape is easier than scrolling:
+
+```terminal
+❯ jq -r '.results[] | "\(.length)\t\(.words)\t\(.lines)\t\(.status)\t\(.input.FUZZ)"' ffuf_vhost.json \
+    | sort -n | awk -F'\t' '{count[$1" "$2" "$3" "$4]++} END{for (k in count) print count[k], k}' | sort -rn
+```
+
+<img width="528" height="800" src="media/ffuf-length-counts.webp" alt="jq grouping ffuf results by response length, word, and line count" loading="lazy">
 
 ```plain text
-301  19900   (default vhost redirect baseline)
-400      2   (noise)
-200      1   -> FUZZ=research  (3152 bytes)
+4741 352 21 10 301
+2965 353 21 10 301
+2278 348 21 10 301
+2169 350 21 10 301
+2163 351 21 10 301
+2107 349 21 10 301
+797 347 21 10 301
+768 354 21 10 301
+536 355 21 10 301
+324 356 21 10 301
+213 357 21 10 301
+170 358 21 10 301
+119 359 21 10 301
+100 362 21 10 301
+98 360 21 10 301
+77 361 21 10 301
+51 363 21 10 301
+48 364 21 10 301
+36 346 21 10 301
+33 366 21 10 301
+28 365 21 10 301
+10 367 21 10 301
+4 369 21 10 301
+4 368 21 10 301
+2 370 21 10 301
+2 339 27 11 400
+1 385 21 10 301
+1 375 21 10 301
+1 3152 313 80 200
+```
+
+Almost every row is the same `301` baseline, bucketed slightly differently by how `ffuf` counted redirect page variants. One row breaks the pattern completely: `3152 313 80 200`, a real `200` with a shape nothing else matches. Filtering directly for that status confirms which name produced it:
+
+```terminal
+❯ jq -r '.results[] | select(.status==200) | "\(.length)\t\(.words)\t\(.lines)\t\(.input.FUZZ)"' ffuf_vhost.json | sort -n
+```
+
+<img width="543" height="126" src="media/ffuf-200-filter.webp" alt="jq filtering ffuf results down to the single 200 response, FUZZ=research" loading="lazy">
+
+```plain text
+3152	313	80	research
 ```
 
 One name stands out: `research`.
@@ -100,6 +161,10 @@ Content-Type: text/html; charset=UTF-8
 
 The response headers show an `X-Powered-By: pdfminer.six` header on top of the usual Apache banner. Whatever this portal accepts, it gets processed server-side with pdfminer.six.
 
+<img width="773" height="533" src="media/burp-exe-upload-test.webp" alt="Burp Suite request and response for the research portal, confirming the pdfminer.six header" loading="lazy">
+
+The same header shows up through Burp as well, with a test upload against the portal in Burp Repeater confirming it independently of `curl`.
+
 <img width="912" height="737" src="media/upload-portal.webp" alt="Bedside Clinic research staff PDF upload portal" loading="lazy">
 
 A staff-only research portal, with a plain upload form and a notice listing accepted formats.
@@ -117,6 +182,8 @@ A staff-only research portal, with a plain upload form and a notice listing acce
 File uploaded successfully: t.pdf
 ```
 
+<img width="763" height="434" src="media/upload-form-live.webp" alt="The research portal's upload form with its accepted-formats notice" loading="lazy">
+
 A genuine PDF uploads without complaint.
 
 ### Disallowed File Type
@@ -131,6 +198,10 @@ Invalid file type. Allowed: jpeg, jpg, png, bmp, tiff, dcm, pdf, gz, zip
 ```
 
 The error lists two extensions the page's own notice doesn't mention: `gz` and `zip`.
+
+<img width="692" height="182" src="media/upload-notice-hint.webp" alt="Upload notice highlighting that collections can be uploaded as archives" loading="lazy">
+
+The portal's own notice has a second line easy to skim past: "Collections can be uploaded as archives." That's the same hint from the other direction, confirming `gz`/`zip` support is deliberate, not an oversight.
 
 ### Symlink-in-Archive Attempt
 
@@ -165,7 +236,9 @@ A file that's genuinely gzip-formatted uploads fine even with a `.pickle.gz` nam
 MIME type mismatch. Unable to upload file to destination /var/www/research.bedside.htb/uploads
 ```
 
-That error message is worth more than the MIME check it's reporting on: it leaks the full path of the uploads directory, `/var/www/research.bedside.htb/uploads`.
+<img width="906" height="422" src="media/mime-mismatch-browser.webp" alt="The same MIME type mismatch error rendered live in the browser" loading="lazy">
+
+The same error renders straight on the page when the upload form is used directly in a browser, not just through `curl`. That error message is worth more than the MIME check it's reporting on: it leaks the full path of the uploads directory, `/var/www/research.bedside.htb/uploads`.
 
 ## Shell as datawrangler in a container
 
@@ -369,7 +442,13 @@ eth0	0000810A	00000000	0001	0	0	0	0000FFFF	0	0	0
 docker0	000011AC	00000000	0001	0	0	0	0000FFFF	0	0	0
 ```
 
-`ip` isn't available in the container, so `/proc/net/route` stands in for it. It shows a `docker0` route to `172.17.0.0/16`, the standard Docker bridge subnet, meaning this container can reach the host's other side of that bridge.
+<img width="1483" height="199" src="media/proc-net-route.webp" alt="Terminal output of cat /proc/net/route inside the data-wrangler container" loading="lazy">
+
+`ip` isn't available in the container, so `/proc/net/route` stands in for it, but its columns are stored as raw hex, byte-reversed, not plain dotted-decimal. The `docker0` row's mask, `0000FFFF`, isn't obvious at a glance:
+
+<img width="663" height="708" src="media/hex-to-ip-tool.webp" alt="Hex-to-IP conversion of 0000FFFF into 0.0.255.255" loading="lazy">
+
+Splitting `0000FFFF` into four hex octets and converting each one, `00 -> 0`, `00 -> 0`, `FF -> 255`, `FF -> 255`, gives `0.0.255.255`. Because `/proc/net/route` stores each address byte-swapped (little-endian) relative to the usual left-to-right dotted form, that mask reads in standard order as `255.255.0.0`, a `/16`. The `docker0` destination `000011AC` works out the same way to `172.17.0.0`, so the route is `172.17.0.0/16`, the standard Docker bridge subnet, meaning this container can reach the host's other side of that bridge.
 
 ### Internal Dev Server on TCP 3000
 
@@ -434,7 +513,11 @@ polkitd:x:986:986:User for polkitd:/:/usr/sbin/nologin
 >
 > **CVE-2025-59341 / GHSA-49pv-gwxp-532r**: A Local File Inclusion (LFI) issue was identified in the esm.sh service URL handling. An attacker could craft a request that causes the server to read and return files from the host filesystem (or other unintended file sources).
 
-This is the second, completely separate deserialization-adjacent bug on the box, and it has nothing to do with pdfminer.six. esm.sh's dev server has had several path-traversal CVEs; this one lets `%2e%2e`-style sequences through where a literal `../` would get normalized away by the time the server sees it, so `--path-as-is` stops `curl` from cleaning up the path client-side before sending it.
+<img width="802" height="344" src="media/esmsh-cve-poc.webp" alt="esm.sh LFI advisory PoC config and curl commands, cited for cross-reference" loading="lazy">
+
+This is the second, completely separate deserialization-adjacent bug on the box, and it has nothing to do with pdfminer.six. esm.sh's dev server has had several path-traversal CVEs; this one lets `%2e%2e`-style sequences through where a literal `../` would get normalized away by the time the server sees it, so `--path-as-is` stops `curl` from cleaning up the path client-side before sending it. The advisory's own PoC also demonstrates reading the server's `esm.db` file through the same traversal, alongside `/etc/passwd`; that specific file isn't needed for this box's path, but it's a reminder the bug reads whatever the dev server process can see, not just the one path used here.
+
+<img width="972" height="665" src="media/etc-passwd-host.webp" alt="Terminal output of the esm.sh traversal reading the host's /etc/passwd" loading="lazy">
 
 *Gotcha: the `/etc/passwd` result here is a file on the real `bedside` host, not the `data-wrangler` container's own `/etc/passwd` (which is what the earlier `ls -la /` and container checks already showed). The dev server on 172.17.0.1:3000 is a host process, not something running inside this container, so its traversal reads the host's filesystem even though the request was fired from inside the container's network namespace. It's easy to misread this output as "yet another view of the box I already have a shell on" and skip straight past the one new user it introduces: `developer`.*
 
@@ -453,6 +536,8 @@ AAAEBySF+9afvOfxLBTbYWcyNm7zOrsXrKdvfkg/vvFZaiwiJ/sO1VD1fbfq+USF3RXNIn
 RklXPKvABvvNPkg5mi0AAAAAEWRldmVsb3BlckBiZWRzaWRlAQIDBA==
 -----END OPENSSH PRIVATE KEY-----
 ```
+
+<img width="1690" height="226" src="media/developer-ssh-key.webp" alt="Terminal output of the traversal reading developer's id_rsa from the host" loading="lazy">
 
 A full OpenSSH ed25519 private key, comment `developer@bedside`. Despite the `id_rsa` filename it isn't RSA; that filename is just the conventional default, nothing about the key format itself.
 
@@ -484,6 +569,8 @@ User developer may run the following commands on bedside:
     (ALL) NOPASSWD: /usr/bin/python3 /opt/trainer/bedside_trainer.py
 ```
 
+<img width="1441" height="171" src="media/sudo-l.webp" alt="Terminal output of sudo -l as developer" loading="lazy">
+
 `developer` can run one script as any user, without a password.
 
 ## Shell as root
@@ -506,6 +593,47 @@ if latest_ckpt:
 ```
 
 The script trains a MONAI model on files from `/datastore/processed`. If a checkpoint already exists in `/datastore/checkpoints`, it loads the newest one by mtime through MONAI's `CheckpointLoader`, which calls `torch.load()` underneath, before any training happens.
+
+Before trusting that this script is actually reachable from the first foothold, it's worth confirming `/datastore` really is the same directory on both sides, not just a same-named coincidence:
+
+```terminal
+developer@bedside:~$ ls -la /
+```
+
+```plain text
+total 65
+drwxr-xr-x  19 root         root         4096 Jul 13 14:00 .
+drwxr-xr-x  19 root         root         4096 Jul 13 14:00 ..
+lrwxrwxrwx   1 root         root            7 Nov  9  2025 bin -> usr/bin
+drwxr-xr-x   4 root         root         1024 Jul 16 00:46 boot
+drwxrwx---   8 datawrangler dataops      4096 Jul 13 14:00 datastore
+drwxr-xr-x  18 root         root         3160 Dec  5 08:30 dev
+drwxr-xr-x  88 root         root         4096 Dec  5 14:55 etc
+drwxr-xr-x   3 root         root         4096 Jul 13 14:00 home
+lrwxrwxrwx   1 root         root           35 Jul 13 12:01 initrd.img -> boot/initrd.img-6.12.95+deb13-amd64
+lrwxrwxrwx   1 root         root           35 Jul 13 12:02 initrd.img.old -> boot/initrd.img-6.12.95+deb13-amd64
+lrwxrwxrwx   1 root         root            7 Nov  9  2025 lib -> usr/lib
+lrwxrwxrwx   1 root         root            9 Nov  9  2025 lib64 -> usr/lib64
+drwx------   2 root         root        16384 Nov  9  2025 lost+found
+drwxr-xr-x   2 root         root         4096 Jul 13 14:00 media
+drwxr-xr-x   2 root         root         4096 Jul 13 14:00 mnt
+drwxr-xr-x   5 root         root         4096 Jul 13 14:00 opt
+dr-xr-xr-x 291 root         root            0 Dec  5 08:30 proc
+drwx------   8 root         root         4096 Dec  5 08:31 root
+drwxr-xr-x  25 root         root          720 Dec  5 15:02 run
+lrwxrwxrwx   1 root         root            8 Nov  9  2025 sbin -> usr/sbin
+drwxr-xr-x   2 root         root         4096 Jul 13 14:00 srv
+dr-xr-xr-x  13 root         root            0 Dec  5 08:30 sys
+drwxrwxrwt   9 root         root          180 Dec  5 14:39 tmp
+drwxr-xr-x  12 root         root         4096 Nov  9  2025 usr
+drwxr-xr-x  12 root         root         4096 Nov  9  2025 var
+lrwxrwxrwx   1 root         root           32 Jul 13 12:01 vmlinuz -> boot/vmlinuz-6.12.95+deb13-amd64
+lrwxrwxrwx   1 root         root           32 Jul 13 12:02 vmlinuz.old -> boot/vmlinuz-6.12.95+deb13-amd64
+```
+
+<img width="1379" height="623" src="media/host-ls-datastore.webp" alt="Host filesystem root listing showing the same datastore directory as the container" loading="lazy">
+
+Run as `developer` on the real host, not inside the container, `/datastore` shows up with the exact same owner, `datawrangler:dataops`, as the one seen earlier from inside `data-wrangler`. That's the confirmation this is a genuine bind mount shared between the two, not just a matching name: whatever the lower-privileged container side writes under `/datastore`, the host side, and this trainer, sees too.
 
 ### The Vulnerability
 

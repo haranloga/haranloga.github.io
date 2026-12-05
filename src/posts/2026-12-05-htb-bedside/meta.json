@@ -1,0 +1,82 @@
+{
+    "title": "HTB: Bedside",
+    "date": "2026-12-05",
+    "image": "media/cover.png",
+    "caption": "A pickle in a PDF, a shared volume, and root on the host.",
+    "description": "Bedside is a Medium Linux box built around two unrelated deserialization bugs sharing one Docker volume. A crafted PDF abuses pdfminer.six's CMap loader (CVE-2025-64512) for a pickle RCE as a container user, a path-traversal bug in an internal esm.sh dev server (CVE-2025-59341) reads the developer's SSH key straight off the host, and a MONAI/PyTorch trainer's unsafe torch.load() on a shared checkpoint directory turns the container's write access into root on the host.",
+    "category": "CTF Writeups",
+    "tags": [
+        "HackTheBox",
+        "Linux",
+        "Deserialization",
+        "pdfminer.six",
+        "esm.sh",
+        "Path traversal",
+        "Docker",
+        "PyTorch",
+        "Privilege escalation"
+    ],
+    "reading_time": 14,
+    "published": true,
+    "htb": {
+        "difficulty": "Medium",
+        "os": "Linux",
+        "retired": "2026-12-05"
+    },
+    "tldr": [
+        "The research upload portal processes PDFs with pdfminer.six; a crafted /Encoding value makes its CMap loader unpickle an attacker-controlled .pickle.gz, giving a shell as datawrangler inside a container.",
+        "That container can reach an internal-only esm.sh dev server on the Docker gateway, 172.17.0.1:3000, which has its own path-traversal bug reading files off the real host, not the container.",
+        "The traversal pulls developer's SSH private key straight off the host, which gives SSH and the user flag.",
+        "developer has passwordless sudo on a MONAI/PyTorch trainer script that torch.load()s the newest checkpoint in a shared volume with no weights_only flag; a hand-built, torch-free .pt staged through the container's write access runs as root."
+    ],
+    "attack": [
+        {
+            "tactic": "Reconnaissance",
+            "id": "T1595.002",
+            "name": "Vulnerability Scanning",
+            "how": "ffuf vhost brute force finds research.bedside.htb"
+        },
+        {
+            "tactic": "Initial Access",
+            "id": "T1190",
+            "name": "Exploit Public-Facing Application",
+            "how": "CVE-2025-64512: pdfminer.six pickle.loads() via a crafted PDF /Encoding"
+        },
+        {
+            "tactic": "Execution",
+            "id": "T1059.004",
+            "name": "Unix Shell",
+            "how": "Pickle __reduce__ runs os.system() when pdf_watcher.py processes the upload"
+        },
+        {
+            "tactic": "Discovery",
+            "id": "T1046",
+            "name": "Network Service Discovery",
+            "how": "/proc/net/route and /proc/net/tcp find the Docker gateway and port 3000"
+        },
+        {
+            "tactic": "Lateral Movement",
+            "id": "T1210",
+            "name": "Exploitation of Remote Services",
+            "how": "CVE-2025-59341: esm.sh/x module-resolution path traversal reads host files from inside the container"
+        },
+        {
+            "tactic": "Credential Access",
+            "id": "T1552.004",
+            "name": "Private Keys",
+            "how": "developer's id_rsa read off the host filesystem through the traversal"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1548.003",
+            "name": "Sudo and Sudo Caching",
+            "how": "NOPASSWD sudo on bedside_trainer.py"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1068",
+            "name": "Exploitation for Privilege Escalation",
+            "how": "torch.load() deserializes a hand-built, torch-free .pt checkpoint as root"
+        }
+    ]
+}

@@ -1688,7 +1688,7 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
     window.__bookProgress = (book, chapters) => { const d = doneOf(book); return { done: chapters.filter((c) => d.has(c.slug)).length, last: lastOf(book) }; };
 
     const chaptersOf = (list) => (Array.isArray(list) ? list : []).filter((c) => c && okSlug(c.slug)).map((c, i) => ({
-        slug: c.slug, n: i + 1, title: String(c.title || c.slug), sub: String(c.sub || ""), minutes: +c.minutes || 1,
+        slug: c.slug, n: i + 1, title: String(c.title || c.slug), sub: String(c.sub || ""), group: String(c.group || "").slice(0, 40), minutes: +c.minutes || 1,
         sections: Array.isArray(c.sections) ? c.sections.filter((s) => s && typeof s.id === "string").map((s) => ({ id: s.id, title: String(s.title || "") })) : [],
     }));
     const STATUS = () => window.__libraryStatus || { planned: "Planned", "in-progress": "In progress", done: "Done", paused: "Paused" };
@@ -1722,12 +1722,32 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         // Book map: one branch per chapter, its sections under it
         const total = chs.reduce((a, c) => a + 1 + c.sections.length, 1);
         const clean = (s) => s.replace(/[[\]]/g, (m) => (m === "[" ? "(" : ")"));
-        const mapText = "# " + clean(title) + "\n" + chs.map((c) => `## [${pad(c.n)} · ${clean(c.title)}](${url(c)})${done.has(c.slug) ? " ✓" : ""}${total > 36 ? " <!-- fold -->" : ""}\n` + c.sections.map((s) => `- [${clean(s.title)}](${url(c, s.id)})`).join("\n")).join("\n");
+        const grouped = chs.some((c) => c.group);
+        const gname = (c) => c.group || "Other";
+        let gprev = null;
+        const mapText = "# " + clean(title) + "\n" + chs.map((c) => (grouped && gname(c) !== gprev ? "## " + clean((gprev = gname(c))) + "\n" : "") + (grouped ? "###" : "##") + ` [${pad(c.n)} · ${clean(c.title)}](${url(c)})${done.has(c.slug) ? " ✓" : ""}${total > 36 ? " <!-- fold -->" : ""}\n` + c.sections.map((s) => `- [${clean(s.title)}](${url(c, s.id)})`).join("\n")).join("\n");
         const circ = 2 * Math.PI * 44;
         // Minutes left in a chapter you started (from where you stopped scrolling)
         const left = (c) => (window.__minutesLeft && !done.has(c.slug) ? window.__minutesLeft("/locked/" + book + "/" + c.slug + "/", c.minutes) : 0);
         const state = (c) => done.has(c.slug) ? ["done", "✓ Done"] : c.slug === last ? ["reading", "● Reading"] : left(c) ? ["started", left(c) + " min left"] : ["", "Not started"];
         const minsOf = (c) => (left(c) ? left(c) + " min left" : c.minutes + " min");
+        const tocHtml = (list) => `<ol class="bk-toc">${list.map((c) => { const [s, l] = state(c); return `<li${c.slug === last ? " data-current" : ""}><a href="${url(c)}"><span class="bk-toc__n">${pad(c.n)}</span><span class="bk-toc__t"><b>${esc(c.title)}</b>${c.sub ? `<small>${esc(c.sub)}</small>` : ""}</span><span class="bk-toc__m">${minsOf(c)}</span><span class="bk-pill" data-s="${s}">${l}</span></a></li>`; }).join("")}</ol>`;
+        // Sections: one card per group (for example IAM) that opens to its chapters
+        const openKey = "book-open:" + book;
+        const openSet = new Set((() => { try { const v = JSON.parse(localStorage.getItem(openKey) || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch (e) { return []; } })());
+        const groupsHtml = () => {
+            const names = [...new Set(chs.map(gname))];
+            return names.map((g, gi) => {
+                const list = chs.filter((c) => gname(c) === g);
+                const dn = list.filter((c) => done.has(c.slug)).length;
+                const gm = list.reduce((a, c) => a + c.minutes, 0);
+                const hot = list.some((c) => c.slug === last);
+                const open = openSet.has(g);
+                const words = String(g).match(/[A-Za-z0-9]+/g) || ["?"];
+                const ini = (words.length === 1 ? words[0].slice(0, 3) : words.slice(0, 2).map((w) => w[0]).join("")).toUpperCase();
+                return `<section class="bk-group${open ? " is-open" : ""}" data-group="${esc(g)}"><button type="button" class="bk-group__h" aria-expanded="${open}" aria-controls="bk-g${gi}"><span class="bk-group__ic">${esc(ini)}</span><span class="bk-group__t"><b>${esc(g)}</b><small>${list.length} chapter${list.length === 1 ? "" : "s"} · ${gm >= 60 ? Math.round(gm / 6) / 10 + " h" : gm + " min"} · ${dn} of ${list.length} done${hot ? " · reading" : ""}</small><span class="bk-mini"><span style="width:${Math.round(100 * dn / list.length)}%"></span></span></span><span class="bk-group__chev" aria-hidden="true">▾</span></button><div class="bk-group__b" id="bk-g${gi}"${open ? "" : " hidden"}><div class="bk-group__tools"><button type="button" class="lib-tool" data-cards-group>Flashcards for ${esc(g)}</button></div>${tocHtml(list)}</div></section>`;
+            }).join("");
+        };
         const wrap = document.createElement("div");
         wrap.className = "bk-home";
         wrap.innerHTML = `<nav class="bk-crumbs" aria-label="Breadcrumb"><a href="/locked/">Library</a><span aria-hidden="true">/</span><span>${esc(title)}</span></nav>
@@ -1739,8 +1759,8 @@ ${next ? `<a class="bk-continue" href="${url(next)}"><span class="bk-num">${next
 <div class="bk-slot"></div>
 <p class="bk-h">Book map</p><div class="prose bk-map"><pre><code class="language-markmap"></code></pre></div>
 <p class="bk-maplegend" aria-hidden="true"><span data-k="done">Done</span><span data-k="reading">Reading</span><span data-k="hl">Has highlights</span></p>
-<p class="bk-h">Chapters</p>
-<ol class="bk-toc">${chs.map((c) => { const [s, l] = state(c); return `<li${c.slug === last ? " data-current" : ""}><a href="${url(c)}"><span class="bk-toc__n">${pad(c.n)}</span><span class="bk-toc__t"><b>${esc(c.title)}</b>${c.sub ? `<small>${esc(c.sub)}</small>` : ""}</span><span class="bk-toc__m">${minsOf(c)}</span><span class="bk-pill" data-s="${s}">${l}</span></a></li>`; }).join("")}</ol>
+<p class="bk-h">${grouped ? "Sections" : "Chapters"}</p>
+${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)}
 <div class="bk-hls" hidden></div>
 <p class="bk-reset"><button type="button" class="cs-linkbtn" data-reset-book>Reset reading progress</button></p>`;
         wrap.querySelector("code.language-markmap").textContent = mapText;
@@ -1749,6 +1769,13 @@ ${next ? `<a class="bk-continue" href="${url(next)}"><span class="bk-num">${next
         out.classList.remove("prose");
         out.appendChild(wrap);
         root.classList.add("is-book");
+        wrap.querySelectorAll(".bk-group__h").forEach((b) => b.addEventListener("click", () => {
+            const sec = b.closest(".bk-group"), body = sec.querySelector(".bk-group__b"), on = body.hidden;
+            body.hidden = !on; sec.classList.toggle("is-open", on); b.setAttribute("aria-expanded", String(on));
+            const g = sec.dataset.group;
+            if (on) openSet.add(g); else openSet.delete(g);
+            safe(() => localStorage.setItem(openKey, JSON.stringify([...openSet])));
+        }));
         // Book map in colour: done chapters green, the one you're reading
         // pulsing, a mark where you have highlights. Re-applied whenever the map
         // redraws (opening and closing branches)
@@ -1783,25 +1810,30 @@ ${next ? `<a class="bk-continue" href="${url(next)}"><span class="bk-num">${next
         const cb = wrap.querySelector("[data-cards-book]");
         const due = window.__cardsDue ? window.__cardsDue(book) : 0;
         if (due) cb.textContent = "Flashcards · " + due + " due";
-        cb.addEventListener("click", async () => {
-            if (!window.__decryptPage || !window.__flashcards) return;
-            const label = cb.textContent;
-            if (cb.disabled) return;
-            cb.disabled = true;
-            cb.textContent = "Loading...";
-            const pages = await Promise.all(chs.map((c) => window.__decryptPage(url(c)).then((html) => ({ c, html }))));
+        // Opens the cards for some chapters. A whole-book run also forgets cards whose question was removed
+        const runCards = async (list, name, btn, full) => {
+            if (!window.__decryptPage || !window.__flashcards || btn.disabled) return;
+            const label = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = "Loading...";
+            const pages = await Promise.all(list.map((c) => window.__decryptPage(url(c)).then((html) => ({ c, html }))));
             const cards = [];
             pages.forEach(({ c, html }) => { if (html) cards.push(...window.__cardsFrom(new DOMParser().parseFromString(html, "text/html").body, pad(c.n) + " · " + c.title)); });
-            cb.disabled = false;
-            cb.textContent = label;
-            if (!cb.isConnected) return;
-            if (cards.length) window.__flashcards(book, title, cards, pages.every((p) => p.html), () => { const d = window.__cardsDue(book); cb.textContent = d ? "Flashcards · " + d + " due" : "Flashcards"; });
-            else if (window.__toast) window.__toast(pages.some((p) => p.html) ? "No revise questions in this book yet. Add <details> blocks to a chapter." : "Couldn't load the chapters. Are you offline?");
-        });
+            btn.disabled = false;
+            btn.textContent = label;
+            if (!btn.isConnected) return;
+            if (cards.length) window.__flashcards(book, name, cards, full && pages.every((p) => p.html), () => { const d = window.__cardsDue(book); cb.textContent = d ? "Flashcards · " + d + " due" : "Flashcards"; });
+            else if (window.__toast) window.__toast(pages.some((p) => p.html) ? "No revise questions here yet. Add <details> blocks to a chapter." : "Couldn't load the chapters. Are you offline?");
+        };
+        cb.addEventListener("click", () => runCards(chs, title, cb, true));
+        wrap.querySelectorAll("[data-cards-group]").forEach((gb) => gb.addEventListener("click", () => {
+            const g = gb.closest(".bk-group").dataset.group;
+            runCards(chs.filter((c) => gname(c) === g), title + " · " + g, gb, false);
+        }));
         // Reset: done chapters, the last one opened and reading positions
         wrap.querySelector("[data-reset-book]").addEventListener("click", () => {
             if (!window.confirm(`Reset reading progress for "${title}"? Done chapters, the last chapter and where you stopped in each are cleared. Highlights and flashcards stay.`)) return;
-            safe(() => { localStorage.removeItem("book-done:" + book); localStorage.removeItem("book-last:" + book); });
+            safe(() => { localStorage.removeItem("book-done:" + book); localStorage.removeItem("book-last:" + book); localStorage.removeItem("book-open:" + book); });
             if (window.__readPosClear) window.__readPosClear("/locked/" + book + "/");
             location.reload();
         });
@@ -1847,7 +1879,7 @@ ${next ? `<a class="bk-continue" href="${url(next)}"><span class="bk-num">${next
         main.appendChild(foot);
 
         const leftOf = (x) => (window.__minutesLeft ? window.__minutesLeft(url(x), x.minutes) : 0);
-        const list = () => { const d = doneOf(book); return `<ul class="bk-chlist">${chs.map((x) => `<li><a href="${url(x)}"${x.slug === c.slug ? ' aria-current="page"' : ""}><span class="bk-chlist__n">${pad(x.n)}</span><span>${esc(x.title)}</span>${d.has(x.slug) ? '<span class="bk-chlist__tick" aria-label="done">✓</span>' : leftOf(x) && x.slug !== c.slug ? `<span class="bk-chlist__left" title="${leftOf(x)} min left">${leftOf(x)}m</span>` : '<span class="bk-chlist__tick"></span>'}</a></li>`).join("")}</ul>`; };
+        const list = () => { const d = doneOf(book); return `<ul class="bk-chlist">${chs.map((x, xi) => `${chs.some((y) => y.group) && (xi === 0 || (chs[xi - 1].group || "Other") !== (x.group || "Other")) ? `<li class="bk-chlist__g">${esc(x.group || "Other")}</li>` : ""}<li><a href="${url(x)}"${x.slug === c.slug ? ' aria-current="page"' : ""}><span class="bk-chlist__n">${pad(x.n)}</span><span>${esc(x.title)}</span>${d.has(x.slug) ? '<span class="bk-chlist__tick" aria-label="done">✓</span>' : leftOf(x) && x.slug !== c.slug ? `<span class="bk-chlist__left" title="${leftOf(x)} min left">${leftOf(x)}m</span>` : '<span class="bk-chlist__tick"></span>'}</a></li>`).join("")}</ul>`; };
         const head = () => { const n = chs.filter((x) => doneOf(book).has(x.slug)).length; return `<a class="bk-book" href="/locked/${book}/"><span class="lib-mono" style="--hue:${hue}">${esc(initials)}</span><span class="bk-book__t"><b>${esc(title)}</b><small>${n} of ${chs.length} chapters done</small><span class="bk-mini"><span style="width:${chs.length ? Math.round(100 * n / chs.length) : 0}%"></span></span></span></a>`; };
 
         out.classList.remove("prose");

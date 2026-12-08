@@ -575,6 +575,7 @@ Lock it with `node scripts/protect.cjs private/oscp-prep --slug oscp-prep --titl
 - Chapter pages `/locked/oscp-prep/02-recon/`: breadcrumb, chapter list on the left (with ticks), "On this page" on the right, a reading progress line, Mark chapter done, previous/next (also the `[` and `]` keys). On phones a sticky chapter bar opens the list as a bottom sheet, with Prev/Next at the bottom.
 - In the library a book is one card ("4 chapters", chapter progress), search finds chapters and their sections, and the graph shows book, chapters and topics.
 - Done chapters and the last one opened are kept in that browser. Re-locking a book replaces it; a chapter file that was removed loses its page.
+- Sections: a big course can group its chapters. Add `section: IAM` to a chapter's front matter and the book home shows one card per section (chapters, hours, progress). Click a card to open its chapters; it has its own **Flashcards** button for just that section. Chapters in the sidebar get the section name as a label. Books with no `section:` look as before. Keep chapter numbers unique across sections (`01-iam-...`, `27-net-...`), since chapters are ordered by file name.
 
 ### Cheat sheet (/locked/cheatsheet/)
 

@@ -56,6 +56,10 @@ if (flag("status")) {
 }
 
 if (!fs.existsSync(pwFile)) die("Password file not found: " + rel);
+// A <file>.new left behind means an earlier rotation stopped halfway: some
+// pages may already use the new password. Never rotate on top of that.
+const pending = pwFile + ".new";
+if (fs.existsSync(pending)) die(`${rel}.new exists: an earlier rotation stopped halfway.\nTo undo it: git checkout -- src/locked   (puts back the pages under the current password)\nthen delete ${rel}.new and run this again. Nothing was changed now.`);
 const oldPw = fs.readFileSync(pwFile, "utf8").normalize("NFC").trim(); // same rules as the browser
 if (!oldPw) die(rel + " is empty.");
 
@@ -119,13 +123,16 @@ const list = updated.map((u) => "  /" + path.relative(path.join(root, "src"), pa
 console.log(`${found.length} page(s) open with ${rel}:\n${list}`);
 if (flag("dry-run")) { console.log("--dry-run: nothing written."); process.exit(0); }
 
-// The old password first (so it is never lost), then the pages, then the new password
+// Order matters, so no password is ever lost if this stops halfway:
+// 1. the old password to old-passwords/, 2. the NEW password to <file>.new,
+// 3. the pages, 4. <file>.new renamed over <file>.
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const backup = path.join(root, "private", "old-passwords", path.basename(pwFile, ".txt") + "." + stamp + ".txt");
 fs.mkdirSync(path.dirname(backup), { recursive: true });
 fs.writeFileSync(backup, oldPw + "\n", { mode: 0o600 });
+fs.writeFileSync(pending, newPw + "\n", { mode: 0o600 });
 for (const u of updated) fs.writeFileSync(u.file, u.html);
-fs.writeFileSync(pwFile, newPw + "\n", { mode: 0o600 });
+fs.renameSync(pending, pwFile);
 const log = readLog();
 log[rel] = new Date().toISOString();
 fs.writeFileSync(LOG, JSON.stringify(log, null, 2) + "\n");

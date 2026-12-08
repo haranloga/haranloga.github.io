@@ -34,7 +34,7 @@
 // Code is highlighted like posts, including ```terminal blocks.
 //
 // Groups: pages locked with the same password share a key, so one unlock (and
-// "Keep unlocked for 30 days") covers them all. --separate opts a page out.
+// "Keep unlocked" for 7 or 30 days) covers them all. --separate opts a page out.
 //
 // Library: a Markdown source that starts with front matter is a notebook.
 // It is listed on the library dashboard (/locked/, locked with the same
@@ -121,18 +121,18 @@ function frontMatter(raw) {
         if (!kv) die(`Front matter line ${n + 2} is not "key: value": ${line}`);
         const [, k, v0] = kv;
         const v = v0.replace(/^(["'])(.*)\1$/, "$2");
-        if (!["title", "shelf", "tags", "status", "summary", "source", "date"].includes(k)) die(`Unknown front matter key "${k}". Use title, shelf, tags, status, summary, source, date.`);
+        if (!["title", "shelf", "tags", "status", "summary", "source", "date", "section"].includes(k)) die(`Unknown front matter key "${k}". Use title, shelf, tags, status, summary, source, date, section.`);
         meta[k] = v;
     });
     const cap = (k, n) => { if (meta[k] && meta[k].length > n) die(`Front matter ${k} is too long (max ${n} characters).`); };
-    cap("title", 120); cap("shelf", 40); cap("summary", 400); cap("source", 500);
+    cap("title", 120); cap("shelf", 40); cap("section", 40); cap("summary", 400); cap("source", 500);
     if (meta.status && !STATUSES.includes(meta.status)) die(`Front matter status must be one of: ${STATUSES.join(", ")}.`);
     if (meta.source && !/^https:\/\/[^\s<>"]+$/.test(meta.source)) die("Front matter source must be an https:// link.");
     if (meta.date && !/^\d{4}-\d{2}-\d{2}$/.test(meta.date)) die("Front matter date must look like 2026-12-08.");
     const tags = (meta.tags || "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
     if (tags.length > 12 || tags.some((t) => t.length > 30)) die("Front matter tags: at most 12, each up to 30 characters.");
     return {
-        meta: { title: meta.title || "", shelf: meta.shelf || "Unsorted", tags: [...new Set(tags)], status: meta.status || "in-progress", summary: meta.summary || "", source: meta.source || "", date: meta.date || "" },
+        meta: { title: meta.title || "", shelf: meta.shelf || "Unsorted", tags: [...new Set(tags)], status: meta.status || "in-progress", summary: meta.summary || "", source: meta.source || "", date: meta.date || "", section: meta.section || "" },
         body: raw.slice(m[0].length),
     };
 }
@@ -636,7 +636,7 @@ function readBook(dir) {
         seen.add(cslug);
         const s = pageStats(r.html, slug);
         const t = (r.meta && r.meta.title) || s.h1 || cslug;
-        return { slug: cslug, n: i + 1, title: t.slice(0, 120), sub: ((r.meta && r.meta.summary) || "").slice(0, 200), minutes: s.minutes, sections: s.topics.map((x) => ({ id: x.id, title: x.title })), html: r.html };
+        return { slug: cslug, n: i + 1, title: t.slice(0, 120), sub: ((r.meta && r.meta.summary) || "").slice(0, 200), group: ((r.meta && r.meta.section) || "").slice(0, 40), minutes: s.minutes, sections: s.topics.map((x) => ({ id: x.id, title: x.title })), html: r.html };
     });
     const h1 = (home.html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/) || [])[1];
     const meta = Object.assign({}, home.meta, { title: home.meta.title || (h1 ? plain(h1) : slug), updated: new Date().toISOString() });
@@ -675,7 +675,7 @@ function readBook(dir) {
 
     // Pages locked with the same password share one key (the same salt), so
     // unlocking any of them unlocks all of them in that browser, and "Keep
-    // unlocked for 30 days" covers the group. --separate gives this page its own key.
+    // unlocked" for 7 or 30 days covers the group. --separate gives this page its own key.
     const g = flag("separate") ? null : findGroup(password);
     if (flag("separate")) console.log("--separate: this page gets its own key.");
     else if (!g) console.log("This page gets its own key.");
@@ -693,8 +693,8 @@ function readBook(dir) {
         // Book home: the chapter list (with section titles, for the book map)
         // and the overview. Chapters: their own page each, same key
         const info = { slug, title: book.meta.title, shelf: book.meta.shelf, status: book.meta.status, source: book.meta.source };
-        const list = book.chapters.map((c) => ({ slug: c.slug, n: c.n, title: c.title, sub: c.sub, minutes: c.minutes }));
-        const home = `<script type="application/json" data-book>${jsonTag(Object.assign({}, book.meta, { slug, chapters: book.chapters.map((c) => ({ slug: c.slug, n: c.n, title: c.title, sub: c.sub, minutes: c.minutes, sections: c.sections })) }))}</script>\n` + book.overview;
+        const list = book.chapters.map((c) => ({ slug: c.slug, n: c.n, title: c.title, sub: c.sub, group: c.group, minutes: c.minutes }));
+        const home = `<script type="application/json" data-book>${jsonTag(Object.assign({}, book.meta, { slug, chapters: book.chapters.map((c) => ({ slug: c.slug, n: c.n, title: c.title, sub: c.sub, group: c.group, minutes: c.minutes, sections: c.sections })) }))}</script>\n` + book.overview;
         fs.writeFileSync(path.join(dir, "index.html"), pageHtml({ depth: 2, urlPath: `/locked/${slug}/`, pageTitle: title, pageHint: hint, payload: encrypt(home, key, salt), wide: false }));
         // Chapters that are no longer in the book are removed
         for (const d of fs.readdirSync(dir)) {

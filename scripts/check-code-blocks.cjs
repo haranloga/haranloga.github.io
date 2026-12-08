@@ -163,12 +163,9 @@ if (fs.existsSync(startMeta)) {
 //    only encrypted text, and nothing from private/ is in git
 const lockedDir = path.join(root, "src/locked");
 if (fs.existsSync(lockedDir)) {
-    for (const dir of fs.readdirSync(lockedDir)) {
-        const rel = `src/locked/${dir}`;
-        const full = path.join(lockedDir, dir);
-        if (!fs.statSync(full).isDirectory()) { problems.push(`${rel}  only folders made by scripts/protect.cjs belong in src/locked/`); continue; }
-        const extra = fs.readdirSync(full).filter((f) => f !== "index.html" && f !== "meta.json");
-        if (extra.length) problems.push(`${rel}  has ${extra.join(", ")}, which would be public and unencrypted. Inline it and re-run scripts/protect.cjs`);
+    // Every page: the library (src/locked/index.html), notebooks and books
+    // (src/locked/<slug>/), and book chapters (src/locked/<slug>/<chapter>/)
+    const checkPage = (rel, full) => {
         const page = path.join(full, "index.html");
         const html = fs.existsSync(page) ? fs.readFileSync(page, "utf8") : "";
         const m = html.match(/<script type="application\/json" data-locked-payload>([^<]*)<\/script>/);
@@ -176,12 +173,27 @@ if (fs.existsSync(lockedDir)) {
         try { p = m && JSON.parse(m[1]); } catch (e) { p = null; }
         if (!p || p.v !== 1 || !(p.i >= 600000) || ![p.s, p.iv, p.ct].every((x) => typeof x === "string" && /^[A-Za-z0-9+/]+=*$/.test(x))) {
             problems.push(`${rel}  is not a valid encrypted page. Re-create it with scripts/protect.cjs`);
-            continue;
+            return;
         }
         // Everything outside the payload is the template: no prose may sit there
         const outside = html.replace(m[0], "").replace(/<h1 class="page-title">[^<]*<\/h1>/, "").replace(/<p class="locked__hint">[^<]*<\/p>/, "").replace(/<%[\s\S]*?%>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
         if (outside.length > 200) problems.push(`${rel}  has readable text outside the encrypted part. Re-create it with scripts/protect.cjs`);
-    }
+    };
+    // depth 0: src/locked, 1: a page or book, 2: a chapter (no deeper)
+    const walk = (rel, full, depth) => {
+        for (const f of fs.readdirSync(full)) {
+            const sub = path.join(full, f);
+            if (fs.statSync(sub).isDirectory()) {
+                if (depth >= 2) problems.push(`${rel}/${f}  is nested too deep. Only scripts/protect.cjs output belongs in src/locked/`);
+                else walk(`${rel}/${f}`, sub, depth + 1);
+            } else if (f !== "index.html" && f !== "meta.json") {
+                problems.push(`${rel}/${f}  would be public and unencrypted. Only folders made by scripts/protect.cjs belong in src/locked/ (inline images and re-run it)`);
+            }
+        }
+        if (fs.existsSync(path.join(full, "index.html"))) checkPage(rel, full);
+        else if (depth > 0) problems.push(`${rel}  has no index.html. Re-create it with scripts/protect.cjs`);
+    };
+    walk("src/locked", lockedDir, 0);
 }
 try {
     const tracked = require("child_process").execSync("git ls-files private", { cwd: root, encoding: "utf8" }).trim();

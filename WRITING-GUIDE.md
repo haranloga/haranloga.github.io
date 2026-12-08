@@ -510,3 +510,65 @@ A ```` ```markmap ```` block turns an outline into an interactive mind map. It w
 4. Preview at `/locked/<course>/`, then commit `src/locked/` and push.
 
 On the unlocked page: copy buttons and collapsible long code as in posts, click-to-zoom images, # links on headings, "Show all answers" for revise questions, a Lock button at the top, and a `#section` link opens there after unlocking.
+
+### Library dashboard (/locked/)
+
+Every review is a notebook in the library at `/locked/`: one page, locked with the same password, that lists them all. It shows:
+
+- Counts: notebooks, topics, revise questions, and how many are due for review (finished notebooks not opened for 14 days). Click "Due for review" to filter to them.
+- Search across every notebook and topic, commands included. Press `/` or Ctrl+K, use the arrow keys, and Enter opens the topic at its section.
+- Continue: the three notebooks opened most recently.
+- Shelf chips, status (All, Active, Done, Review due), sort (updated, opened, title, progress), grid or list layout.
+- Cards with the shelf colour, status, summary, tags (click to search), to-do progress from the map's `- [ ]` / `- [x]`, and a pin to keep a card first.
+
+Pins, filters and "opened" times are kept in that browser only. Each notebook page gets a bar with "← Library", its shelf and status, and "Open in Notion".
+
+A source becomes a notebook when it starts with front matter (all of it is encrypted with the page):
+
+```text
+---
+title: Linux Privilege Escalation
+shelf: Offensive Security
+tags: linux, privesc
+status: in-progress        (planned, in-progress, done or paused)
+summary: One or two sentences for the card.
+source: https://www.notion.so/...
+date: 2026-12-08
+---
+```
+
+Locking a notebook rebuilds the library. To remove one, delete `src/locked/<slug>/` and run `node scripts/protect.cjs --library --password-file private/courses.password.txt`. The library is read back from the encrypted pages, so nothing about it is stored in plain text.
+
+### Knowledge graph
+
+The library's third layout (the graph icon beside grid and list) is a knowledge graph in the style of Obsidian's graph view:
+
+- Notebooks are large dots coloured by shelf, sized by how connected they are. Topics are small dots around them. Tags are hollow dots on dashed lines, so notebooks that share a tag pull together. Links between notebooks are solid accent lines.
+- Hover (or tap) a dot to light up its neighbours. Click to select it: a card shows what it is with Open and Local graph. Local graph keeps only that node and everything within two steps. Show all goes back. Double-click opens the notebook or topic.
+- Drag dots or the background, Ctrl + scroll to zoom (pinch on phones), Fit, Full screen. "Highlight in graph" rings matching dots, and Enter jumps to the first.
+- Toggles for Topics, Tags and Shelves (shelf hubs). The shelf and status filters above apply to the graph too. Toggles are remembered in that browser.
+
+Links between notebooks come from ordinary links in the source, in a section or in the map:
+
+```text
+See [Kerberoasting](/locked/ad-attacks/#kerberoasting) for the Windows side.
+```
+
+A link from inside a section joins the two topics; a link without `#section` joins the notebook. Links to pages outside the library are ignored.
+
+### Books with chapters
+
+A course or book with several parts is a book: a folder instead of a file.
+
+```text
+private/oscp-prep/book.md              front matter (as above) + a short overview
+private/oscp-prep/01-introduction.md   one file per chapter, in name order
+private/oscp-prep/02-recon.md          optional front matter: title, summary
+```
+
+Lock it with `node scripts/protect.cjs private/oscp-prep --slug oscp-prep --title "Course review" --password-file private/courses.password.txt`. Templates are in `templates/book/`.
+
+- Book home `/locked/oscp-prep/`: shelf, status, Notion link, a progress ring, Continue reading, counts, the overview, a book map (each chapter and its sections, linked) and the chapter list with done/reading status.
+- Chapter pages `/locked/oscp-prep/02-recon/`: breadcrumb, chapter list on the left (with ticks), "On this page" on the right, a reading progress line, Mark chapter done, previous/next (also the `[` and `]` keys). On phones a sticky chapter bar opens the list as a bottom sheet, with Prev/Next at the bottom.
+- In the library a book is one card ("4 chapters", chapter progress), search finds chapters and their sections, and the graph shows book, chapters and topics.
+- Done chapters and the last one opened are kept in that browser. Re-locking a book replaces it; a chapter file that was removed loses its page.

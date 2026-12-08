@@ -1,0 +1,20 @@
+<% meta("../../meta.json") %><% meta() %><% url = url + "/locked/demo-book/"; %>
+<%= render("../../_partials/header.html", { title, description, url, noindex: true, extras: true }) %>
+
+<article class="locked" data-locked>
+<header class="page-header">
+<p class="eyebrow">Protected</p>
+<h1 class="page-title">Course review</h1>
+</header>
+<form class="locked__form" data-locked-form autocomplete="off">
+<label for="locked-pw">Password</label>
+<div class="locked__row"><input id="locked-pw" type="password" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="btn btn-primary" type="submit">Unlock</button></div>
+<p class="locked__error" data-locked-error role="alert" hidden></p>
+</form>
+<noscript><p>This page needs JavaScript to unlock.</p></noscript>
+<div class="prose locked__content" data-locked-content tabindex="-1" hidden></div>
+<p class="locked__lock" data-locked-lock hidden><button class="btn btn-ghost" type="button">Lock again</button></p>
+<script type="application/json" data-locked-payload>{"v":1,"i":1000000,"s":"QnQr6C8v9FhNxRtubmLdrw==","iv":"0ThrZacVCb1s0zHt","ct":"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"}</script>
+</article>
+
+<%= render("../../_partials/footer.html") %>

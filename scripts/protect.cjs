@@ -4,10 +4,17 @@
 // encrypted text is ever committed or deployed.
 //
 //   node scripts/protect.cjs private/notes.md --slug client-notes --title "Private notes" --generate
+//   node scripts/protect.cjs --library --password-file private/courses.password.txt
 //
 //   --slug           folder and URL: /locked/<slug>/   (required, lowercase-with-hyphens)
 //   --title          shown on the unlock page. It is PUBLIC, so keep it generic
 //   --hint           optional line under the password box (also public)
+//   --library        only rebuild the library dashboard at /locked/
+//
+// A FOLDER as input is a book: book.md (front matter + overview) and one file
+// per chapter (01-intro.md, 02-recon.md, ... in name order). Each chapter is
+// its own locked page at /locked/<slug>/<chapter>/, the book home at
+// /locked/<slug>/, and the book is one entry in the library.
 //
 // Password, one of (strongest first):
 //   --generate       make a random 140-bit password and save it to
@@ -29,6 +36,21 @@
 // Groups: pages locked with the same password share a key, so one unlock (and
 // "Keep unlocked for 30 days") covers them all. --separate opts a page out.
 //
+// Library: a Markdown source that starts with front matter is a notebook.
+// It is listed on the library dashboard (/locked/, locked with the same
+// password), which is rebuilt after every lock. The front matter is encrypted
+// with the page, so none of it is public:
+//
+//   ---
+//   title: Linux Privilege Escalation
+//   shelf: Offensive Security
+//   tags: linux, privesc
+//   status: in-progress          (planned | in-progress | done | paused)
+//   summary: One or two sentences for the card.
+//   source: https://www.notion.so/...
+//   date: 2026-12-08             (finished or started)
+//   ---
+//
 // Crypto: PBKDF2-HMAC-SHA256 (1,000,000 rounds, random 16-byte salt) derives
 // an AES-256-GCM key (random 12-byte IV). A wrong password fails the GCM
 // check. The result is decrypted once here before it is written, so a broken
@@ -40,8 +62,10 @@ const crypto = require("crypto");
 const { execSync } = require("child_process");
 
 const root = path.resolve(__dirname, "..");
+const lockedDir = path.join(root, "src", "locked");
 const ROUNDS = 1000000;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; // no 0 O 1 l I
+const STATUSES = ["planned", "in-progress", "done", "paused"];
 
 const die = (msg) => { console.error(msg); process.exit(1); };
 const args = process.argv.slice(2);
@@ -53,29 +77,64 @@ function opt(name) {
     if (v === undefined || v.startsWith("--")) die(`--${name} needs a value`);
     return v;
 }
+const libraryOnly = flag("library");
 const input = args[0] && !args[0].startsWith("--") ? args[0] : "";
-const slug = opt("slug");
+const slug = libraryOnly ? "library" : opt("slug");
 const title = opt("title") || "Protected page";
 const hint = opt("hint");
 const pwFile = opt("password-file");
 
-if (!input || !slug) die('Usage: node scripts/protect.cjs <file.md|file.html> --slug my-page --title "Private notes" [--generate | --password-file f] [--hint "..."]');
-if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 60) die("--slug must be lowercase letters, digits and hyphens (max 60), e.g. client-notes");
-if (title.length > 120) die("--title is too long (max 120 characters).");
-if (hint.length > 300) die("--hint is too long (max 300 characters).");
-if (!fs.existsSync(input) || !fs.statSync(input).isFile()) die("File not found: " + input);
+if (!libraryOnly) {
+    if (!input || !slug) die('Usage: node scripts/protect.cjs <file.md|file.html> --slug my-page --title "Private notes" [--generate | --password-file f] [--hint "..."]\n       node scripts/protect.cjs --library --password-file f');
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 60) die("--slug must be lowercase letters, digits and hyphens (max 60), e.g. client-notes");
+    if (title.length > 120) die("--title is too long (max 120 characters).");
+    if (hint.length > 300) die("--hint is too long (max 300 characters).");
+    if (!fs.existsSync(input)) die("Not found: " + input);
 
-// The plain source must never be somewhere that gets published or committed
-const absIn = path.resolve(input);
-const rel = path.relative(root, absIn).replace(/\\/g, "/");
-if (!rel.startsWith("..") && (rel.startsWith("src/") || rel.startsWith("html/"))) die(`${rel} is inside the site, so it would be published unencrypted. Move it to private/.`);
-try {
-    execSync(`git ls-files --error-unmatch "${absIn}"`, { cwd: root, stdio: "ignore" });
-    die(`${rel} is tracked by git, so the plain text is already on GitHub (or will be). Move it to private/ and remove it from git.`);
-} catch (e) { /* not tracked: good */ }
+    // The plain source must never be somewhere that gets published or committed
+    const absIn = path.resolve(input);
+    const rel = path.relative(root, absIn).replace(/\\/g, "/");
+    if (!rel.startsWith("..") && (rel.startsWith("src/") || rel.startsWith("html/"))) die(`${rel} is inside the site, so it would be published unencrypted. Move it to private/.`);
+    let tracked = "";
+    try { tracked = execSync(`git ls-files "${absIn}"`, { cwd: root, encoding: "utf8" }).trim(); } catch (e) { tracked = ""; }
+    if (tracked) {
+        die(`${rel} is tracked by git, so the plain text is already on GitHub (or will be). Move it to private/ and remove it from git.`);
+    }
+}
+const isBook = !libraryOnly && fs.statSync(input).isDirectory();
 
 // HTML-escape, plus % so blargh never sees an EJS tag in the title or hint
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/%/g, "&#37;");
+// JSON that is safe inside <script type="application/json">
+const unsafeJson = new RegExp("[<" + String.fromCharCode(0x2028, 0x2029) + "]", "g");
+const jsonTag = (o) => JSON.stringify(o).replace(unsafeJson, (c) => String.fromCharCode(92) + "u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+
+// Front matter: "key: value" lines between --- at the very top
+function frontMatter(raw) {
+    const m = raw.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+    if (!m) return { meta: null, body: raw };
+    const meta = {};
+    m[1].split(/\r?\n/).forEach((line, n) => {
+        if (!line.trim() || line.trim().startsWith("#")) return;
+        const kv = line.match(/^([a-z]+):\s*(.*?)\s*$/);
+        if (!kv) die(`Front matter line ${n + 2} is not "key: value": ${line}`);
+        const [, k, v0] = kv;
+        const v = v0.replace(/^(["'])(.*)\1$/, "$2");
+        if (!["title", "shelf", "tags", "status", "summary", "source", "date"].includes(k)) die(`Unknown front matter key "${k}". Use title, shelf, tags, status, summary, source, date.`);
+        meta[k] = v;
+    });
+    const cap = (k, n) => { if (meta[k] && meta[k].length > n) die(`Front matter ${k} is too long (max ${n} characters).`); };
+    cap("title", 120); cap("shelf", 40); cap("summary", 400); cap("source", 500);
+    if (meta.status && !STATUSES.includes(meta.status)) die(`Front matter status must be one of: ${STATUSES.join(", ")}.`);
+    if (meta.source && !/^https:\/\/[^\s<>"]+$/.test(meta.source)) die("Front matter source must be an https:// link.");
+    if (meta.date && !/^\d{4}-\d{2}-\d{2}$/.test(meta.date)) die("Front matter date must look like 2026-12-08.");
+    const tags = (meta.tags || "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+    if (tags.length > 12 || tags.some((t) => t.length > 30)) die("Front matter tags: at most 12, each up to 30 characters.");
+    return {
+        meta: { title: meta.title || "", shelf: meta.shelf || "Unsorted", tags: [...new Set(tags)], status: meta.status || "in-progress", summary: meta.summary || "", source: meta.source || "", date: meta.date || "" },
+        body: raw.slice(m[0].length),
+    };
+}
 
 // Local images next to the source (e.g. private/course-images/shot.png) are
 // embedded as data: URIs, so they are encrypted with the page and never public
@@ -100,12 +159,15 @@ function inlineImages(text, baseDir) {
 // The same Markdown setup as blargh: marked with highlight.js, plus the
 // site's "terminal" language, so code here looks like code in posts
 function render(file) {
-    const raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+    inlinedBytes = 0; // the image limit is per page
+    const raw0 = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+    const isHtml = /\.html?$/i.test(file);
+    const { meta, body: raw } = isHtml ? { meta: null, body: raw0 } : frontMatter(raw0);
     if (!raw.trim()) die("The input file is empty.");
     const text = inlineImages(raw, path.dirname(path.resolve(file)));
     if (inlinedBytes > 8 * 1024 * 1024) die(`Images add up to ${(inlinedBytes / 1048576).toFixed(1)} MB. Keep them under 8 MB (resize or use .webp).`);
     if (inlinedBytes > 2 * 1024 * 1024) console.warn(`Note: ${(inlinedBytes / 1048576).toFixed(1)} MB of images. The page will be slow on phones; consider .webp.`);
-    if (/\.html?$/i.test(file)) return text;
+    if (isHtml) return { html: text, meta };
     let Marked, markedHighlight, hljs;
     try {
         const bin = execSync(process.platform === "win32" ? "where blargh" : "which blargh", { encoding: "utf8" }).split(/\r?\n/)[0].trim();
@@ -126,7 +188,7 @@ function render(file) {
             return hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value;
         },
     }));
-    return md.parse(text);
+    return { html: md.parse(text), meta };
 }
 
 // Images or media that are not inline would load from somewhere else: either
@@ -189,7 +251,7 @@ function prompt(label) {
 async function getPassword() {
     // --generate with --password-file: create that file once, then reuse it
     // (one password, and one unlock, for a whole group of pages)
-    if (flag("generate") && !(pwFile && fs.existsSync(pwFile))) {
+    if (flag("generate") && !libraryOnly && !(pwFile && fs.existsSync(pwFile))) {
         const pw = generate();
         const file = pwFile ? path.resolve(pwFile) : path.join(root, "private", slug + ".password.txt");
         const rel = path.relative(root, file).replace(/\\/g, "/");
@@ -209,86 +271,63 @@ async function getPassword() {
     if (process.env.PROTECT_PASSWORD) return process.env.PROTECT_PASSWORD;
     if (!process.stdin.isTTY) die("No terminal to ask for a password. Use --generate or --password-file, or run this in PowerShell or Windows Terminal.");
     const a = await prompt("Password: ");
+    if (libraryOnly) return a;
     const b = await prompt("Again:    ");
     if (a !== b) die("Passwords do not match.");
     return a;
 }
 
-(async () => {
-    // Check git-ignore before anything is written to private/
-    try { execSync("git check-ignore -q private/x", { cwd: root, stdio: "ignore" }); }
-    catch (e) { die("private/ is not git-ignored. Add 'private/' to .gitignore first."); }
+// ── Encrypted pages on disk ────────────────────────────────────────────────
 
-    const html = render(input);
-    checkMedia(html);
-
-    let password = (await getPassword()).normalize("NFC");
-    const generated = /^[A-HJ-NP-Za-km-z2-9]{6}(-[A-HJ-NP-Za-km-z2-9]{6}){3}$/.test(password);
-    if (!generated) {
-        const problems = strength(password);
-        if (problems.length) die("Password too weak. It needs: " + problems.join("; ") + ".\nTip: use --generate for a random one.");
-    }
-
-    // Pages locked with the same password share one key (the same salt), so
-    // unlocking any of them unlocks all of them in that browser, and "Keep
-    // unlocked for 30 days" covers the group. Found by trying the password on
-    // the pages already in src/locked/. --separate gives this page its own key.
-    let salt = null;
-    if (!flag("separate")) {
-        const lockedDir = path.join(root, "src", "locked");
-        const dirs = fs.existsSync(lockedDir) ? fs.readdirSync(lockedDir).filter((d) => fs.existsSync(path.join(lockedDir, d, "index.html"))) : [];
-        const tried = new Set();
-        if (dirs.length) process.stdout.write(`Checking ${dirs.length} locked page(s) for the same password... `);
-        for (const d of dirs) {
-            const m = fs.readFileSync(path.join(lockedDir, d, "index.html"), "utf8").match(/data-locked-payload>([^<]*)</);
-            let p = null;
-            try { p = m && JSON.parse(m[1]); } catch (e) { p = null; }
-            if (!p || p.i !== ROUNDS || tried.has(p.s)) continue;
-            tried.add(p.s);
-            try {
-                const k = crypto.pbkdf2Sync(Buffer.from(password, "utf8"), Buffer.from(p.s, "base64"), p.i, 32, "sha256");
-                const ct0 = Buffer.from(p.ct, "base64");
-                const dc = crypto.createDecipheriv("aes-256-gcm", k, Buffer.from(p.iv, "base64"));
-                dc.setAuthTag(ct0.subarray(ct0.length - 16));
-                dc.update(ct0.subarray(0, ct0.length - 16));
-                dc.final(); // throws unless this is the same password
-                salt = Buffer.from(p.s, "base64");
-                const group = dirs.filter((x) => (fs.readFileSync(path.join(lockedDir, x, "index.html"), "utf8").match(/"s":"([^"]+)"/) || [])[1] === p.s && x !== slug);
-                console.log(`same password as ${group.length ? group.join(", ") : d}: one unlock opens them all.`);
-                break;
-            } catch (e) { /* different password */ }
+const LIBRARY_FILE = path.join(lockedDir, "index.html");
+// Every locked page: the library dashboard (src/locked/index.html) and one
+// folder per page
+function lockedPages() {
+    const out = [];
+    if (fs.existsSync(LIBRARY_FILE)) out.push({ slug: "", file: LIBRARY_FILE });
+    if (fs.existsSync(lockedDir)) {
+        for (const d of fs.readdirSync(lockedDir)) {
+            const f = path.join(lockedDir, d, "index.html");
+            if (fs.existsSync(f)) out.push({ slug: d, file: f });
         }
-        if (dirs.length && !salt) console.log("none match: this page gets its own key.");
     }
-    salt = salt || crypto.randomBytes(16);
+    return out;
+}
+function readPayload(file) {
+    const m = fs.readFileSync(file, "utf8").match(/data-locked-payload>([^<]*)</);
+    try { const p = m && JSON.parse(m[1]); return p && p.i === ROUNDS && p.s && p.iv && p.ct ? p : null; } catch (e) { return null; }
+}
+const deriveKey = (password, salt) => crypto.pbkdf2Sync(Buffer.from(password, "utf8"), salt, ROUNDS, 32, "sha256");
+function decrypt(p, key) {
+    const ct = Buffer.from(p.ct, "base64");
+    const dc = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(p.iv, "base64"));
+    dc.setAuthTag(ct.subarray(ct.length - 16));
+    return Buffer.concat([dc.update(ct.subarray(0, ct.length - 16)), dc.final()]).toString("utf8"); // throws on a wrong key
+}
+function encrypt(html, key, salt) {
     const iv = crypto.randomBytes(12); // always fresh: never reused with the same key
-    const key = crypto.pbkdf2Sync(Buffer.from(password, "utf8"), salt, ROUNDS, 32, "sha256");
     const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
     const ct = Buffer.concat([cipher.update(html, "utf8"), cipher.final(), cipher.getAuthTag()]); // WebCrypto expects the tag at the end
-
+    const p = { v: 1, i: ROUNDS, s: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64") };
     // Self-test: decrypt what we are about to publish
-    const check = crypto.createDecipheriv("aes-256-gcm", crypto.pbkdf2Sync(Buffer.from(password, "utf8"), salt, ROUNDS, 32, "sha256"), iv);
-    check.setAuthTag(ct.subarray(ct.length - 16));
-    const back = Buffer.concat([check.update(ct.subarray(0, ct.length - 16)), check.final()]).toString("utf8");
-    if (back !== html) die("Self-test failed: the encrypted page does not decrypt back to the original. Nothing was written.");
-    password = null;
+    if (decrypt(p, key) !== html) die("Self-test failed: the encrypted page does not decrypt back to the original. Nothing was written.");
+    return JSON.stringify(p);
+}
 
-    const payload = JSON.stringify({ v: 1, i: ROUNDS, s: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64") });
-    const dir = path.join(root, "src", "locked", slug);
-    const existed = fs.existsSync(dir);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify({ title: title + " - Araharan Loganayagam", description: "A password-protected page." }, null, 4) + "\n");
-    const page = `<% meta("../../meta.json") %><% meta() %><% url = url + "/locked/${slug}/"; %>
-<%= render("../../_partials/header.html", { title, description, url, noindex: true, extras: true }) %>
+// The public shell around the encrypted text. depth: how far below src/
+function pageHtml({ depth, urlPath, pageTitle, pageHint, payload, wide }) {
+    const up = "../".repeat(depth);
+    return `<% meta("${up}meta.json") %><% meta() %><% url = url + "${urlPath}"; %>
+<%= render("${up}_partials/header.html", { title, description, url, noindex: true, extras: true }) %>
 
-<article class="locked" data-locked>
+<article class="locked${wide ? " locked--wide" : ""}" data-locked>
 <header class="page-header">
 <p class="eyebrow">Protected</p>
-<h1 class="page-title">${esc(title)}</h1>
+<h1 class="page-title">${esc(pageTitle)}</h1>
 </header>
 <form class="locked__form" data-locked-form autocomplete="off">
 <label for="locked-pw">Password</label>
-<div class="locked__row"><input id="locked-pw" type="password" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="btn btn-primary" type="submit">Unlock</button></div>${hint ? `\n<p class="locked__hint">${esc(hint)}</p>` : ""}
+<div class="locked__row"><input id="locked-pw" type="password" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="btn btn-primary" type="submit">Unlock</button></div>${pageHint ? `\n<p class="locked__hint">${esc(pageHint)}</p>` : ""}
 <p class="locked__error" data-locked-error role="alert" hidden></p>
 </form>
 <noscript><p>This page needs JavaScript to unlock.</p></noscript>
@@ -297,10 +336,289 @@ async function getPassword() {
 <script type="application/json" data-locked-payload>${payload}</script>
 </article>
 
-<%= render("../../_partials/footer.html") %>
+<%= render("${up}_partials/footer.html") %>
 `;
-    fs.writeFileSync(path.join(dir, "index.html"), page);
-    console.log(`${existed ? "Replaced" : "Done"}: src/locked/${slug}/  ->  /locked/${slug}/`);
+}
+
+// ── Library: notebook stats, read back from the decrypted pages ────────────
+
+const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|#39|apos|nbsp);/gi, (m, e) => {
+    const l = e.toLowerCase();
+    if (l[0] === "#") return String.fromCodePoint(l[1] === "x" ? parseInt(l.slice(2), 16) : parseInt(l.slice(1), 10));
+    return { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }[l];
+});
+const plain = (h) => decode(h.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+// Same id rule as the browser (components.js, enhance), so #links match
+const idOf = (t, i) => t.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "section-" + i;
+
+// Stats for one page of HTML: topics (h2 sections with the browser's ids),
+// to-dos, questions, links to other locked pages, words
+function pageStats(html, selfSlug) {
+    let body = html;
+    let nodes = 0, done = 0, total = 0;
+    // Links to other locked pages: /locked/<slug>/[<chapter>/]#id or ../<slug>/#id
+    const links = [];
+    const linkTo = (href, from) => {
+        const m2 = String(href).match(/^(?:https:\/\/haranloga\.github\.io)?\/locked\/([a-z0-9-]+)\/(?:([a-z0-9-]+)\/)?(?:#([^"\s]*))?$/) || String(href).match(/^\.\.\/([a-z0-9-]+)\/(?:([a-z0-9-]+)\/)?(?:#([^"\s]*))?$/);
+        if (!m2 || m2[1] === selfSlug || links.length >= 200) return;
+        let id = "";
+        try { id = decodeURIComponent(m2[3] || ""); } catch (e) { id = ""; }
+        const l = { from, to: m2[1], ch: m2[2] || "", id: id.slice(0, 80) };
+        if (!links.some((x) => x.from === l.from && x.to === l.to && x.ch === l.ch && x.id === l.id)) links.push(l);
+    };
+    // Mind map sources: count nodes and to-dos, keep out of the search text
+    body = body.replace(/<pre><code class="hljs language-markmap">([\s\S]*?)<\/code><\/pre>/g, (x, code) => {
+        for (const a of decode(code).matchAll(/\]\(\s*<?([^)\s>]+)>?/g)) linkTo(a[1], "");
+        decode(code).split(/\r?\n/).forEach((l) => {
+            if (/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s)/.test(l)) nodes++;
+            const t = l.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/);
+            if (t) { total++; if (t[1] !== " ") done++; }
+        });
+        return " ";
+    });
+    // Task lists in the sections
+    for (const c of body.matchAll(/<input\b[^>]*type="checkbox"[^>]*>/g)) { total++; if (/\schecked/.test(c[0])) done++; }
+    body = body.replace(/<script\b[\s\S]*?<\/script>/g, " ").replace(/<img\b[^>]*>/g, " ");
+    // Headings, with the ids the browser gives them
+    const used = new Set();
+    const heads = [];
+    let i = 0;
+    for (const h of body.matchAll(/<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>/g)) {
+        const text = plain(h[2]);
+        let id = idOf(text, i);
+        while (used.has(id)) id += "-" + i;
+        used.add(id);
+        heads.push({ level: +h[1], text, id, at: h.index, end: h.index + h[0].length });
+        i++;
+    }
+    const h2 = heads.filter((h) => h.level === 2);
+    const topics = h2.slice(0, 60).map((h, n) => {
+        const next = h2[n + 1] ? h2[n + 1].at : body.length;
+        return { id: h.id, title: h.text.slice(0, 120), text: plain(body.slice(h.end, next)).slice(0, 1500) };
+    });
+    for (const a of body.matchAll(/<a\b[^>]*\shref="([^"]+)"/g)) {
+        const sec = h2.filter((h) => h.at < a.index).pop();
+        linkTo(decode(a[1]), sec && topics.some((t) => t.id === sec.id) ? sec.id : "");
+    }
+    const h1 = heads.find((h) => h.level === 1);
+    const intro = plain(body.slice(h1 ? h1.end : 0, h2[0] ? h2[0].at : body.length)).slice(0, 400);
+    const words = plain(body).split(" ").filter(Boolean).length;
+    return { h1: h1 ? h1.text : "", intro, topics, questions: (body.match(/<details\b/g) || []).length, tasks: { done, total }, nodes, links, words, minutes: Math.max(1, Math.round(words / 220)) };
+}
+
+function readJsonTag(html, attr) {
+    const m = html.match(new RegExp('<script type="application/json" ' + attr + ">([^<]*)</script>"));
+    if (!m) return null;
+    try { return { data: JSON.parse(m[1]), tag: m[0] }; } catch (e) { return null; }
+}
+
+function libraryEntry(slugName, meta, extra) {
+    return Object.assign({
+        slug: slugName,
+        title: meta.title || slugName,
+        shelf: meta.shelf || "Unsorted",
+        tags: meta.tags || [],
+        status: meta.status || "in-progress",
+        summary: meta.summary || "",
+        source: meta.source || "",
+        date: meta.date || "",
+        updated: meta.updated || "",
+    }, extra);
+}
+
+function notebookStats(slugName, html) {
+    const nb = readJsonTag(html, "data-notebook");
+    if (!nb) return null;
+    const s = pageStats(html.replace(nb.tag, ""), slugName);
+    const meta = Object.assign({}, nb.data, { title: nb.data.title || s.h1, summary: nb.data.summary || s.intro.slice(0, 220) });
+    return libraryEntry(slugName, meta, { kind: "notebook", topics: s.topics, questions: s.questions, tasks: s.tasks, nodes: s.nodes, links: s.links, words: s.words, minutes: s.minutes });
+}
+
+// A book: its home page lists the chapters; each chapter page is decrypted
+// for its topics, so search and the graph reach inside every chapter
+function bookStats(slugName, html, key) {
+    const bk = readJsonTag(html, "data-book");
+    if (!bk) return null;
+    const book = bk.data;
+    const topics = [], links = [];
+    let questions = 0, done = 0, total = 0, nodes = 0, words = 0;
+    const chapters = [];
+    for (const c of book.chapters || []) {
+        const file = path.join(lockedDir, slugName, c.slug, "index.html");
+        const p = fs.existsSync(file) ? readPayload(file) : null;
+        let ch = null;
+        try { ch = p && decrypt(p, key); } catch (e) { ch = null; }
+        if (!ch) { console.warn(`Note: src/locked/${slugName}/${c.slug} is missing or did not decrypt; left out.`); continue; }
+        const tag = readJsonTag(ch, "data-chapter");
+        const s = pageStats(tag ? ch.replace(tag.tag, "") : ch, slugName);
+        chapters.push({ slug: c.slug, n: c.n, title: c.title, minutes: s.minutes });
+        s.topics.forEach((t) => topics.push(Object.assign({ ch: c.slug }, t)));
+        s.links.forEach((l) => links.push(l));
+        questions += s.questions; done += s.tasks.done; total += s.tasks.total; nodes += s.nodes; words += s.words;
+    }
+    return libraryEntry(slugName, book, { kind: "book", chapters, topics: topics.slice(0, 400), questions, tasks: { done, total }, nodes, links: links.slice(0, 300), words, minutes: Math.max(1, Math.round(words / 220)) });
+}
+
+function buildLibrary(key, salt) {
+    const s64 = salt.toString("base64");
+    const notebooks = [];
+    for (const pg of lockedPages()) {
+        if (!pg.slug) continue;
+        const p = readPayload(pg.file);
+        if (!p || p.s !== s64) continue; // another password: not in this library
+        let html;
+        try { html = decrypt(p, key); } catch (e) { console.warn(`Note: src/locked/${pg.slug} has this salt but did not decrypt; left out.`); continue; }
+        const nb = bookStats(pg.slug, html, key) || notebookStats(pg.slug, html);
+        if (nb) notebooks.push(nb);
+    }
+    const data = { v: 1, built: new Date().toISOString(), notebooks };
+    const html = `<script type="application/json" data-library>${jsonTag(data)}</script>\n<p data-library-fallback>Loading the library...</p>`;
+    const payload = encrypt(html, key, salt);
+    fs.mkdirSync(lockedDir, { recursive: true });
+    fs.writeFileSync(path.join(lockedDir, "meta.json"), JSON.stringify({ title: "Library - Araharan Loganayagam", description: "A password-protected page." }, null, 4) + "\n");
+    fs.writeFileSync(LIBRARY_FILE, pageHtml({ depth: 1, urlPath: "/locked/", pageTitle: "Library", pageHint: "", payload, wide: true }));
+    console.log(`Library: ${notebooks.length} item(s) -> /locked/${notebooks.length ? "  (" + notebooks.map((n) => n.slug + (n.kind === "book" ? " [book, " + n.chapters.length + " ch]" : "")).join(", ") + ")" : ""}`);
+}
+
+// Which existing group does this password open? (the salt of the first page
+// it decrypts). One PBKDF2 per distinct salt.
+function findGroup(password) {
+    const pages = lockedPages();
+    const tried = new Set();
+    if (pages.length) process.stdout.write(`Checking ${pages.length} locked page(s) for the same password... `);
+    for (const pg of pages) {
+        const p = readPayload(pg.file);
+        if (!p || tried.has(p.s)) continue;
+        tried.add(p.s);
+        const salt = Buffer.from(p.s, "base64");
+        const key = deriveKey(password, salt);
+        try { decrypt(p, key); } catch (e) { continue; }
+        const group = pages.filter((x) => x.slug && x.slug !== slug && (readPayload(x.file) || {}).s === p.s).map((x) => x.slug);
+        console.log(`same password as ${group.length ? group.join(", ") : pg.slug || "the library"}: one unlock opens them all.`);
+        return { salt, key };
+    }
+    if (pages.length) console.log("none match.");
+    return null;
+}
+
+// A book folder: book.md (front matter + overview) and one file per chapter,
+// in file-name order (01-intro.md, 02-recon.md, ...)
+function readBook(dir) {
+    const bookFile = ["book.md", "index.md"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+    if (!bookFile) die(`A book folder needs book.md (front matter and an overview). Not found in ${path.relative(root, dir)}.`);
+    const home = render(bookFile);
+    checkMedia(home.html);
+    if (!home.meta) die("book.md needs front matter (title, shelf, tags, status, summary, source).");
+    const files = fs.readdirSync(dir).filter((f) => /\.(md|html?)$/i.test(f) && path.join(dir, f) !== bookFile && fs.statSync(path.join(dir, f)).isFile())
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (!files.length) die("The book has no chapters. Add files like 01-introduction.md next to book.md.");
+    if (files.length > 200) die("A book can have at most 200 chapters.");
+    const seen = new Set();
+    const chapters = files.map((f, i) => {
+        const r = render(path.join(dir, f));
+        checkMedia(r.html);
+        const cslug = f.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+        if (!cslug) die(`Chapter file name ${f} has no letters or digits.`);
+        if (seen.has(cslug)) die(`Two chapters would share the folder ${cslug}. Rename one of them.`);
+        seen.add(cslug);
+        const s = pageStats(r.html, slug);
+        const t = (r.meta && r.meta.title) || s.h1 || cslug;
+        return { slug: cslug, n: i + 1, title: t.slice(0, 120), sub: ((r.meta && r.meta.summary) || "").slice(0, 200), minutes: s.minutes, sections: s.topics.map((x) => ({ id: x.id, title: x.title })), html: r.html };
+    });
+    const h1 = (home.html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/) || [])[1];
+    const meta = Object.assign({}, home.meta, { title: home.meta.title || (h1 ? plain(h1) : slug), updated: new Date().toISOString() });
+    return { meta, overview: home.html, chapters };
+}
+
+(async () => {
+    // Check git-ignore before anything is written to private/
+    try { execSync("git check-ignore -q private/x", { cwd: root, stdio: "ignore" }); }
+    catch (e) { die("private/ is not git-ignored. Add 'private/' to .gitignore first."); }
+
+    let rendered = null, book = null;
+    if (!libraryOnly) {
+        if (isBook) book = readBook(path.resolve(input));
+        else {
+            rendered = render(input);
+            checkMedia(rendered.html);
+        }
+    }
+
+    let password = (await getPassword()).normalize("NFC");
+    const generated = /^[A-HJ-NP-Za-km-z2-9]{6}(-[A-HJ-NP-Za-km-z2-9]{6}){3}$/.test(password);
+    if (!generated && !libraryOnly) {
+        const problems = strength(password);
+        if (problems.length) die("Password too weak. It needs: " + problems.join("; ") + ".\nTip: use --generate for a random one.");
+    }
+
+    if (libraryOnly) {
+        const g = findGroup(password);
+        password = null;
+        if (!g) die("No locked page opens with this password, so there is no library to build.");
+        buildLibrary(g.key, g.salt);
+        console.log("Rebuild, test it, then commit src/locked/.");
+        return;
+    }
+
+    // Pages locked with the same password share one key (the same salt), so
+    // unlocking any of them unlocks all of them in that browser, and "Keep
+    // unlocked for 30 days" covers the group. --separate gives this page its own key.
+    const g = flag("separate") ? null : findGroup(password);
+    if (flag("separate")) console.log("--separate: this page gets its own key.");
+    else if (!g) console.log("This page gets its own key.");
+    const salt = g ? g.salt : crypto.randomBytes(16);
+    const key = g ? g.key : deriveKey(password, salt);
+    password = null;
+
+    const dir = path.join(lockedDir, slug);
+    const existed = fs.existsSync(dir);
+    fs.mkdirSync(dir, { recursive: true });
+    const writeMeta = (d) => fs.writeFileSync(path.join(d, "meta.json"), JSON.stringify({ title: title + " - Araharan Loganayagam", description: "A password-protected page." }, null, 4) + "\n");
+    writeMeta(dir);
+
+    if (book) {
+        // Book home: the chapter list (with section titles, for the book map)
+        // and the overview. Chapters: their own page each, same key
+        const info = { slug, title: book.meta.title, shelf: book.meta.shelf, status: book.meta.status, source: book.meta.source };
+        const list = book.chapters.map((c) => ({ slug: c.slug, n: c.n, title: c.title, sub: c.sub, minutes: c.minutes }));
+        const home = `<script type="application/json" data-book>${jsonTag(Object.assign({}, book.meta, { slug, chapters: book.chapters.map((c) => ({ slug: c.slug, n: c.n, title: c.title, sub: c.sub, minutes: c.minutes, sections: c.sections })) }))}</script>\n` + book.overview;
+        fs.writeFileSync(path.join(dir, "index.html"), pageHtml({ depth: 2, urlPath: `/locked/${slug}/`, pageTitle: title, pageHint: hint, payload: encrypt(home, key, salt), wide: false }));
+        // Chapters that are no longer in the book are removed
+        for (const d of fs.readdirSync(dir)) {
+            const full = path.join(dir, d);
+            if (fs.statSync(full).isDirectory() && !book.chapters.some((c) => c.slug === d) && fs.existsSync(path.join(full, "index.html"))) {
+                fs.rmSync(full, { recursive: true, force: true });
+                console.log(`Removed old chapter: src/locked/${slug}/${d}/`);
+            }
+        }
+        for (const c of book.chapters) {
+            const cdir = path.join(dir, c.slug);
+            fs.mkdirSync(cdir, { recursive: true });
+            writeMeta(cdir);
+            const html = `<script type="application/json" data-chapter>${jsonTag({ book: info, chapters: list, current: c.slug })}</script>\n` + c.html;
+            fs.writeFileSync(path.join(cdir, "index.html"), pageHtml({ depth: 3, urlPath: `/locked/${slug}/${c.slug}/`, pageTitle: title, pageHint: hint, payload: encrypt(html, key, salt), wide: true }));
+        }
+        console.log(`${existed ? "Replaced" : "Done"}: book src/locked/${slug}/ with ${book.chapters.length} chapter(s)  ->  /locked/${slug}/`);
+    } else {
+        // Remove chapter folders if this slug used to be a book
+        for (const d of fs.readdirSync(dir)) if (fs.statSync(path.join(dir, d)).isDirectory()) fs.rmSync(path.join(dir, d), { recursive: true, force: true });
+        let html = rendered.html;
+        if (rendered.meta) {
+            // Notebook details, encrypted with the page; read back by --library
+            const nb = Object.assign({}, rendered.meta, { updated: new Date().toISOString() });
+            html = `<script type="application/json" data-notebook>${jsonTag(nb)}</script>\n` + html;
+        }
+        fs.writeFileSync(path.join(dir, "index.html"), pageHtml({ depth: 2, urlPath: `/locked/${slug}/`, pageTitle: title, pageHint: hint, payload: encrypt(html, key, salt), wide: false }));
+        console.log(`${existed ? "Replaced" : "Done"}: src/locked/${slug}/  ->  /locked/${slug}/`);
+    }
     if (existed) console.log("Old versions stay in git history and still open with the old password.");
+
+    // Keep the library in step: rebuild it when this page shares its key, or
+    // start one with the first notebook or book
+    const listed = book || rendered.meta;
+    const lib = fs.existsSync(LIBRARY_FILE) ? readPayload(LIBRARY_FILE) : null;
+    if (lib && lib.s === salt.toString("base64")) buildLibrary(key, salt);
+    else if (!lib && listed) buildLibrary(key, salt);
+    else if (listed) console.log("Note: the library at /locked/ uses another password, so this is not listed there. Lock it with the library's password to list it.");
     console.log("Rebuild, test it, then commit src/locked/ (private/ stays out of git).");
 })();

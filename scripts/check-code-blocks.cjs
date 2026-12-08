@@ -179,8 +179,8 @@ if (fs.existsSync(lockedDir)) {
             continue;
         }
         // Everything outside the payload is the template: no prose may sit there
-        const outside = html.replace(m[0], "").replace(/<%[\s\S]*?%>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-        if (outside.length > 400) problems.push(`${rel}  has readable text outside the encrypted part. Re-create it with scripts/protect.cjs`);
+        const outside = html.replace(m[0], "").replace(/<h1 class="page-title">[^<]*<\/h1>/, "").replace(/<p class="locked__hint">[^<]*<\/p>/, "").replace(/<%[\s\S]*?%>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (outside.length > 200) problems.push(`${rel}  has readable text outside the encrypted part. Re-create it with scripts/protect.cjs`);
     }
 }
 try {

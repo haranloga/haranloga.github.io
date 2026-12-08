@@ -476,3 +476,36 @@ Rules:
 - The page locks again when the visitor leaves it or presses "Lock again".
 - Back up `private/` yourself. Git does not, on purpose.
 - Never put a password in a commit, a chat or a file inside the repo (except the git-ignored `private/`).
+
+---
+
+## 16. Mind maps and course reviews
+
+A ```` ```markmap ```` block turns an outline into an interactive mind map. It works in normal posts and in password-protected pages, where the map is drawn only after unlocking.
+
+```text
+# Root topic
+## [Branch](#branch)
+### Sub-branch
+- Leaf with **bold**, `code` and [a link](https://example.org)
+  - Deeper leaf
+## Closed branch <!-- fold -->
+- Starts collapsed
+- [ ] To practise
+- [x] Done
+```
+
+- `#` headings set the level, bullets nest under the last heading by indent, and a plain line continues the node above it.
+- Nodes hold short text, inline `code`, links and tiny images. Code blocks, screenshots and explanations go in sections below the map, and a node links to its section: `[Branch](#branch)` (the heading in lowercase, spaces as hyphens).
+- Using it: drag to move, Ctrl/Cmd + scroll to zoom (a plain scroll still scrolls the page), click a dot to open or close a branch, and Fit, Expand all, Collapse, Full screen. On phones a swipe scrolls the page, a wide map scrolls sideways, and Full screen gives pinch and drag.
+- Maps start fully open, sized to their content. Maps over 80 nodes start at three levels.
+- d3 and markmap live in `src/vendor/markmap/` and load only on pages with a map. No outside server sees the visit.
+
+### Course review workflow
+
+1. Finish the course, share the Notion page with the "Video Notes Pipeline" integration, and send me the link.
+2. I fetch it (`python scripts/notion-fetch.py <link> private/<course>-notion.md`), save its images to `private/<course>-images/`, and write the review in `private/<course>.md` from `templates/course-review.md`: a map on top, then one section per topic (code, screenshots), key commands, gotchas and revise questions.
+3. Lock it: `node scripts/protect.cjs private/<course>.md --slug <course> --title "Course review" --generate`. Local images are embedded and encrypted with the page, and code gets the same highlighting as posts.
+4. Preview at `/locked/<course>/`, then commit `src/locked/` and push.
+
+On the unlocked page: copy buttons and collapsible long code as in posts, click-to-zoom images, # links on headings, "Show all answers" for revise questions, a Lock button at the top, and a `#section` link opens there after unlocking.

@@ -199,3 +199,7 @@ Every fenced code block needs a language, and `scripts/check-code-blocks.cjs` en
 ## Password-protected pages
 
 `scripts/protect.cjs` encrypts a Markdown/HTML file from `private/` (git-ignored) into `src/locked/<slug>/` (AES-256-GCM, PBKDF2-SHA256 1,000,000 rounds; `--generate` makes a 140-bit password in `private/<slug>.password.txt`). The browser decrypts it in `components.js` (`[data-locked]`). Only ciphertext is committed. Guards: weak-password check, rule 9 in check-code-blocks.cjs, and the pre-commit hook blocks `private/`. See WRITING-GUIDE.md section 15. Never commit anything from `private/`, never print or read out a password.
+
+## Mind maps and course reviews
+
+```markmap blocks become interactive mind maps (renderer in `src/components.js`: outline parser, safe inline Markdown, sized to content, page scroll never trapped; libraries vendored in `src/vendor/markmap/`, loaded only when a page has a map). Unlocked content gets the same `enhanceProse()` as posts (copy, long-code collapse, image zoom) plus heading ids. `protect.cjs` highlights code like blargh and embeds local images. Course review flow: Notion link -> `scripts/notion-fetch.py` -> `private/<course>.md` from `templates/course-review.md` -> `scripts/protect.cjs --generate`. See WRITING-GUIDE.md section 16.

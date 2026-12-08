@@ -3393,7 +3393,8 @@ a.marker:focus-visible {
 /* Password-protected pages (scripts/protect.cjs) */
 .locked { max-width: 520px; margin: 0 auto; }
 .locked__form label { display: block; margin-bottom: 0.4rem; font-size: 0.85rem; font-weight: 600; color: var(--fg-muted); }
-.locked__row { display: flex; gap: 0.6rem; }
+.locked__row { display: flex; gap: 0.6rem; align-items: stretch; }
+.locked__row .btn { height: auto; flex: none; }
 .locked__row input { flex: 1; min-width: 0; padding: 0.65rem 0.8rem; font: inherit; color: var(--fg); background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
 .locked__row input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .locked__hint { margin: 0.6rem 0 0; font-size: 0.85rem; color: var(--fg-subtle); }
@@ -3401,3 +3402,53 @@ a.marker:focus-visible {
 .locked__content { max-width: none; margin-top: 1.5rem; }
 .locked:has(.locked__content:not([hidden])) { max-width: var(--container); }
 .locked__lock { margin-top: 2rem; }
+
+/* Mind maps (```markmap blocks, see components.js) */
+.mindmap { position: relative; margin: 2rem 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); overflow: hidden; }
+.mindmap__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.5rem 0.6rem 0.5rem 0.9rem; border-bottom: 1px solid var(--border); }
+.mindmap__hint { font-size: 0.75rem; color: var(--fg-subtle); }
+.mindmap__btns { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-left: auto; }
+.mindmap__btns button { padding: 0.3rem 0.6rem; font: 600 0.75rem/1.2 var(--font-sans); color: var(--fg-muted); background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.mindmap__btns button:hover, .mindmap__btns button:focus-visible { color: var(--fg); border-color: var(--accent); }
+.mindmap__scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.mindmap__svg { display: block; width: 100%; max-width: none; height: 420px; cursor: grab; touch-action: pan-x pan-y pinch-zoom !important; }
+.mindmap__svg:active { cursor: grabbing; }
+.mindmap__svg, .mindmap .markmap {
+    --markmap-text-color: var(--fg);
+    --markmap-a-color: var(--accent);
+    --markmap-a-hover-color: var(--accent);
+    --markmap-code-bg: var(--bg-hover);
+    --markmap-code-color: var(--fg);
+    --markmap-circle-open-bg: var(--bg-elev);
+    --markmap-highlight-bg: var(--accent-soft);
+    --markmap-font: 400 15px/1.45 var(--font-sans);
+}
+.mindmap:fullscreen { display: flex; flex-direction: column; border-radius: 0; background: var(--bg); }
+.mindmap:fullscreen .mindmap__scroll, .mindmap.is-full .mindmap__scroll { flex: 1; display: flex; overflow: hidden; }
+.mindmap:fullscreen .mindmap__svg, .mindmap.is-full .mindmap__svg { flex: 1; width: 100% !important; height: auto !important; touch-action: none !important; }
+.mindmap.is-full, .prose .mindmap.is-full { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; margin: 0 !important; width: auto !important; max-width: none; border: 0; border-radius: 0; background: var(--bg); }
+html.mindmap-open { overflow: hidden; }
+@media (max-width: 480px) {
+    .mindmap__hint { width: 100%; }
+    .mindmap__btns { margin-left: 0; }
+    .mindmap__btns button { padding: 0.3rem 0.5rem; font-size: 0.72rem; }
+}
+@media print {
+    .mindmap__bar { display: none; }
+    .mindmap__svg { height: 520px !important; }
+}
+
+/* Unlocked pages: show/hide password, top Lock button, revise questions */
+.locked__field { position: relative; flex: 1; min-width: 0; display: flex; }
+.locked__field input { flex: 1; min-width: 0; }
+.locked__eye { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); padding: 0.2rem 0.45rem; font: 600 0.72rem/1.2 var(--font-sans); color: var(--fg-muted); background: transparent; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.locked__eye:hover, .locked__eye:focus-visible { color: var(--fg); border-color: var(--accent); }
+.locked__row input { padding-right: 4.2rem; }
+.locked .page-header .eyebrow { display: flex; align-items: center; gap: 0.75rem; }
+.locked__toplock { margin-left: auto; padding: 0.25rem 0.8rem; font-size: 0.8rem; letter-spacing: normal; text-transform: none; }
+.locked__answers { margin: 0.5rem 0 1rem; padding: 0.35rem 0.9rem; font-size: 0.85rem; }
+.locked__content details { margin: 0.75rem 0; padding: 0.7rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev); }
+.locked__content details > summary { cursor: pointer; font-weight: 600; color: var(--fg); }
+.locked__content details[open] > summary { margin-bottom: 0.5rem; }
+.locked__content details > :last-child { margin-bottom: 0; }
+

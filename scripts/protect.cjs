@@ -21,8 +21,9 @@
 // entropy, with no names, "password", "qwerty", "123456" and so on.
 //
 // Keep the plain source OUTSIDE git (private/ is git-ignored). Input is
-// Markdown (.md) or HTML (.html). Images must be inline (data: URIs): a file
-// in media/ would be public, unencrypted.
+// Markdown (.md) or HTML (.html). Local images next to it (for example
+// private/course-images/shot.png) are embedded and encrypted with the page.
+// Code is highlighted like posts, including ```terminal blocks.
 //
 // Crypto: PBKDF2-HMAC-SHA256 (1,000,000 rounds, random 16-byte salt) derives
 // an AES-256-GCM key (random 12-byte IV). A wrong password fails the GCM
@@ -56,6 +57,8 @@ const pwFile = opt("password-file");
 
 if (!input || !slug) die('Usage: node scripts/protect.cjs <file.md|file.html> --slug my-page --title "Private notes" [--generate | --password-file f] [--hint "..."]');
 if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 60) die("--slug must be lowercase letters, digits and hyphens (max 60), e.g. client-notes");
+if (title.length > 120) die("--title is too long (max 120 characters).");
+if (hint.length > 300) die("--hint is too long (max 300 characters).");
 if (!fs.existsSync(input) || !fs.statSync(input).isFile()) die("File not found: " + input);
 
 // The plain source must never be somewhere that gets published or committed
@@ -70,20 +73,56 @@ try {
 // HTML-escape, plus % so blargh never sees an EJS tag in the title or hint
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/%/g, "&#37;");
 
+// Local images next to the source (e.g. private/course-images/shot.png) are
+// embedded as data: URIs, so they are encrypted with the page and never public
+const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", avif: "image/avif" };
+let inlinedBytes = 0;
+function inlineImages(text, baseDir) {
+    const toData = (src) => {
+        if (/^(data:|https?:|\/\/)/i.test(src)) return null;
+        const file = path.resolve(baseDir, decodeURIComponent(src.split(/[?#]/)[0]));
+        const ext = path.extname(file).slice(1).toLowerCase();
+        if (!MIME[ext]) return null;
+        if (!fs.existsSync(file)) die(`Image not found: ${src} (looked for ${path.relative(root, file)})`);
+        const buf = fs.readFileSync(file);
+        inlinedBytes += buf.length;
+        return `data:${MIME[ext]};base64,${buf.toString("base64")}`;
+    };
+    // Markdown ![alt](path "title") and HTML <img src="path">
+    text = text.replace(/(!\[[^\]]*\]\()\s*<?([^)\s>]+)>?((?:\s+"[^"]*")?\))/g, (m, a, src, b) => { const d = toData(src); return d ? a + d + b : m; });
+    return text.replace(/(<img\b[^>]*?\ssrc\s*=\s*["'])([^"']+)(["'])/gi, (m, a, src, b) => { const d = toData(src); return d ? a + d + b : m; });
+}
+
+// The same Markdown setup as blargh: marked with highlight.js, plus the
+// site's "terminal" language, so code here looks like code in posts
 function render(file) {
-    const text = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-    if (!text.trim()) die("The input file is empty.");
+    const raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+    if (!raw.trim()) die("The input file is empty.");
+    const text = inlineImages(raw, path.dirname(path.resolve(file)));
+    if (inlinedBytes > 8 * 1024 * 1024) die(`Images add up to ${(inlinedBytes / 1048576).toFixed(1)} MB. Keep them under 8 MB (resize or use .webp).`);
+    if (inlinedBytes > 2 * 1024 * 1024) console.warn(`Note: ${(inlinedBytes / 1048576).toFixed(1)} MB of images. The page will be slow on phones; consider .webp.`);
     if (/\.html?$/i.test(file)) return text;
-    let marked;
+    let Marked, markedHighlight, hljs;
     try {
         const bin = execSync(process.platform === "win32" ? "where blargh" : "which blargh", { encoding: "utf8" }).split(/\r?\n/)[0].trim();
         const base = path.join(path.dirname(bin), "node_modules", "@mariozechner", "blargh");
-        marked = require(require.resolve("marked", { paths: [base] }));
+        const from = (m) => require(require.resolve(m, { paths: [base] }));
+        ({ Marked } = from("marked"));
+        ({ markedHighlight } = from("marked-highlight"));
+        hljs = from("highlight.js");
+        hljs = hljs.default || hljs;
     } catch (e) {
-        die("Could not load marked from blargh's install. Use an .html input instead.");
+        die("Could not load marked and highlight.js from blargh's install. Use an .html input instead.");
     }
-    const parse = marked.parse || (marked.marked && marked.marked.parse);
-    return parse.call(marked.marked || marked, text);
+    try { require(path.join(root, "src", "_partials", "hljs-terminal.js")); } catch (e) { console.warn("Note: terminal highlighting unavailable: " + e.message); }
+    const md = new Marked(markedHighlight({
+        langPrefix: "hljs language-",
+        highlight(code, lang) {
+            if (lang === "markmap") return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // drawn as a mind map in the browser
+            return hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value;
+        },
+    }));
+    return md.parse(text);
 }
 
 // Images or media that are not inline would load from somewhere else: either
@@ -198,7 +237,7 @@ async function getPassword() {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify({ title: title + " - Araharan Loganayagam", description: "A password-protected page." }, null, 4) + "\n");
     const page = `<% meta("../../meta.json") %><% meta() %><% url = url + "/locked/${slug}/"; %>
-<%= render("../../_partials/header.html", { title, description, url, noindex: true }) %>
+<%= render("../../_partials/header.html", { title, description, url, noindex: true, extras: true }) %>
 
 <article class="locked" data-locked>
 <header class="page-header">

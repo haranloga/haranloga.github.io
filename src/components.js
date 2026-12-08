@@ -110,25 +110,13 @@ function initMotion() {
     }
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-    // Load-in motion only runs while someone is watching: prerendered pages start it
-    // on activation, and pages opened in a background tab skip it entirely
-    if (document.prerendering) document.addEventListener("prerenderingchange", initMotion, { once: true });
-    else if (document.visibilityState === "visible") initMotion();
-
-    // KaTeX styling is about 22KB and few posts use maths, so it loads only
-    // when the page actually contains rendered maths
-    if (document.querySelector(".katex")) {
-        const link = document.createElement("link");
-        link.rel = "stylesheet";
-        link.href = "/katex.css";
-        document.head.appendChild(link);
-    }
-
+// Copy buttons, long-code collapse and click-to-zoom images for prose in
+// scope: the whole page on load, and unlocked content on protected pages
+function enhanceProse(scope) {
     // Copy buttons on code blocks
-    document.querySelectorAll(".prose pre").forEach((pre) => {
+    scope.querySelectorAll(".prose pre").forEach((pre) => {
         const code = pre.querySelector("code");
-        if (!code) return;
+        if (!code || code.classList.contains("language-markmap")) return;
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "code-copy-btn";
@@ -154,9 +142,9 @@ document.addEventListener("DOMContentLoaded", () => {
               }, { threshold: 0 })
             : null;
 
-        document.querySelectorAll(".prose pre").forEach((pre) => {
+        scope.querySelectorAll(".prose pre").forEach((pre) => {
             const code = pre.querySelector("code");
-            if (!code) return;
+            if (!code || code.classList.contains("language-markmap")) return;
             const lineCount = code.innerText.replace(/\n$/, "").split("\n").length;
             if (lineCount <= LINES_BEFORE_COLLAPSE) return;
 
@@ -205,7 +193,7 @@ document.addEventListener("DOMContentLoaded", () => {
             .sort((a, b) => b.w - a.w)[0];
         return best ? new URL(best.url, img.baseURI).href : img.currentSrc || img.src;
     };
-    document.querySelectorAll(".prose img, .post-cover img").forEach((img) => {
+    scope.querySelectorAll(".prose img, .post-cover img").forEach((img) => {
         if (img.closest("a")) return;
         img.dataset.zoomable = "";
         img.tabIndex = 0;
@@ -243,6 +231,25 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
     });
+}
+window.__enhanceProse = enhanceProse;
+
+document.addEventListener("DOMContentLoaded", () => {
+    // Load-in motion only runs while someone is watching: prerendered pages start it
+    // on activation, and pages opened in a background tab skip it entirely
+    if (document.prerendering) document.addEventListener("prerenderingchange", initMotion, { once: true });
+    else if (document.visibilityState === "visible") initMotion();
+
+    // KaTeX styling is about 22KB and few posts use maths, so it loads only
+    // when the page actually contains rendered maths
+    if (document.querySelector(".katex")) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = "/katex.css";
+        document.head.appendChild(link);
+    }
+
+    enhanceProse(document);
 
     // Copy-link share button
     document.querySelectorAll("[data-copy-link]").forEach((btn) => {
@@ -701,6 +708,239 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 });
 
+// Mind maps: a ```markmap block (an outline of headings and bullets) becomes an
+// interactive map. Works in posts and in password-protected pages, where it is
+// drawn only after unlocking. d3 and markmap are hosted here (src/vendor/markmap/)
+// and loaded only on pages that have a map.
+//
+// Inline, the page keeps scrolling normally: Ctrl/Cmd + scroll zooms, drag moves
+// the map, and on phones a swipe scrolls the page. Full screen hands every
+// gesture to the map. A node can link to a section: [Topic](#topic).
+(function () {
+    const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const okUrl = (u, img) => (img ? /^(data:image\/|https:|\/)/i : /^(https?:|\/|#)/i).test(u);
+    const reduced = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const coarse = () => window.matchMedia && matchMedia("(pointer: coarse)").matches;
+
+    // Small, safe inline Markdown: code, links, images, bold, italic, strike
+    function inline(s) {
+        const codes = [];
+        s = s.replace(/`([^`]+)`/g, (_, c) => "\u0000" + (codes.push(c) - 1) + "\u0000");
+        s = esc(s);
+        // URLs may hold one level of brackets, like Wikipedia's Foo_(bar)
+        s = s.replace(/!\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (m, a, u) => okUrl(u, true) ? `<img src="${u}" alt="${a}">` : a);
+        s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (m, t, u) => okUrl(u) ? `<a href="${u}"${/^https?:/i.test(u) ? ' target="_blank" rel="noopener"' : ""}>${t}</a>` : t);
+        s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>");
+        s = s.replace(/(^|[^*\w])\*(?!\s)(.+?)\*(?!\w)/g, "$1<em>$2</em>");
+        s = s.replace(/~~(.+?)~~/g, "<del>$1</del>");
+        return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
+    }
+
+    // Headings set the level; bullets nest under the last heading by indent.
+    // A plain line continues the node above it. "<!-- fold -->" starts a branch closed.
+    function parse(text) {
+        const root = { content: "", children: [], lvl: -1 };
+        const stack = [root];
+        let base = 0, last = null;
+        for (const raw of String(text).replace(/\r/g, "").split("\n")) {
+            if (!raw.trim()) continue;
+            let m, lvl, txt;
+            if ((m = raw.match(/^\s{0,3}(#{1,6})\s+(.*)$/))) { base = m[1].length; lvl = base * 1000; txt = m[2]; }
+            else if ((m = raw.match(/^([ \t]*)(?:[-*+]|\d+[.)])\s+(.*)$/))) { lvl = base * 1000 + 1 + m[1].replace(/\t/g, "    ").length; txt = m[2]; }
+            else { if (last) last.content += "<br>" + inline(raw.trim()); continue; }
+            let fold = 0;
+            txt = txt.replace(/\s*<!--\s*(?:markmap:\s*)?fold\s*-->\s*/i, () => { fold = 1; return ""; });
+            txt = txt.replace(/^\[ \]\s+/, "\u2610 ").replace(/^\[[xX]\]\s+/, "\u2611 ");
+            if (!txt.trim()) continue;
+            while (stack.length > 1 && stack[stack.length - 1].lvl >= lvl) stack.pop();
+            const node = { content: inline(txt.trim()), children: [], lvl };
+            if (fold) node.payload = { fold: 1 };
+            stack[stack.length - 1].children.push(node);
+            stack.push(node);
+            last = node;
+        }
+        if (!root.children.length) return null;
+        if (root.children.length === 1) return root.children[0];
+        root.content = "Overview";
+        return root;
+    }
+
+    let loading = null;
+    function load() {
+        if (window.markmap && window.markmap.Markmap) return Promise.resolve(window.markmap);
+        const add = (src) => new Promise((ok, bad) => {
+            const s = document.createElement("script");
+            s.src = src;
+            s.onload = ok;
+            s.onerror = () => bad(new Error("Could not load " + src));
+            document.head.appendChild(s);
+        });
+        return loading || (loading = (window.d3 ? Promise.resolve() : add("/vendor/markmap/d3.min.js"))
+            .then(() => add("/vendor/markmap/markmap-view.js"))
+            .then(() => window.markmap)
+            .catch((e) => { loading = null; throw e; }));
+    }
+
+    function walk(n, fn, depth = 0) { fn(n, depth); (n.children || []).forEach((c) => walk(c, fn, depth + 1)); }
+    // Leaves showing at the start, to size the map to its content
+    function visibleLeaves(n, depth, maxDepth) {
+        const open = n.children && n.children.length && !(n.payload && n.payload.fold) && (maxDepth < 0 || depth < maxDepth);
+        return open ? n.children.reduce((s, c) => s + visibleLeaves(c, depth + 1, maxDepth), 0) : 1;
+    }
+
+    // Only one map can fill the window at a time
+    let filled = null;
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && filled) filled(); });
+
+    async function render(scope) {
+        const blocks = [...(scope || document).querySelectorAll("pre > code.language-markmap")];
+        if (!blocks.length) return;
+        let lib;
+        try { lib = await load(); } catch (e) { return; } // the outline stays readable as text
+        for (const code of blocks) {
+            const pre = code.parentElement;
+            if (!pre || !pre.isConnected) continue;
+            const data = parse(code.textContent);
+            if (!data) continue; // empty: leave the block as it is
+            let count = 0;
+            walk(data, () => count++);
+            const expandLevel = count > 80 ? 3 : -1; // everything open for review, unless huge
+
+            const fig = document.createElement("figure");
+            fig.className = "mindmap";
+            const hint = coarse() ? "Tap a dot to open or close. Full screen to move and zoom." : "Drag to move. Ctrl + scroll to zoom. Click a dot to open or close.";
+            fig.innerHTML = '<div class="mindmap__bar"><span class="mindmap__hint">' + hint + '</span><span class="mindmap__btns" role="toolbar" aria-label="Mind map controls">' +
+                '<button type="button" data-act="fit">Fit</button>' +
+                '<button type="button" data-act="expand">Expand all</button>' +
+                '<button type="button" data-act="collapse">Collapse</button>' +
+                '<button type="button" data-act="full" aria-pressed="false">Full screen</button></span></div>' +
+                '<div class="mindmap__scroll"><svg class="mindmap__svg" role="img"></svg></div>';
+            const sr = document.createElement("div");
+            sr.className = "sr-only";
+            sr.textContent = code.textContent; // screen readers get the outline as text
+            fig.appendChild(sr);
+            pre.replaceWith(fig);
+
+            const svg = fig.querySelector("svg");
+            const tmp = document.createElement("div");
+            tmp.innerHTML = data.content;
+            svg.setAttribute("aria-label", "Mind map: " + tmp.textContent.trim());
+            // First guess at the height, from the leaves showing
+            const fitHeight = () => Math.round(Math.max(220, Math.min(visibleLeaves(data, 0, expandLevel) * 30 + 70, Math.min(620, window.innerHeight * 0.72))));
+            svg.style.height = fitHeight() + "px";
+            const scroller = fig.querySelector(".mindmap__scroll");
+
+            const mm = lib.Markmap.create(svg, { initialExpandLevel: expandLevel, duration: reduced() ? 0 : 300, maxWidth: 300, paddingX: 10, spacingVertical: 8, zoom: true, pan: false, fitRatio: 0.92 });
+            // Then size it to what was drawn: text stays readable (at least 80% on
+            // narrow screens, where the map scrolls sideways instead of shrinking)
+            // and the box is as tall as the map, within most of the screen
+            // Measured from markmap's layout (ready at once), never from the
+            // drawing, which is still animating; nothing here waits on an animation
+            const size = () => {
+                svg.style.width = "100%";
+                const { x1, y1, x2, y2 } = mm.state.rect || {};
+                const w = x2 - x1, h = y2 - y1;
+                if (w > 0 && h > 0) {
+                    const cw = scroller.clientWidth;
+                    const ratio = 0.92; // markmap's fitRatio
+                    let scale = Math.min(1, (cw * ratio) / w);
+                    const min = cw < 600 ? 0.8 : 0.6;
+                    if (scale < min) { scale = min; svg.style.width = Math.ceil((w * scale) / ratio) + "px"; }
+                    svg.style.height = Math.round(Math.max(200, Math.min((h * scale) / ratio + 16, Math.min(620, window.innerHeight * 0.72)))) + "px";
+                }
+                mm.fit();
+                scroller.scrollLeft = 0;
+            };
+            // Layout finishes a moment after setData starts: wait for it (capped, so
+            // a paused tab can't hang this), then size; retry while it's still empty
+            const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+            await Promise.race([mm.setData(data).catch(() => {}), pause((reduced() ? 0 : 300) + 400)]);
+            for (let i = 0; i < 6; i++) {
+                const { x1, x2 } = mm.state.rect || {};
+                if (x2 - x1 > 40) break;
+                await pause(120);
+            }
+            size();
+            const isFull = () => fig.classList.contains("is-full") || document.fullscreenElement === fig;
+            // d3 reads the size from width="100%", which throws once the map is
+            // removed (locking again) mid-animation; measure it safely instead
+            mm.zoom.extent(() => {
+                const r = svg.getBoundingClientRect();
+                return [[0, 0], [Math.max(1, r.width), Math.max(1, r.height)]];
+            });
+            mm.zoom.filter((e) => {
+                if (e.button) return false;
+                if (isFull()) return true;
+                if (e.type === "wheel") return e.ctrlKey || e.metaKey; // plain scroll moves the page
+                if (e.type.startsWith("touch")) return false; // a swipe scrolls the page
+                return !e.ctrlKey;
+            });
+
+            const setFold = async (fold) => {
+                walk(mm.state.data, (n, d) => {
+                    if (!n.children || !n.children.length) return;
+                    n.payload = { ...(n.payload || {}), fold: fold && d >= 1 ? 1 : 0 };
+                });
+                await mm.renderData();
+                if (svg.isConnected) await mm.fit();
+            };
+            const btnFull = fig.querySelector('[data-act="full"]');
+            const sync = () => {
+                const on = isFull();
+                btnFull.setAttribute("aria-pressed", String(on));
+                btnFull.textContent = on ? "Exit full screen" : "Full screen";
+                fig.querySelector(".mindmap__hint").textContent = on ? (coarse() ? "Drag to move, pinch to zoom. Tap a dot to open or close." : "Drag to move, scroll to zoom. Esc to exit.") : hint;
+                setTimeout(() => { if (svg.isConnected) mm.fit(); }, 80);
+            };
+            // Fill the window: the fallback where element full screen is missing
+            // (iPhone) or refused
+            const fill = (on) => {
+                fig.classList.toggle("is-full", on);
+                document.documentElement.classList.toggle("mindmap-open", on);
+                filled = on ? () => fill(false) : null;
+                if (!on) setTimeout(() => { if (svg.isConnected) size(); }, 100);
+                sync();
+                if (on) btnFull.focus();
+            };
+            const exitFull = () => {
+                if (fig.classList.contains("is-full")) fill(false);
+                else if (document.fullscreenElement === fig) return document.exitFullscreen().catch(() => {});
+                return Promise.resolve();
+            };
+            fig.addEventListener("click", (e) => {
+                // A link to a section leaves full screen first, so the section is visible
+                const a = e.target.closest("a[href^='#']");
+                if (a && isFull()) {
+                    e.preventDefault();
+                    exitFull().then(() => setTimeout(() => { location.hash = a.getAttribute("href"); }, 120));
+                    return;
+                }
+                const btn = e.target.closest("button[data-act]");
+                if (!btn) return;
+                const act = btn.dataset.act;
+                if (act === "fit") mm.fit();
+                else if (act === "expand") setFold(false);
+                else if (act === "collapse") setFold(true);
+                else if (act === "full") {
+                    if (isFull()) exitFull();
+                    else if (fig.requestFullscreen && document.fullscreenEnabled) fig.requestFullscreen().catch(() => fill(true));
+                    else fill(true);
+                }
+            });
+            document.addEventListener("fullscreenchange", () => {
+                if (document.fullscreenElement === fig || fig.dataset.wasFull) {
+                    if (document.fullscreenElement === fig) fig.dataset.wasFull = "1"; else { delete fig.dataset.wasFull; setTimeout(() => { if (svg.isConnected) size(); }, 100); }
+                    sync();
+                }
+            });
+        }
+    }
+
+    window.__renderMindmaps = render;
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => render(document));
+    else render(document);
+})();
+
 // Password-protected pages (scripts/protect.cjs): the page holds only encrypted
 // text. The password derives a key in the browser (PBKDF2 + AES-GCM) and the
 // decrypted HTML is shown here. Nothing is sent anywhere.
@@ -712,7 +952,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const err = root.querySelector("[data-locked-error]");
     const out = root.querySelector("[data-locked-content]");
     const lock = root.querySelector("[data-locked-lock]");
-    const submit = form.querySelector("button");
+    const submit = form.querySelector('button[type="submit"]');
     let payload = null;
     try {
         const p = JSON.parse(root.querySelector("[data-locked-payload]").textContent);
@@ -722,6 +962,80 @@ document.addEventListener("DOMContentLoaded", () => {
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
     const fail = (msg) => { err.textContent = msg; err.hidden = false; };
     let busy = false;
+
+    // Show or hide the password: long generated ones are easier to check
+    const eye = document.createElement("button");
+    eye.type = "button";
+    eye.className = "locked__eye";
+    eye.setAttribute("aria-controls", input.id);
+    const setEye = (show) => {
+        input.type = show ? "text" : "password";
+        eye.textContent = show ? "Hide" : "Show";
+        eye.setAttribute("aria-pressed", String(show));
+        eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    };
+    setEye(false);
+    eye.addEventListener("click", () => { setEye(input.type === "password"); input.focus(); });
+    const field = document.createElement("span");
+    field.className = "locked__field";
+    input.replaceWith(field);
+    field.append(input, eye);
+
+    // A second Lock button beside the title, for long pages
+    const topLock = document.createElement("button");
+    topLock.type = "button";
+    topLock.className = "btn btn-ghost locked__toplock";
+    topLock.textContent = "Lock";
+    topLock.hidden = true;
+    (root.querySelector(".page-header .eyebrow") || root.querySelector(".page-header")).appendChild(topLock);
+
+    // Desktop: ready to type. Phones: no keyboard popping up uninvited
+    if (window.matchMedia && matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
+
+    const slug = (t, i) => t.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "section-" + i;
+    function enhance() {
+        // Headings get ids (same rule as posts), so [Topic](#topic) links and
+        // shared #section links work, plus the # copy-link button
+        const used = new Set();
+        out.querySelectorAll("h1, h2, h3, h4").forEach((h, i) => {
+            let id = h.id || slug(h.textContent, i);
+            while (used.has(id) || (document.getElementById(id) && document.getElementById(id) !== h)) id += "-" + i;
+            used.add(id);
+            h.id = id;
+            const a = document.createElement("a");
+            a.className = "heading-anchor";
+            a.href = "#" + id;
+            a.textContent = "#";
+            a.setAttribute("aria-label", "Link to this section");
+            a.addEventListener("click", () => {
+                navigator.clipboard?.writeText(location.href.split("#")[0] + "#" + id).then(() => {
+                    a.classList.add("is-copied");
+                    setTimeout(() => a.classList.remove("is-copied"), 1500);
+                });
+            });
+            h.appendChild(a);
+        });
+        // Copy buttons, long-code collapse and image zoom, as in posts
+        if (window.__enhanceProse) window.__enhanceProse(root);
+        // Revise questions: open or close every answer at once
+        const ds = [...out.querySelectorAll("details")];
+        if (ds.length >= 2) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "btn btn-ghost locked__answers";
+            const label = () => { b.textContent = ds.every((d) => d.open) ? "Hide all answers" : "Show all answers"; };
+            label();
+            b.addEventListener("click", () => { const open = !ds.every((d) => d.open); ds.forEach((d) => { d.open = open; }); label(); });
+            ds.forEach((d) => d.addEventListener("toggle", label));
+            ds[0].before(b);
+        }
+        // Mind maps, then a #section link from the address bar (now that it exists)
+        Promise.resolve(window.__renderMindmaps ? window.__renderMindmaps(out) : null).then(() => {
+            const id = decodeURIComponent(location.hash.slice(1));
+            const t = id && document.getElementById(id);
+            if (t && out.contains(t)) t.scrollIntoView();
+        });
+    }
 
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -734,6 +1048,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!pw) return fail("Type the password.");
         busy = true;
         submit.disabled = true;
+        form.setAttribute("aria-busy", "true");
         submit.textContent = "Unlocking...";
         try {
             const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
@@ -742,26 +1057,37 @@ document.addEventListener("DOMContentLoaded", () => {
             out.innerHTML = new TextDecoder().decode(plain);
             out.hidden = false;
             lock.hidden = false;
+            topLock.hidden = false;
             form.hidden = true;
             input.value = "";
-            out.focus({ preventScroll: true });
+            setEye(false);
+            enhance();
+            if (!location.hash) out.focus({ preventScroll: true });
         } catch (x) {
             fail("Wrong password.");
             input.select();
         }
         busy = false;
         submit.disabled = false;
+        form.removeAttribute("aria-busy");
         submit.textContent = "Unlock";
     });
 
     const relock = () => {
+        if (document.fullscreenElement && out.contains(document.fullscreenElement)) document.exitFullscreen().catch(() => {});
+        document.documentElement.classList.remove("mindmap-open");
+        document.querySelectorAll(".img-zoom").forEach((o) => o.remove());
         out.innerHTML = "";
         out.hidden = true;
         lock.hidden = true;
+        topLock.hidden = true;
         form.hidden = false;
         input.value = "";
+        setEye(false);
     };
-    lock.querySelector("button").addEventListener("click", () => { relock(); input.focus(); });
+    const lockNow = () => { relock(); window.scrollTo(0, 0); input.focus(); };
+    lock.querySelector("button").addEventListener("click", lockNow);
+    topLock.addEventListener("click", lockNow);
     // Don't leave the unlocked page in the back/forward cache
     window.addEventListener("pagehide", relock);
 })();

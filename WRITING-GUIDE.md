@@ -577,6 +577,10 @@ Lock it with `node scripts/protect.cjs private/oscp-prep --slug oscp-prep --titl
 - Done chapters and the last one opened are kept in that browser. Re-locking a book replaces it; a chapter file that was removed loses its page.
 - Sections: a big course can group its chapters. Add `section: IAM` to a chapter's front matter and the book home shows one card per section (chapters, hours, progress). Click a card to open its chapters; it has its own **Flashcards** button for just that section. Chapters in the sidebar get the section name as a label. Books with no `section:` look as before. Keep chapter numbers unique across sections (`01-iam-...`, `27-net-...`), since chapters are ordered by file name.
 
+### Install as an app
+
+The library at `/locked/` can be installed like an app (a "Library" icon, full screen, shortcuts to the cheat sheet and exam mode). Chrome, Edge and Android: press **Install app** in the library or the install icon in the address bar. iPhone and iPad: open it in Safari, tap Share, then Add to Home Screen. Only `/locked/` pages are installable; posts are not. It is a normal web app, so you still unlock with the password, and progress is kept per device.
+
 ### Cheat sheet (/locked/cheatsheet/)
 
 Built with the library (same password), every time the library is rebuilt. It collects every command from every notebook and chapter:

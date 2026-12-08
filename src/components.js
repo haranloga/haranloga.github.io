@@ -1477,7 +1477,7 @@ document.addEventListener("DOMContentLoaded", () => {
 <div class="lib-stat"><span class="lib-stat__n">${sum((n) => n.questions)}</span><span class="lib-stat__l">Revise questions</span></div>
 <button type="button" class="lib-stat lib-stat--due" data-due-tile><span class="lib-stat__n" data-due-count>0</span><span class="lib-stat__l">Due for review</span></button>
 </div>
-<div class="lib-tools"><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button></div>
+<div class="lib-tools"><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
 </section>
 <div class="lib-search" role="search">
 ${ICON.search}
@@ -1669,6 +1669,21 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
             all.forEach((n) => { urls.push(href(n)); n.chapters.forEach((c) => urls.push(href(n, "", c.slug))); });
             if (window.__offlineSave) window.__offlineSave(urls, offBtn, "library");
         });
+        // Install as an app (Chrome, Edge and Android offer a prompt; iPhone and iPad use Share > Add to Home Screen)
+        const inst = $("[data-install-app]");
+        if (inst) {
+            const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+            const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+            const sync = () => { if (!inst.isConnected) { window.removeEventListener("app-installable", sync); window.removeEventListener("app-installed", sync); return; } inst.hidden = standalone() || !(window.__installEvt || ios); };
+            sync();
+            window.addEventListener("app-installable", sync);
+            window.addEventListener("app-installed", sync);
+            inst.addEventListener("click", async () => {
+                const ev = window.__installEvt;
+                if (ev) { window.__installEvt = null; try { ev.prompt(); await ev.userChoice; } catch (e) { /* dismissed */ } sync(); }
+                else if (window.__toast) window.__toast("To install: tap Share, then Add to Home Screen.");
+            });
+        }
         draw();
     };
 })();
@@ -3035,6 +3050,9 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     window.addEventListener("online", setOff);
     window.addEventListener("offline", setOff);
     eyebrow.append(offChip, jump, topLock);
+    // Install as an app: keep the browser's install prompt for the Install app button in the library
+    window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); window.__installEvt = e; window.dispatchEvent(new Event("app-installable")); });
+    window.addEventListener("appinstalled", () => { window.__installEvt = null; window.dispatchEvent(new Event("app-installed")); });
     // Offline reading: the service worker keeps the encrypted pages you open
     if ("serviceWorker" in navigator && window.isSecureContext) { try { navigator.serviceWorker.register("/sw.js", { scope: "/locked/" }).catch(() => {}); } catch (e) { /* not available */ } }
 

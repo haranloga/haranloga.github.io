@@ -1,0 +1,21 @@
+{
+  "id": "/locked/",
+  "name": "Library",
+  "short_name": "Library",
+  "description": "Private study library: notes, flashcards and cheat sheet.",
+  "start_url": "/locked/",
+  "scope": "/locked/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#18181b",
+  "theme_color": "#18181b",
+  "icons": [
+    { "src": "/img/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/img/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/img/app-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Cheat sheet", "url": "/locked/cheatsheet/", "icons": [{ "src": "/img/app-192.png", "sizes": "192x192" }] },
+    { "name": "Exam mode", "url": "/locked/cheatsheet/#exam", "icons": [{ "src": "/img/app-192.png", "sizes": "192x192" }] }
+  ]
+}

@@ -2057,8 +2057,8 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
                 kind: n.kind === "book" ? "book" : "notebook",
                 chapters,
                 chT: (ch) => { const c = chapters.find((x) => x.slug === ch); return c ? c.title : ""; },
-                cmds: (Array.isArray(n.cmds) ? n.cmds : []).filter((c) => c && typeof c.c === "string").map((c) => Object.assign(pos(c), { c: c.c, t: /^[a-z0-9][a-z0-9._+-]{0,39}$/.test(c.t) ? c.t : "other" })),
-                snippets: (Array.isArray(n.snippets) ? n.snippets : []).filter((s) => s && typeof s.code === "string").map((s) => Object.assign(pos(s), { code: s.code, lang: /^[a-z0-9_+-]{1,30}$/.test(s.lang) ? s.lang : "text" })),
+                cmds: (Array.isArray(n.cmds) ? n.cmds : []).filter((c) => c && typeof c.c === "string").map((c) => Object.assign(pos(c), { c: c.c, d: typeof c.d === "string" ? c.d.slice(0, 300) : "", t: /^[a-z0-9][a-z0-9._+-]{0,39}$/.test(c.t) ? c.t : "other" })),
+                snippets: (Array.isArray(n.snippets) ? n.snippets : []).filter((s) => s && typeof s.code === "string").map((s) => Object.assign(pos(s), { code: s.code, d: typeof s.d === "string" ? s.d.slice(0, 300) : "", lang: /^[a-z0-9_+-]{1,30}$/.test(s.lang) ? s.lang : "text" })),
                 todos: (Array.isArray(n.todos) ? n.todos : []).filter((t) => t && /^[a-f0-9]{6,20}$/.test(t.id) && typeof t.text === "string").map((t) => Object.assign(pos({ ch: t.ch, id: t.sec, st: t.st }), { tid: t.id, text: t.text, done: !!t.done })),
             };
         });
@@ -2095,7 +2095,7 @@ ${opt.fixed ? "" : `<label class="lib-sort cs-scope"><span class="sr-only">Noteb
             shown = [];
             if (st.view === "cmds") {
                 const hits = [];
-                items().forEach((it) => it.cmds.forEach((c) => { if (match(c.c + " " + c.t + " " + whereOf(it, c, true))) hits.push({ it, x: c }); }));
+                items().forEach((it) => it.cmds.forEach((c) => { if (match(c.c + " " + c.t + " " + (c.d || "") + " " + whereOf(it, c, true))) hits.push({ it, x: c }); }));
                 const counts = {};
                 hits.forEach((r) => { counts[r.x.t] = (counts[r.x.t] || 0) + 1; });
                 const names = Object.keys(counts).sort((a, b) => (a === "other") - (b === "other") || counts[b] - counts[a] || a.localeCompare(b));
@@ -2106,14 +2106,14 @@ ${opt.fixed ? "" : `<label class="lib-sort cs-scope"><span class="sr-only">Noteb
                     const rows = hits.filter((r) => r.x.t === n);
                     return `<section class="cs-group"><h2 class="cs-group__h"><code>${esc(n)}</code><span>${rows.length}</span></h2>${rows.map((r) => {
                         shown.push(r);
-                        return `<div class="cs-row"><pre class="cs-cmd"><code>${fill(r.x.c).html}</code></pre><div class="cs-row__meta">${from(r.it, r.x)}<button type="button" class="cs-copy" data-i="${shown.length - 1}" aria-label="Copy command">Copy</button></div></div>`;
+                        return `<div class="cs-row"><pre class="cs-cmd"><code>${fill(r.x.c).html}</code></pre>${r.x.d ? `<p class="cs-desc">${esc(r.x.d)}</p>` : ""}<div class="cs-row__meta">${from(r.it, r.x)}<button type="button" class="cs-copy" data-i="${shown.length - 1}" aria-label="Copy command">Copy</button></div></div>`;
                     }).join("")}</section>`;
                 }).join("");
                 empty.textContent = data.items.some((i) => i.cmds.length) ? "No command matches." : "No commands yet. They come from terminal, bash and PowerShell code blocks in your notebooks.";
             } else {
                 tools.hidden = true;
-                items().forEach((it) => it.snippets.forEach((s) => { if (match(s.code + " " + s.lang + " " + whereOf(it, s, true))) shown.push({ it, x: s }); }));
-                list.innerHTML = shown.map((r, i) => `<div class="cs-snip"><div class="cs-snip__head"><span class="cs-lang">${esc(r.x.lang)}</span>${from(r.it, r.x)}<button type="button" class="cs-copy" data-i="${i}" aria-label="Copy code">Copy</button></div><pre><code>${fill(r.x.code).html}</code></pre></div>`).join("");
+                items().forEach((it) => it.snippets.forEach((s) => { if (match(s.code + " " + s.lang + " " + (s.d || "") + " " + whereOf(it, s, true))) shown.push({ it, x: s }); }));
+                list.innerHTML = shown.map((r, i) => `<div class="cs-snip"><div class="cs-snip__head"><span class="cs-lang">${esc(r.x.lang)}</span>${from(r.it, r.x)}<button type="button" class="cs-copy" data-i="${i}" aria-label="Copy code">Copy</button></div>${r.x.d ? `<p class="cs-desc cs-desc--snip">${esc(r.x.d)}</p>` : ""}<pre><code>${fill(r.x.code).html}</code></pre></div>`).join("");
                 empty.textContent = data.items.some((i) => i.snippets.length) ? "No code block matches." : "No other code blocks yet. Python, YAML, SQL and the like show up here.";
             }
             empty.hidden = shown.length > 0;

@@ -419,7 +419,12 @@ function pageStats(html, selfSlug) {
         const lang = (c[1] || "text").toLowerCase().replace(/[^a-z0-9_+-]/g, "") || "text";
         if (lang === "markmap" || lang === "mermaid") continue;
         const text = decode(c[2].replace(/<[^>]+>/g, "")).replace(/\s+$/, "");
-        if (text) code.push({ lang, text: text.slice(0, 4000), sec: secAt(c.index) });
+        // What it is: the paragraph (or heading) right above the block, back to the previous block
+        const prevEnd = body.lastIndexOf("</pre>", c.index);
+        const above = body.slice(prevEnd < 0 ? 0 : prevEnd, c.index);
+        const paras = [...above.matchAll(/<(p|h[2-6])\b[^>]*>([\s\S]*?)<\/\1>/g)];
+        const lead = paras.length ? plain(paras[paras.length - 1][2]).replace(/\s+/g, " ").trim().slice(0, 300) : "";
+        if (text) code.push({ lang, text: text.slice(0, 4000), sec: secAt(c.index), d: lead });
     }
     const topics = h2.slice(0, 60).map((h, n) => {
         const next = h2[n + 1] ? h2[n + 1].at : body.length;
@@ -510,26 +515,46 @@ function toolOf(cmd) {
     const base = w.split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|ps1|py|sh)$/, (m) => (m === ".exe" ? "" : m));
     return /^[a-z0-9][a-z0-9._+-]{0,39}$/.test(base) ? base : "other";
 }
+// Words that start output lines in shell blocks, not commands
+const OUTPUT_WORDS = /^(the|no|plain|last|internet|search|private|public|connection|installation|non-authoritative|html|ecdsa|rtt|name|address|usage|error|warning|note|output|result|total|inet|packets|round-trip|real|sys)$/i;
+const OUTPUT_MARK = /^#\s*(example |sample |expected |typical )?(output|result|results|response)\b/i;
+// Returns [{ c: command, d: what it does }]. The explanation is the # comment
+// lines right above the command, or a trailing "# comment" on the same line.
 function commandsOf(lang, text) {
     const out = [];
     const lines = text.split(/\r?\n/);
     if (PROMPT_LANGS.includes(lang)) {
         for (const l of lines) {
             const m = l.match(/^\s*(?:❯|\$|PS(?: [^>]{0,200})?>|[a-z0-9_.-]+@[a-z0-9_.-]+(?::[^$#]*)?[$#])\s+(.+)$/i);
-            if (m) out.push(m[1].trim());
+            if (m) out.push({ c: m[1].trim(), d: "" });
         }
     } else if (SHELL_LANGS.includes(lang)) {
-        let cur = "";
+        let cur = "", note = [], skipping = false;
         for (const l of lines) {
             const t = l.trim();
-            if (!cur && (!t || t.startsWith("#") || t.startsWith("REM ") || t.startsWith("::"))) continue;
+            if (!t) { skipping = false; note = []; if (!cur) continue; }
+            if (!cur && (t.startsWith("#") || t.startsWith("REM ") || t.startsWith("::"))) {
+                const txt = t.replace(/^(#+|REM|::)\s*/, "");
+                if (OUTPUT_MARK.test(t)) { skipping = true; note = []; } else if (!skipping && txt) note.push(txt);
+                continue;
+            }
+            if (skipping) continue;
             if (/(\\|`)$/.test(t) && !/\\\\$/.test(t)) { cur += t.slice(0, -1) + " "; continue; }
-            out.push((cur + t).trim());
+            let c = (cur + t).trim();
             cur = "";
+            let d = note.join(" ");
+            note = [];
+            const tc = c.match(/^([^"'`]*?\S)\s+#\s+(.+)$/); // trailing comment, only when the line has no quotes
+            if (tc) { c = tc[1]; d = d ? d + " " + tc[2] : tc[2]; }
+            // Output pasted into the block: numbers, JSON, tables, prose
+            if (/^[\d"'{}\[\]|+=_*─│├└<-]/.test(c) && !/^(\.\/|-\w)/.test(c)) continue;
+            if (OUTPUT_WORDS.test(c.split(/\s+/)[0])) continue;
+            if (/^[A-Za-z][\w ]*:\s/.test(c) && !/^(PS|cd|set|echo|export|git|ssh|scp|curl|aws|docker|kubectl|az|gcloud)\b/.test(c)) continue;
+            out.push({ c, d: d.slice(0, 300) });
         }
-        if (cur.trim()) out.push(cur.trim());
+        if (cur.trim()) out.push({ c: cur.trim(), d: "" });
     }
-    return out.filter((c) => c && c.length <= 600);
+    return out.filter((x) => x.c && x.c.length <= 600);
 }
 const shortId = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 10);
 
@@ -542,14 +567,14 @@ function buildCheatsheet(entries, key, salt) {
             if (b.lang === "markmap" || b.lang === "mermaid") continue;
             const list = commandsOf(b.lang, b.text);
             if (list.length) {
-                for (const c of list) {
+                for (const { c, d } of list) {
                     const k = (b.ch || "") + "\n" + c;
                     if (seen.has(k) || cmds.length >= 1500) continue;
                     seen.add(k);
-                    cmds.push({ c, t: toolOf(c), ch: b.ch || "", id: b.sec, st: stOf(b.ch, b.sec) });
+                    cmds.push({ c, d, t: toolOf(c), ch: b.ch || "", id: b.sec, st: stOf(b.ch, b.sec) });
                 }
             } else if (!PROMPT_LANGS.includes(b.lang) && !SHELL_LANGS.includes(b.lang) && snippets.length < 300) {
-                snippets.push({ lang: b.lang, code: b.text, ch: b.ch || "", id: b.sec, st: stOf(b.ch, b.sec) });
+                snippets.push({ lang: b.lang, code: b.text, d: b.d || "", ch: b.ch || "", id: b.sec, st: stOf(b.ch, b.sec) });
             }
         }
         const used = {};

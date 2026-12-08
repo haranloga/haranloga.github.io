@@ -3847,6 +3847,8 @@ button.lib-stat:hover { border-color: var(--border-strong); }
 .cs-row { margin: 0 0 0.5rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); overflow: hidden; }
 .cs-cmd { margin: 0; padding: 0.6rem 0.85rem; border: 0; border-radius: 0; background: none; font-size: 0.85rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
 .cs-cmd code { padding: 0; background: none; font-size: inherit; }
+.cs-desc--snip { padding: 0.6rem 0.85rem 0.2rem; }
+.cs-desc { margin: 0; padding: 0.1rem 0.85rem 0.6rem; font-size: 0.82rem; line-height: 1.5; color: var(--fg-muted); }
 .cs-row__meta, .cs-snip__head { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.5rem 0.35rem 0.85rem; border-top: 1px solid var(--border); font-size: 0.75rem; }
 .cs-from { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-subtle) !important; text-decoration: none; }
 .cs-from:hover { color: var(--accent) !important; }

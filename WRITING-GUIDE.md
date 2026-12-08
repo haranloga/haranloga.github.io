@@ -582,8 +582,10 @@ Lock it with `node scripts/protect.cjs private/oscp-prep --slug oscp-prep --titl
 Built with the library (same password), every time the library is rebuilt. It collects every command from every notebook and chapter:
 
 - `terminal` / `console` blocks: the lines that start with a prompt (`❯`, `$`, `PS>`, `user@host$`). Output lines are left out.
-- `bash` / `sh` / `powershell` / `cmd` blocks: every line except comments; `\` line continuations are joined.
-- Other code blocks (python, yaml, sql...) appear under **Code blocks**.
+- `bash` / `sh` / `powershell` / `cmd` blocks: every command line; `\` line continuations are joined. Lines under a `# output:` comment are treated as output and left out.
+- **Always explain a command.** Put a `# comment` on the line above it (or after it) saying what it does and what the important flags and arguments mean. The cheat sheet shows that comment under the command, and search finds words in it. A command with no comment is a gap in the notes: add one. Several comment lines above one command are joined.
+- Other code blocks (python, yaml, sql, json policies...) appear under **Code blocks**. Each one shows the paragraph (or heading) written right above it as its explanation, so **always put one plain sentence above every code block saying what it is and why it matters** ("This policy lets the group read one bucket:"). A block with no sentence above it shows up bare in the cheat sheet.
+- Rule of thumb for any notes you write or I write for you: commands get a `# comment`, other code blocks get a sentence above. Never leave code unexplained.
 
 Commands are grouped by tool (the first word after `sudo`, `VAR=value` and the like), with search, a notebook filter, a copy button and a link back to the section each came from.
 

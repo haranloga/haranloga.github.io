@@ -1,0 +1,21 @@
+<% meta("../../meta.json") %><% meta() %><% url = url + "/locked/sample/"; %>
+<%= render("../../_partials/header.html", { title, description, url, noindex: true }) %>
+
+<article class="locked" data-locked>
+<header class="page-header">
+<p class="eyebrow">Protected</p>
+<h1 class="page-title">Sample protected page</h1>
+</header>
+<form class="locked__form" data-locked-form autocomplete="off">
+<label for="locked-pw">Password</label>
+<div class="locked__row"><input id="locked-pw" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn btn-primary" type="submit">Unlock</button></div>
+<p class="locked__hint">The sample password is in our chat.</p>
+<p class="locked__error" data-locked-error role="alert" hidden></p>
+</form>
+<noscript><p>This page needs JavaScript to unlock.</p></noscript>
+<div class="prose locked__content" data-locked-content hidden></div>
+<p class="locked__lock" data-locked-lock hidden><button class="btn btn-ghost" type="button">Lock again</button></p>
+<script type="application/json" data-locked-payload>{"v":1,"i":600000,"s":"7kBZEjsMm/6+Vufx/ClB4Q==","iv":"vph01OqcBF/5E75f","ct":"j5BHwBOBrwF4Psx1tjhtbCnn+Z0cARw6AYH5JdsiND+804hEt+NFXqI70trGanLa8TsDGKBAmLLBHLBHLBR1WZuuwpTl/+89hGgiy2bpskRBnVCbb93q+o76THjzIgWs8M88dpgExbzWtwlgOwpW2fJnBagMFfDBOjiafZoAorH7ivvFQRUS1KbHz/Oq6gSROzosXvu53QNRFQLXMaslu1SDPono0IgsGoS6QZyMQMXR1Ep3Zej2bZfPI9d9b84viMuHfkgCh4tAMHzHZoDxMka2IR2N3Zw0m74qBv8VpJu4RoOz58rwnm/pMYpF1RIBapDAwkBO3gl5qxYCvWwHt0KmLeFmfgGTcFPFqtAYuvDGTwQJYBE29bkn0qZxEwkxdOWYiwYw5knewaKRqIT5o2+vfDNEB0H96LCgZk4UYL5V0HyQbHeE1Pmz6P2TMAMzgkd52AhcSEliR96QXe3OuTVymzlMT+UIR87yfYF/wHqWrFLI6KmTEOXccCW9yElqhnYzFNG/69Zck+aCRJkE0qc6mqZNeCFuf96wRRIa2d0EIdg/L8bDP+NbSOxhTVaoDtNjO+a05iMgGYOPqb6OuxDKYjJEC9I3y3uPPNPBFiou+SiGnsLtArY1i6zR+Zf/EA=="}</script>
+</article>
+
+<%= render("../../_partials/footer.html") %>

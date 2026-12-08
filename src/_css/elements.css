@@ -3389,3 +3389,15 @@ a.marker:focus-visible {
         border-bottom: 0;
     }
 }
+
+/* Password-protected pages (scripts/protect.cjs) */
+.locked { max-width: 520px; margin: 0 auto; }
+.locked__form label { display: block; margin-bottom: 0.4rem; font-size: 0.85rem; font-weight: 600; color: var(--fg-muted); }
+.locked__row { display: flex; gap: 0.6rem; }
+.locked__row input { flex: 1; min-width: 0; padding: 0.65rem 0.8rem; font: inherit; color: var(--fg); background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+.locked__row input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.locked__hint { margin: 0.6rem 0 0; font-size: 0.85rem; color: var(--fg-subtle); }
+.locked__error { margin: 0.6rem 0 0; font-size: 0.9rem; color: var(--diff-hard); }
+.locked__content { max-width: none; margin-top: 1.5rem; }
+.locked:has(.locked__content:not([hidden])) { max-width: var(--container); }
+.locked__lock { margin-top: 2rem; }

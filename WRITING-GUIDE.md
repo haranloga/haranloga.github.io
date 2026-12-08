@@ -438,3 +438,28 @@ Unpublished weeks are left out of the TL;DR page and the sitemap and marked `noi
 - Fix typos freely, without changing anything else.
 - For a real change (new section, corrected technique, new result): set `"updated": "YYYY-MM-DD"` in `meta.json`. If the change matters to readers, add a short line in the post saying what changed.
 - Never change the folder name or `date`: that breaks the URL and the feed.
+
+---
+
+## 15. Password-protected pages
+
+A page that is on the internet for anyone to open, but shows nothing until the right password is typed. The text is encrypted on your computer. The site only ever holds the encrypted version, and the visitor's browser decrypts it.
+
+1. Write the page as Markdown (or HTML) in `private/`, for example `private/client-notes.md`. The `private/` folder is git-ignored, so the readable version never reaches GitHub.
+2. Encrypt it:
+
+```bash
+node scripts/protect.cjs private/client-notes.md --slug client-notes --title "Private notes" --hint "Ask me for the password."
+```
+
+   It asks for the password twice (hidden). Use 12 or more characters.
+3. Rebuild and try it at `/locked/client-notes/`, then commit `src/locked/` and push.
+
+Rules:
+
+- The title, hint and URL are public. Keep them generic.
+- The encrypted file is public, so a weak password can be guessed offline. Use a long one.
+- Locked pages are `noindex` and left out of every list, the RSS feed, the sitemap and `llms.txt`.
+- Images must be inline (`data:` URIs). A normal file in `media/` would be public.
+- To change the content or password, run the command again with the same slug. Anyone who already saved the old version can still open it with the old password, so treat a password as permanent once pushed.
+- Never put the password in a commit, a chat or a file.

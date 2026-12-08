@@ -196,3 +196,6 @@ Every fenced code block needs a language, and `scripts/check-code-blocks.cjs` en
 
 - NEVER use em-dashes. Start a new sentence, or if you must, use a colon.
 - Always add <img> and <video> with lazy loading
+## Password-protected pages
+
+`scripts/protect.cjs` encrypts a Markdown/HTML file from `private/` (git-ignored) into `src/locked/<slug>/` (AES-GCM, PBKDF2). The browser decrypts it in `components.js` (`[data-locked]`). Only ciphertext is committed. See WRITING-GUIDE.md section 15. Never commit anything from `private/`, never print a password.

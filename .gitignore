@@ -12,3 +12,6 @@ scripts/NOTION-PIPELINE.md
 # Lighthouse CI output
 .lighthouseci/
 lighthouse-report/
+
+# Plain sources of password-protected pages (see scripts/protect.cjs). Never commit.
+private/

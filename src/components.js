@@ -954,7 +954,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // out in shelf order and remembers them, so notebook pages match
     const PALETTE = [255, 150, 35, 305, 195, 0, 85, 275, 120, 220];
     const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
-    const hue = (s) => { const m = load("library-hues", {}); return Number.isInteger(m[s]) ? m[s] : PALETTE[hash(s) % PALETTE.length]; };
+    // Shelf names come from encrypted front matter, so they are never stored
+    // readable on the device: stored data is keyed by a hash of the name
+    const shelfKey = (s) => "h" + hash("shelf:" + s).toString(36);
+    const hue = (s) => { const m = load("library-hues", {}); const v = m[shelfKey(s)]; return Number.isInteger(v) ? v : PALETTE[hash(s) % PALETTE.length]; };
     const STATUS = { planned: "Planned", "in-progress": "In progress", done: "Done", paused: "Paused" };
     const DUE_DAYS = 14;
     const okSlug = (s) => typeof s === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s);
@@ -1447,15 +1450,17 @@ document.addEventListener("DOMContentLoaded", () => {
         const bookDone = (n) => n.kind === "book" && window.__bookProgress ? window.__bookProgress(n.slug, n.chapters) : null;
         const prefs0 = load("library-prefs", {});
         const shelves = [...new Set(all.map((n) => n.shelf))].sort((a, b) => a.localeCompare(b));
-        save("library-hues", Object.fromEntries(shelves.map((s, i) => [s, PALETTE[i % PALETTE.length]])));
+        save("library-hues", Object.fromEntries(shelves.map((s, i) => [shelfKey(s), PALETTE[i % PALETTE.length]])));
+        // prefs0.shelf is a shelfKey (older versions stored the name itself)
         const st = {
-            shelf: shelves.includes(prefs0.shelf) ? prefs0.shelf : "",
+            shelf: shelves.find((s) => shelfKey(s) === prefs0.shelf || s === prefs0.shelf) || "",
             status: ["all", "active", "done", "due"].includes(prefs0.status) ? prefs0.status : "all",
             sort: ["updated", "opened", "title", "progress"].includes(prefs0.sort) ? prefs0.sort : "updated",
             view: ["list", "graph"].includes(prefs0.view) ? prefs0.view : "grid",
         };
         let graph = null;
-        const savePrefs = () => save("library-prefs", st);
+        const savePrefs = () => save("library-prefs", Object.assign({}, st, { shelf: st.shelf ? shelfKey(st.shelf) : "" }));
+        savePrefs(); // rewrites older prefs that held a shelf name
 
         const hour = new Date().getHours();
         const hello = hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";

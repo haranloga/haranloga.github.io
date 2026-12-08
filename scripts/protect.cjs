@@ -198,8 +198,11 @@ function checkMedia(html) {
     const srcs = [...html.matchAll(/\s(?:src|poster|srcset)\s*=\s*["']?([^"'\s>]+)/gi)].map((m) => m[1]);
     const local = srcs.filter((s) => !/^(data:|https?:)/i.test(s));
     if (local.length) die("These are not inline, so they would be public or broken: " + local.slice(0, 3).join(", ") + "\nEmbed images as data: URIs.");
+    // Locked pages have a Content Security Policy that only allows this site
+    // (see src/_partials/header.html), so outside media would be blocked, and
+    // the outside server would see every visit anyway
     const remote = srcs.filter((s) => /^https?:/i.test(s));
-    if (remote.length) console.warn("Note: loads from outside servers after unlocking (they see each visit): " + remote.slice(0, 3).join(", "));
+    if (remote.length) die("Locked pages can't load images, video or frames from other sites (blocked by the page's security policy, and the other site would see every visit): " + remote.slice(0, 3).join(", ") + "\nDownload the file next to the source in private/ so it is embedded and encrypted with the page. Plain links (<a href>) are fine.");
 }
 
 function strength(pw) {

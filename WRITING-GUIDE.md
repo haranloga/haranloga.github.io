@@ -473,9 +473,10 @@ Rules:
 - Locked pages are `noindex` and left out of every list, the RSS feed, the sitemap and `llms.txt`.
 - Images must be inline (`data:` URIs). A normal file in `media/` would be public.
 - To change the content or password, run the command again with the same slug. Old versions stay in git history and still open with the old password, so a pushed password can't be taken back.
-- Remembering: after unlocking, the page stays unlocked in that browser tab (reloads and coming back do not ask again; closing the tab forgets). Ticking "Keep unlocked on this device for 30 days" keeps it for 30 days. Only that page's decryption key is stored in the browser, never the password. Lock forgets it at once. On a shared computer, leave the box unticked and press Lock when done.
+- Remembering: the "Keep unlocked" menu under the password offers "only in this tab" (the default: reloads do not ask again, closing the tab forgets, and never longer than 24 hours), "on this device for 7 days" or "for 30 days". After that the password is asked again, and a page left open past the end locks itself within a minute. Only the decryption key is stored, never the password, and it is stored in IndexedDB as a non-extractable key: the browser can use it to decrypt, but no script or extension can read it out or copy it to another device. Older raw keys from earlier versions are moved over and deleted automatically. Lock forgets it at once, in every tab. On a shared computer, keep "only in this tab" and press Lock when done. Hover over Lock to see until when this device stays unlocked.
 - Back up `private/` yourself. Git does not, on purpose.
-- Groups: pages locked with the same password share one key, so unlocking one unlocks them all in that browser, and "Keep unlocked for 30 days" covers the whole group. Lock on any of them locks them all, in every open tab, and unlocking for 30 days in one tab opens the group in the others. If the browser blocks storage (some private modes), pages still unlock, they just ask again next time. `--generate` never replaces an existing password file. The script finds the group itself (it tries the password on the existing pages); `--separate` gives a page its own key. All course reviews use `private/courses.password.txt`, so one unlock opens every review.
+- Rotating the password (for example every 30 days): `node scripts/rotate-password.cjs` makes a new random password, re-encrypts every page the old one opens (library, cheat sheet, notebooks, books and chapters; contents unchanged, pages under other passwords untouched), keeps the old password in `private/old-passwords/` and writes the new one to `private/courses.password.txt`. Nothing is printed. `--status` says when the next rotation is due, `--dry-run` checks without writing, `--password-file` picks another group. Then copy the new password into your password manager, share it with your readers, rebuild, test, commit `src/locked/` and push. Devices kept unlocked are asked for the new password on their next visit, and their highlights carry over once they unlock. Old versions stay in git history and still open with the old password, so rotation protects what you publish from then on.
+- Groups: pages locked with the same password share one key, so unlocking one unlocks them all in that browser, and "Keep unlocked" for 7 or 30 days covers the whole group. Lock on any of them locks them all, in every open tab, and unlocking for 7 or 30 days in one tab opens the group in the others. If the browser blocks storage (some private modes), pages still unlock, they just ask again next time. `--generate` never replaces an existing password file. The script finds the group itself (it tries the password on the existing pages); `--separate` gives a page its own key. All course reviews use `private/courses.password.txt`, so one unlock opens every review.
 - Never put a password in a commit, a chat or a file inside the repo (except the git-ignored `private/`).
 
 ---
@@ -572,3 +573,59 @@ Lock it with `node scripts/protect.cjs private/oscp-prep --slug oscp-prep --titl
 - Chapter pages `/locked/oscp-prep/02-recon/`: breadcrumb, chapter list on the left (with ticks), "On this page" on the right, a reading progress line, Mark chapter done, previous/next (also the `[` and `]` keys). On phones a sticky chapter bar opens the list as a bottom sheet, with Prev/Next at the bottom.
 - In the library a book is one card ("4 chapters", chapter progress), search finds chapters and their sections, and the graph shows book, chapters and topics.
 - Done chapters and the last one opened are kept in that browser. Re-locking a book replaces it; a chapter file that was removed loses its page.
+
+### Cheat sheet (/locked/cheatsheet/)
+
+Built with the library (same password), every time the library is rebuilt. It collects every command from every notebook and chapter:
+
+- `terminal` / `console` blocks: the lines that start with a prompt (`❯`, `$`, `PS>`, `user@host$`). Output lines are left out.
+- `bash` / `sh` / `powershell` / `cmd` blocks: every line except comments; `\` line continuations are joined.
+- Other code blocks (python, yaml, sql...) appear under **Code blocks**.
+
+Commands are grouped by tool (the first word after `sudo`, `VAR=value` and the like), with search, a notebook filter, a copy button and a link back to the section each came from.
+
+**Placeholders:** write targets as `<IP>`, `{IP}`, `${IP}` or `$IP` (also `RHOST`, `TARGET`, `LHOST`, `LPORT`, `DOMAIN`, `USER`). Fill them in once in the Placeholders box and every command shows and copies the real value. The values are kept for that tab only. `$USER` is left alone, since it is a real shell variable.
+
+The slug `cheatsheet` is reserved.
+
+### Exam mode
+
+`/locked/cheatsheet/#exam=<slug>`, or the Exam mode button on a book, a notebook bar or the library. One screen with:
+
+- A countdown timer (1 h, 4 h, 23 h 45, 24 h, +15 min). It keeps running across reloads and pages.
+- The checklist: every `- [ ]` to-do in that notebook or book (in mind maps and lists), grouped by chapter or section, tickable. Ticks are kept in that browser; the source file stays as it is.
+- That notebook's commands, with the same search and placeholders.
+
+### Highlights and notes
+
+On any notebook or chapter, select text and choose **Highlight** or **Add note**. Click a highlight to edit its note, copy it or remove it.
+
+- Chapters list them under "My highlights" (right column, or the chapter sheet on phones); notebooks under the **Highlights** button in the bar; the book home gathers every chapter's.
+- They are stored in that browser, encrypted with the page's key, so they can only be read while the page is unlocked. Locking with a new password makes old highlights unreadable.
+- They are anchored to the quoted text, so they survive small edits. One whose text was changed or removed is shown faded in the list.
+
+### Flashcards
+
+Every `<details>` revise question is also a flashcard: the question is the `<summary>`, the answer is the rest. Open them with **Flashcards** next to "Show all answers" (that page), or on a book home (every chapter at once).
+
+- `Space` shows the answer, then `1` (didn't know) or `2` (knew it). Due cards come first, then new ones.
+- Right answers come back after 1, 3, 7, 16 and 35 days; a wrong one the next day. Notebooks and books with cards due count as **Due for review** in the library.
+- Only a short id per card (a hash of the question) and its next date are kept in the browser, never the text. **Reset progress** at the end of a round starts over.
+- Backticks in a summary (`` `sudo -l` ``) show as code on the card.
+
+### Reading progress
+
+- Each notebook and chapter remembers how far you scrolled. Opening it again takes you back there, with a "Start from the top" button.
+- The book home and chapter list show **N min left** for chapters you started. The book map is coloured: done chapters green, the one you're reading pulsing, and ✎ with a count where you have highlights.
+- **Reset reading progress** at the bottom of a book home clears its done chapters, last chapter and positions (highlights and flashcards stay).
+- On phones, swipe left or right on a chapter for the next or previous one. Press `?` on any unlocked page for the keyboard shortcuts.
+
+### Jump (Ctrl+K)
+
+On any unlocked page, `Ctrl+K` (`⌘K` on a Mac) or the **Jump** button opens a palette: go to the library, the cheat sheet, exam mode, any notebook, book, chapter or section, a heading on this page, or Lock. It reads the library with the key already in memory, so it covers pages with the same password.
+
+### Offline reading
+
+Locked pages you open are kept on the device by a service worker (`src/sw.js`, scope `/locked/`), and open without a connection. **Save for offline** on a book (the book, its chapters, the library and the cheat sheet) or **Save all for offline** in the library saves everything ahead of time. An **Offline** label shows next to the title when there is no connection.
+
+The saved copies are the encrypted pages: they still need the password (or a remembered key). Online, pages always come from the network first, so a re-locked page is picked up straight away.

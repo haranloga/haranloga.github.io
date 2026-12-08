@@ -87,6 +87,7 @@ const pwFile = opt("password-file");
 if (!libraryOnly) {
     if (!input || !slug) die('Usage: node scripts/protect.cjs <file.md|file.html> --slug my-page --title "Private notes" [--generate | --password-file f] [--hint "..."]\n       node scripts/protect.cjs --library --password-file f');
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 60) die("--slug must be lowercase letters, digits and hyphens (max 60), e.g. client-notes");
+    if (slug === "cheatsheet") die("--slug cheatsheet is reserved for the cheat sheet the library builds. Pick another slug.");
     if (title.length > 120) die("--title is too long (max 120 characters).");
     if (hint.length > 300) die("--hint is too long (max 300 characters).");
     if (!fs.existsSync(input)) die("Not found: " + input);
@@ -280,6 +281,7 @@ async function getPassword() {
 // ── Encrypted pages on disk ────────────────────────────────────────────────
 
 const LIBRARY_FILE = path.join(lockedDir, "index.html");
+const CHEAT_SLUG = "cheatsheet"; // built with the library; not a notebook
 // Every locked page: the library dashboard (src/locked/index.html) and one
 // folder per page
 function lockedPages() {
@@ -356,6 +358,7 @@ const idOf = (t, i) => t.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replac
 function pageStats(html, selfSlug) {
     let body = html;
     let nodes = 0, done = 0, total = 0;
+    const todos = []; // { text, done, sec } for exam mode
     // Links to other locked pages: /locked/<slug>/[<chapter>/]#id or ../<slug>/#id
     const links = [];
     const linkTo = (href, from) => {
@@ -369,15 +372,20 @@ function pageStats(html, selfSlug) {
     // Mind map sources: count nodes and to-dos, keep out of the search text
     body = body.replace(/<pre><code class="hljs language-markmap">([\s\S]*?)<\/code><\/pre>/g, (x, code) => {
         for (const a of decode(code).matchAll(/\]\(\s*<?([^)\s>]+)>?/g)) linkTo(a[1], "");
+        let sec = "";
         decode(code).split(/\r?\n/).forEach((l) => {
             if (/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s)/.test(l)) nodes++;
-            const t = l.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/);
-            if (t) { total++; if (t[1] !== " ") done++; }
+            const hd = l.match(/^\s*#{1,6}\s.*\]\(#([^)\s]+)\)/);
+            if (hd) sec = hd[1].slice(0, 80);
+            const t = l.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s*(.*)$/);
+            if (t) {
+                total++; if (t[1] !== " ") done++;
+                const text = t[2].replace(/<!--[\s\S]*?-->/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_]/g, "").trim().slice(0, 200);
+                if (text && todos.length < 300) todos.push({ text, done: t[1] !== " ", sec });
+            }
         });
         return " ";
     });
-    // Task lists in the sections
-    for (const c of body.matchAll(/<input\b[^>]*type="checkbox"[^>]*>/g)) { total++; if (/\schecked/.test(c[0])) done++; }
     body = body.replace(/<script\b[\s\S]*?<\/script>/g, " ").replace(/<img\b[^>]*>/g, " ");
     // Headings, with the ids the browser gives them
     const used = new Set();
@@ -392,6 +400,24 @@ function pageStats(html, selfSlug) {
         i++;
     }
     const h2 = heads.filter((h) => h.level === 2);
+    const secAt = (at) => { const s = h2.filter((h) => h.at < at).pop(); return s ? s.id : ""; };
+    // Task lists in the sections
+    for (const c of body.matchAll(/<li\b[^>]*>\s*(?:<p>\s*)?(<input\b[^>]*type="checkbox"[^>]*>)([\s\S]*?)(?=<\/li>|<ul|<ol)/g)) {
+        const d = /\schecked/.test(c[1]);
+        total++; if (d) done++;
+        const text = plain(c[2]).slice(0, 200);
+        if (text && todos.length < 300) todos.push({ text, done: d, sec: secAt(c.index) });
+    }
+    // Code blocks, for the cheat sheet
+    const code = [];
+    // Any language name (Bash, PowerShell...), or none at all
+    for (const c of body.matchAll(/<pre><code(?: class="(?:hljs )?language-([^"]{1,40})")?>([\s\S]*?)<\/code><\/pre>/g)) {
+        if (code.length >= 200) break;
+        const lang = (c[1] || "text").toLowerCase().replace(/[^a-z0-9_+-]/g, "") || "text";
+        if (lang === "markmap" || lang === "mermaid") continue;
+        const text = decode(c[2].replace(/<[^>]+>/g, "")).replace(/\s+$/, "");
+        if (text) code.push({ lang, text: text.slice(0, 4000), sec: secAt(c.index) });
+    }
     const topics = h2.slice(0, 60).map((h, n) => {
         const next = h2[n + 1] ? h2[n + 1].at : body.length;
         return { id: h.id, title: h.text.slice(0, 120), text: plain(body.slice(h.end, next)).slice(0, 1500) };
@@ -403,7 +429,7 @@ function pageStats(html, selfSlug) {
     const h1 = heads.find((h) => h.level === 1);
     const intro = plain(body.slice(h1 ? h1.end : 0, h2[0] ? h2[0].at : body.length)).slice(0, 400);
     const words = plain(body).split(" ").filter(Boolean).length;
-    return { h1: h1 ? h1.text : "", intro, topics, questions: (body.match(/<details\b/g) || []).length, tasks: { done, total }, nodes, links, words, minutes: Math.max(1, Math.round(words / 220)) };
+    return { h1: h1 ? h1.text : "", intro, topics, questions: (body.match(/<details\b/g) || []).length, tasks: { done, total }, nodes, links, words, minutes: Math.max(1, Math.round(words / 220)), code, todos };
 }
 
 function readJsonTag(html, attr) {
@@ -431,7 +457,8 @@ function notebookStats(slugName, html) {
     if (!nb) return null;
     const s = pageStats(html.replace(nb.tag, ""), slugName);
     const meta = Object.assign({}, nb.data, { title: nb.data.title || s.h1, summary: nb.data.summary || s.intro.slice(0, 220) });
-    return libraryEntry(slugName, meta, { kind: "notebook", topics: s.topics, questions: s.questions, tasks: s.tasks, nodes: s.nodes, links: s.links, words: s.words, minutes: s.minutes });
+    return libraryEntry(slugName, meta, { kind: "notebook", topics: s.topics, questions: s.questions, tasks: s.tasks, nodes: s.nodes, links: s.links, words: s.words, minutes: s.minutes,
+        _cheat: { code: s.code, todos: s.todos, secs: s.topics.map((t) => ({ id: t.id, title: t.title })) } });
 }
 
 // A book: its home page lists the chapters; each chapter page is decrypted
@@ -440,7 +467,7 @@ function bookStats(slugName, html, key) {
     const bk = readJsonTag(html, "data-book");
     if (!bk) return null;
     const book = bk.data;
-    const topics = [], links = [];
+    const topics = [], links = [], code = [], todos = [], secs = [];
     let questions = 0, done = 0, total = 0, nodes = 0, words = 0;
     const chapters = [];
     for (const c of book.chapters || []) {
@@ -454,16 +481,97 @@ function bookStats(slugName, html, key) {
         chapters.push({ slug: c.slug, n: c.n, title: c.title, minutes: s.minutes });
         s.topics.forEach((t) => topics.push(Object.assign({ ch: c.slug }, t)));
         s.links.forEach((l) => links.push(l));
+        s.code.forEach((x) => code.push(Object.assign({ ch: c.slug }, x)));
+        s.todos.forEach((x) => todos.push(Object.assign({ ch: c.slug }, x)));
+        s.topics.forEach((t) => secs.push({ ch: c.slug, id: t.id, title: t.title }));
         questions += s.questions; done += s.tasks.done; total += s.tasks.total; nodes += s.nodes; words += s.words;
     }
-    return libraryEntry(slugName, book, { kind: "book", chapters, topics: topics.slice(0, 400), questions, tasks: { done, total }, nodes, links: links.slice(0, 300), words, minutes: Math.max(1, Math.round(words / 220)) });
+    return libraryEntry(slugName, book, { kind: "book", chapters, topics: topics.slice(0, 400), questions, tasks: { done, total }, nodes, links: links.slice(0, 300), words, minutes: Math.max(1, Math.round(words / 220)),
+        _cheat: { code: code.slice(0, 1000), todos: todos.slice(0, 600), secs } });
+}
+
+// ── Cheat sheet: every command, snippet and to-do, from every page ─────────
+
+const SHELL_LANGS = ["bash", "sh", "zsh", "shell", "powershell", "ps1", "pwsh", "cmd", "bat", "fish"];
+const PROMPT_LANGS = ["terminal", "console", "shell-session", "shellsession"];
+// The tool a command line runs: skip sudo, env assignments, time, nohup
+function toolOf(cmd) {
+    const words = cmd.trim().split(/\s+/);
+    let i = 0;
+    while (i < words.length && (/^(sudo|doas|time|nohup|exec|env|proxychains4?|rlwrap|stdbuf)$/.test(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || (i > 0 && /^-/.test(words[i]) && /^(sudo|doas|env|stdbuf)$/.test(words[i - 1])))) {
+        if (words[i] === "sudo" && /^-[ug]$/.test(words[i + 1] || "")) i += 2; // sudo -u <user>
+        i++;
+    }
+    if (i > 0 && (!words[i] || words[i].startsWith("-"))) i = 0; // "sudo -l": the tool is sudo
+    const w = (words[i] || "").replace(/^["'(]+|["';)]+$/g, "");
+    const base = w.split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|ps1|py|sh)$/, (m) => (m === ".exe" ? "" : m));
+    return /^[a-z0-9][a-z0-9._+-]{0,39}$/.test(base) ? base : "other";
+}
+function commandsOf(lang, text) {
+    const out = [];
+    const lines = text.split(/\r?\n/);
+    if (PROMPT_LANGS.includes(lang)) {
+        for (const l of lines) {
+            const m = l.match(/^\s*(?:❯|\$|PS(?: [^>]{0,200})?>|[a-z0-9_.-]+@[a-z0-9_.-]+(?::[^$#]*)?[$#])\s+(.+)$/i);
+            if (m) out.push(m[1].trim());
+        }
+    } else if (SHELL_LANGS.includes(lang)) {
+        let cur = "";
+        for (const l of lines) {
+            const t = l.trim();
+            if (!cur && (!t || t.startsWith("#") || t.startsWith("REM ") || t.startsWith("::"))) continue;
+            if (/(\\|`)$/.test(t) && !/\\\\$/.test(t)) { cur += t.slice(0, -1) + " "; continue; }
+            out.push((cur + t).trim());
+            cur = "";
+        }
+        if (cur.trim()) out.push(cur.trim());
+    }
+    return out.filter((c) => c && c.length <= 600);
+}
+const shortId = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 10);
+
+function buildCheatsheet(entries, key, salt) {
+    const items = entries.map((n) => {
+        const ch = n._cheat || { code: [], todos: [], secs: [] };
+        const stOf = (c, id) => { const s = ch.secs.find((x) => x.id === id && (x.ch || "") === (c || "")); return s ? s.title : ""; };
+        const cmds = [], snippets = [], seen = new Set();
+        for (const b of ch.code) {
+            if (b.lang === "markmap" || b.lang === "mermaid") continue;
+            const list = commandsOf(b.lang, b.text);
+            if (list.length) {
+                for (const c of list) {
+                    const k = (b.ch || "") + "\n" + c;
+                    if (seen.has(k) || cmds.length >= 1500) continue;
+                    seen.add(k);
+                    cmds.push({ c, t: toolOf(c), ch: b.ch || "", id: b.sec, st: stOf(b.ch, b.sec) });
+                }
+            } else if (!PROMPT_LANGS.includes(b.lang) && !SHELL_LANGS.includes(b.lang) && snippets.length < 300) {
+                snippets.push({ lang: b.lang, code: b.text, ch: b.ch || "", id: b.sec, st: stOf(b.ch, b.sec) });
+            }
+        }
+        const used = {};
+        const todos = ch.todos.map((t) => {
+            const base = (t.ch || "") + "\n" + t.text;
+            used[base] = (used[base] || 0) + 1;
+            return { id: shortId(base + "\n" + used[base]), text: t.text, ch: t.ch || "", sec: t.sec, st: stOf(t.ch, t.sec), done: t.done };
+        });
+        return { slug: n.slug, title: n.title, kind: n.kind, shelf: n.shelf, chapters: (n.chapters || []).map((c) => ({ slug: c.slug, n: c.n, title: c.title })), todos, cmds, snippets };
+    });
+    const data = { v: 1, built: new Date().toISOString(), items };
+    const html = `<script type="application/json" data-cheatsheet>${jsonTag(data)}</script>\n<p data-library-fallback>Loading the cheat sheet...</p>`;
+    const dir = path.join(lockedDir, CHEAT_SLUG);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify({ title: "Cheat sheet - Araharan Loganayagam", description: "A password-protected page." }, null, 4) + "\n");
+    fs.writeFileSync(path.join(dir, "index.html"), pageHtml({ depth: 2, urlPath: `/locked/${CHEAT_SLUG}/`, pageTitle: "Cheat sheet", pageHint: "", payload: encrypt(html, key, salt), wide: true }));
+    const nc = items.reduce((a, x) => a + x.cmds.length, 0), ns = items.reduce((a, x) => a + x.snippets.length, 0), nt = items.reduce((a, x) => a + x.todos.length, 0);
+    console.log(`Cheat sheet: ${nc} command(s), ${ns} snippet(s), ${nt} to-do(s) -> /locked/${CHEAT_SLUG}/`);
 }
 
 function buildLibrary(key, salt) {
     const s64 = salt.toString("base64");
     const notebooks = [];
     for (const pg of lockedPages()) {
-        if (!pg.slug) continue;
+        if (!pg.slug || pg.slug === CHEAT_SLUG) continue;
         const p = readPayload(pg.file);
         if (!p || p.s !== s64) continue; // another password: not in this library
         let html;
@@ -471,6 +579,8 @@ function buildLibrary(key, salt) {
         const nb = bookStats(pg.slug, html, key) || notebookStats(pg.slug, html);
         if (nb) notebooks.push(nb);
     }
+    buildCheatsheet(notebooks, key, salt);
+    notebooks.forEach((n) => delete n._cheat);
     const data = { v: 1, built: new Date().toISOString(), notebooks };
     const html = `<script type="application/json" data-library>${jsonTag(data)}</script>\n<p data-library-fallback>Loading the library...</p>`;
     const payload = encrypt(html, key, salt);
@@ -493,7 +603,7 @@ function findGroup(password) {
         const salt = Buffer.from(p.s, "base64");
         const key = deriveKey(password, salt);
         try { decrypt(p, key); } catch (e) { continue; }
-        const group = pages.filter((x) => x.slug && x.slug !== slug && (readPayload(x.file) || {}).s === p.s).map((x) => x.slug);
+        const group = pages.filter((x) => x.slug && x.slug !== slug && x.slug !== CHEAT_SLUG && (readPayload(x.file) || {}).s === p.s).map((x) => x.slug);
         console.log(`same password as ${group.length ? group.join(", ") : pg.slug || "the library"}: one unlock opens them all.`);
         return { salt, key };
     }

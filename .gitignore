@@ -1,17 +1,16 @@
 docker/data
 html/
 report.html
-.DS_Store.claude/
+.DS_Store
+.claude/
 %USERPROFILE%/
 
-# Local secrets (Notion API key). Never commit.
+# Local only
 .env
 scripts/notion-*.py
 scripts/NOTION-PIPELINE.md
+private/
 
 # Lighthouse CI output
 .lighthouseci/
 lighthouse-report/
-
-# Plain sources of password-protected pages (see scripts/protect.cjs). Never commit.
-private/

@@ -31,11 +31,11 @@
 </div>
 <div class="site-footer__bottom">
 <span>&copy; <%= new Date().getFullYear() %> Araharan Loganayagam</span>
-<button type="button" class="cookie-link" data-cookie-settings>Cookie settings</button>
+<% if (!(typeof locked !== "undefined" && locked)) { %><button type="button" class="cookie-link" data-cookie-settings>Cookie settings</button><% } %>
 </div>
 </div>
 </footer>
-<div class="cookie-banner" id="cookie-banner" role="region" aria-label="Cookie consent" hidden>
+<% if (!(typeof locked !== "undefined" && locked)) { %><div class="cookie-banner" id="cookie-banner" role="region" aria-label="Cookie consent" hidden>
 <p>This website uses cookies to understand how it's used and to improve your experience.</p>
 <div class="cookie-banner__actions">
 <button type="button" class="cookie-banner__btn cookie-banner__btn--primary" data-consent="granted">Accept</button>
@@ -70,6 +70,6 @@
     document.querySelectorAll('[data-cookie-settings]').forEach(function (el) {
         el.addEventListener('click', function () { banner.hidden = false; });
     });
-})();</script>
+})();</script><% } %>
 </body>
 </html>

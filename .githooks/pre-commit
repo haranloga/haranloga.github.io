@@ -20,6 +20,9 @@ if git diff --cached --name-only | grep -q "^private/"; then
     exit 1
 fi
 
+# Secrets: no .env, password file, test key, password or API token
+node scripts/check-secrets.cjs
+
 node scripts/check-code-blocks.cjs
 # Clean build: blargh's incremental rebuild skips unchanged pages and can
 # drop rss.xml and sitemap.xml; the deploy always builds from scratch

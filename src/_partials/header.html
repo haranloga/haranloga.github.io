@@ -2,7 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<% const _locked = typeof locked !== 'undefined' && locked;
+// Locked pages get a strict Content Security Policy: only this site's own
+// scripts (plus the theme script below, by hash), no third parties, and no
+// connections to other hosts, so nothing can read the decrypted page or the
+// remembered key and send it elsewhere. No analytics on locked pages.
+if (_locked) {
+    const _self = require("fs").readFileSync(inputPath, "utf8");
+    const _tm = _self.match(/\n<script>(!function\(\)\{var d=document[^<]*)<\/script>/);
+    if (!_tm) throw new Error("header.html: theme script not found, so the locked-page CSP cannot allow it");
+    const _th = require("crypto").createHash("sha256").update(_tm[1], "utf8").digest("base64");
+%><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-<%= _th %>'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' data: blob:; frame-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<% } %><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -68,14 +80,14 @@
 <meta name="twitter:description" content="<%= _a(description) %>">
 <meta name="twitter:image" content="<%= typeof image !== 'undefined' && image ? image : 'https://haranloga.github.io/img/band.png' %>">
 <script>!function(){var d=document.documentElement;d.classList.add("js");var q=/[?&]theme=(light|dark)/.exec(location.search);try{var t=(q&&q[1])||localStorage.getItem("theme")||"dark";d.setAttribute("data-theme",t)}catch(e){d.setAttribute("data-theme",q?q[1]:"dark")}}();</script>
-<script type="speculationrules">{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.xml"}},{"not":{"href_matches":"/*\\?*"}}]},"eagerness":"moderate"}]}</script>
+<% if (!_locked) { %><script type="speculationrules">{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.xml"}},{"not":{"href_matches":"/*\\?*"}}]},"eagerness":"moderate"}]}</script><% } %>
 <script src="/components.js?v=<%= _v %>" defer></script>
-<script>
+<% if (!_locked) { %><script>
 // Google Analytics only loads after the visitor accepts cookies (see the banner in footer.html)
 window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
 window.loadAnalytics=function(){if(window._gaLoaded)return;window._gaLoaded=true;var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=G-GPTRZ14YZS';document.head.appendChild(s);gtag('js',new Date());gtag('config','G-GPTRZ14YZS');};
 try{if(localStorage.getItem('cookie-consent')==='granted')window.loadAnalytics();}catch(e){}
-</script>
+</script><% } %>
 </head>
 <body><%
     const _path = String(typeof url !== 'undefined' ? url : '').replace(/^https?:\/\/[^/]+/, '');

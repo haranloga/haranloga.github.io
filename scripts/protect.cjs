@@ -320,7 +320,7 @@ function encrypt(html, key, salt) {
 function pageHtml({ depth, urlPath, pageTitle, pageHint, payload, wide }) {
     const up = "../".repeat(depth);
     return `<% meta("${up}meta.json") %><% meta() %><% url = url + "${urlPath}"; %>
-<%= render("${up}_partials/header.html", { title, description, url, noindex: true, extras: true }) %>
+<%= render("${up}_partials/header.html", { title, description, url, noindex: true, extras: true, locked: true }) %>
 
 <article class="locked${wide ? " locked--wide" : ""}" data-locked>
 <header class="page-header">
@@ -338,7 +338,7 @@ function pageHtml({ depth, urlPath, pageTitle, pageHint, payload, wide }) {
 <script type="application/json" data-locked-payload>${payload}</script>
 </article>
 
-<%= render("${up}_partials/footer.html") %>
+<%= render("${up}_partials/footer.html", { locked: true }) %>
 `;
 }
 

@@ -2554,7 +2554,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         });
         return E;
     }
-    const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\// Password-protected pages (scripts/protect.cjs)");
+    const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     function rank(E, q) {
         const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
         if (!toks.length) return E.filter((e) => e.k !== "sec" && e.k !== "ch").slice(0, 60);
@@ -2897,6 +2897,31 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     };
 })();
 
+// "Only in this tab" unlocks end when the tab closes. Browsers bring a closed
+// tab's sessionStorage back when it is reopened (Ctrl+Shift+T, session
+// restore), so sessionStorage alone is not enough: while a tab-only unlock is
+// held, every page of the site stamps "locked-seen" every few seconds and when
+// it is left. A locked page that loads long after the last stamp (the tab was
+// closed, or the browser quit) asks for the password again.
+(function () {
+    const STALE_MS = 30000;
+    const tabs = () => { try { return Object.keys(sessionStorage).filter((k) => k.startsWith("locked-tab:")); } catch (e) { return []; } };
+    const beat = () => { try { if (tabs().length) sessionStorage.setItem("locked-seen", String(Date.now())); } catch (e) { /* storage blocked */ } };
+    window.__lockedBeat = beat;
+    // Check BEFORE stamping: a reopened tab must not refresh its own stamp
+    try {
+        const last = +sessionStorage.getItem("locked-seen") || 0;
+        if (tabs().length && !(Date.now() - last < STALE_MS)) {
+            tabs().forEach((k) => sessionStorage.removeItem(k));
+            sessionStorage.removeItem("locked-seen");
+        }
+    } catch (e) { /* storage blocked */ }
+    beat();
+    setInterval(beat, 5000);
+    window.addEventListener("pagehide", beat);
+    document.addEventListener("visibilitychange", beat);
+})();
+
 // Password-protected pages (scripts/protect.cjs): the page holds only encrypted
 // text. The password derives a key in the browser (PBKDF2 + AES-GCM) and the
 // decrypted HTML is shown here. Nothing is sent anywhere.
@@ -2913,10 +2938,21 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     try {
         const p = JSON.parse(root.querySelector("[data-locked-payload]").textContent);
         // Only the format scripts/protect.cjs writes, with sane bounds
-        if (p && p.v === 1 && Number.isInteger(p.i) && p.i >= 100000 && p.i <= 10000000 && [p.s, p.iv, p.ct].every((x) => typeof x === "string" && /^[A-Za-z0-9+/]+=*$/.test(x))) payload = p;
+        // (a page edited to use fewer PBKDF2 rounds, a short salt or IV is refused)
+        if (p && p.v === 1 && Number.isInteger(p.i) && p.i >= 1000000 && p.i <= 10000000 && [p.s, p.iv, p.ct].every((x) => typeof x === "string" && /^[A-Za-z0-9+/]+=*$/.test(x)) &&
+            p.s.length === 24 && p.iv.length === 16 && p.ct.length > 24) payload = p;
     } catch (e) { payload = null; }
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
     const fail = (msg) => { err.textContent = msg; err.hidden = false; };
+    // Never unlock inside a frame: another site could show this page in an
+    // iframe and trick a reader (GitHub Pages cannot send frame-ancestors)
+    let framed = true;
+    try { framed = window.top !== window.self; } catch (e) { framed = true; }
+    if (framed) {
+        form.querySelectorAll("input, button").forEach((x) => { x.disabled = true; });
+        fail("For your safety this page can't be unlocked inside another page. Open it directly.");
+        return;
+    }
     let busy = false;
 
     // Show or hide the password: long generated ones are easier to check
@@ -2980,10 +3016,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const remember = document.createElement("label");
     remember.className = "locked__remember";
     remember.innerHTML = 'Keep unlocked <select aria-label="How long to keep this unlocked on this device">' +
-        '<option value="0">only in this tab</option><option value="7">on this device for 7 days</option><option value="30">on this device for 30 days</option></select>';
+        '<option value="0">until I close this tab</option><option value="7">on this device for 7 days</option><option value="30">on this device for 30 days</option></select>';
     const keep = remember.querySelector("select");
-    const lastDays = safe(() => localStorage.getItem("locked-keep-days"));
-    if (lastDays === "7" || lastDays === "30") keep.value = lastDays;
+    // Always starts at "until I close this tab": keeping it longer is a choice made each time
+    safe(() => localStorage.removeItem("locked-keep-days")); // older versions remembered the last choice
     (form.querySelector(".locked__hint") || form.querySelector(".locked__row")).after(remember);
     // A tiny IndexedDB wrapper: one store, records keyed by the page group's salt
     const idb = (mode, fn) => new Promise((res, rej) => {
@@ -3015,7 +3051,6 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     };
     const saveKey = async (key, days) => {
         if (!store) return;
-        safe(() => localStorage.setItem("locked-keep-days", String(days)));
         if (days > 0) {
             await putRec(payload.s, { key, exp: Date.now() + days * 864e5, days });
             safe(() => sessionStorage.removeItem(TAB));
@@ -3027,6 +3062,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const t = newToken();
             await putRec(payload.s, { key, exp: Date.now() + TAB_MS, tabs: tabs.concat(t) });
             safe(() => sessionStorage.setItem(TAB, t));
+            if (window.__lockedBeat) window.__lockedBeat();
         }
         held = true;
         setUntil();
@@ -3094,17 +3130,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 try { await putRec(name.slice(11), { key: await imp(v.k), exp: v.exp, days: 30 }); } catch (e) { /* ask again */ }
             }
         }
+        // Raw per-tab keys: deleted, not carried over (that tab may have been
+        // closed and reopened, so it asks for the password once more)
         for (const name of safe(() => Object.keys(sessionStorage).filter((k) => k.startsWith("locked-key:"))) || []) {
-            const k = safe(() => sessionStorage.getItem(name));
             safe(() => sessionStorage.removeItem(name));
-            const s = name.slice(11);
-            try {
-                const old = await getRec(s);
-                if (old && old.days) continue; // already kept for days
-                const t = newToken();
-                await putRec(s, { key: await imp(k), exp: Date.now() + TAB_MS, tabs: ((old && old.tabs) || []).concat(t) });
-                safe(() => sessionStorage.setItem("locked-tab:" + s, t));
-            } catch (e) { /* ask again */ }
         }
         // Expired records, from any page group, are removed
         await idb("readwrite", (st) => {
@@ -3272,7 +3301,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         // Where you left off, on every page with content (not the book home)
         const rp = window.__readPos && !root.classList.contains("is-book") ? window.__readPos(out.querySelector(".bk-main") || out) : null;
         Promise.resolve(window.__renderMindmaps ? window.__renderMindmaps(out) : null).then(() => {
-            const id = decodeURIComponent(location.hash.slice(1));
+            let id = "";
+            try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { id = ""; } // a malformed link like #%E0
             const t = id && document.getElementById(id);
             if (t && out.contains(t)) t.scrollIntoView();
             if (rp) rp.resume(!!id);
@@ -3375,6 +3405,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // in every open tab: the short-lived "locked-lock:" entry tells the others
     const lockNow = () => {
         relock();
+        safe(() => sessionStorage.removeItem("cheat-vars")); // typed targets (IP, LHOST...)
         // Broadcast only after the key is gone, so no tab can resume from it
         forget().then(() => {
             if (store) safe(() => { localStorage.setItem("locked-lock:" + payload.s, String(Date.now())); localStorage.removeItem("locked-lock:" + payload.s); });

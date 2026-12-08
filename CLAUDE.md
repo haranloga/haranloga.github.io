@@ -202,7 +202,7 @@ Every fenced code block needs a language, and `scripts/check-code-blocks.cjs` en
 
 ## Mind maps and course reviews
 
-```markmap blocks become interactive mind maps (renderer in `src/components.js`: outline parser, safe inline Markdown, sized to content, page scroll never trapped; libraries vendored in `src/vendor/markmap/`, loaded only when a page has a map). Unlocked content gets the same `enhanceProse()` as posts (copy, long-code collapse, image zoom) plus heading ids. `protect.cjs` highlights code like blargh and embeds local images. Course review flow: Notion link -> `scripts/notion-fetch.py` -> `private/<course>.md` from `templates/course-review.md` -> `scripts/protect.cjs --generate`. See WRITING-GUIDE.md section 16.
+```markmap blocks become interactive mind maps (renderer in `src/components.js`: outline parser, safe inline Markdown, sized to content, page scroll never trapped; libraries vendored in `src/vendor/markmap/`, loaded only when a page has a map). Unlocked content gets the same `enhanceProse()` as posts (copy, long-code collapse, image zoom) plus heading ids. `protect.cjs` highlights code like blargh and embeds local images. Course review flow: Notion link -> `scripts/notion-fetch.py` -> `private/<course>.md` from `templates/course-review.md` -> `scripts/protect.cjs --password-file private/courses.password.txt` (shared password: the reviews form one group, one unlock opens all). See WRITING-GUIDE.md section 16.
 
 ## Asset versions
 

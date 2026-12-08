@@ -11,8 +11,9 @@
 //
 // Password, one of (strongest first):
 //   --generate       make a random 140-bit password and save it to
-//                    private/<slug>.password.txt (git-ignored). Copy it into a
-//                    password manager, then delete the file.
+//                    private/<slug>.password.txt (git-ignored). With
+//                    --password-file private/x.password.txt it is created once
+//                    there and reused after that.
 //   --password-file  read it from a file (keep that file outside git)
 //   (nothing)        type it twice, hidden, in the terminal
 //   PROTECT_PASSWORD environment variable (ends up in shell history: avoid)
@@ -24,6 +25,9 @@
 // Markdown (.md) or HTML (.html). Local images next to it (for example
 // private/course-images/shot.png) are embedded and encrypted with the page.
 // Code is highlighted like posts, including ```terminal blocks.
+//
+// Groups: pages locked with the same password share a key, so one unlock (and
+// "Keep unlocked for 30 days") covers them all. --separate opts a page out.
 //
 // Crypto: PBKDF2-HMAC-SHA256 (1,000,000 rounds, random 16-byte salt) derives
 // an AES-256-GCM key (random 12-byte IV). A wrong password fails the GCM
@@ -183,14 +187,17 @@ function prompt(label) {
 }
 
 async function getPassword() {
-    if (flag("generate")) {
+    // --generate with --password-file: create that file once, then reuse it
+    // (one password, and one unlock, for a whole group of pages)
+    if (flag("generate") && !(pwFile && fs.existsSync(pwFile))) {
         const pw = generate();
-        const dir = path.join(root, "private");
-        fs.mkdirSync(dir, { recursive: true });
-        const file = path.join(dir, slug + ".password.txt");
+        const file = pwFile ? path.resolve(pwFile) : path.join(root, "private", slug + ".password.txt");
+        const rel = path.relative(root, file).replace(/\\/g, "/");
+        if (!rel.startsWith("private/")) die("Keep the password file in private/ (git-ignored), not " + rel);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, pw + "\n", { mode: 0o600 });
-        console.log(`New password saved to private/${slug}.password.txt (git-ignored).`);
-        console.log("Copy it into your password manager, then delete that file.");
+        console.log(`New password saved to ${rel} (git-ignored).`);
+        console.log("Copy it into your password manager. Keep the file if you will lock more pages with it.");
         return pw;
     }
     if (pwFile) {
@@ -214,12 +221,45 @@ async function getPassword() {
     checkMedia(html);
 
     let password = (await getPassword()).normalize("NFC");
-    if (!flag("generate")) {
+    const generated = /^[A-HJ-NP-Za-km-z2-9]{6}(-[A-HJ-NP-Za-km-z2-9]{6}){3}$/.test(password);
+    if (!generated) {
         const problems = strength(password);
         if (problems.length) die("Password too weak. It needs: " + problems.join("; ") + ".\nTip: use --generate for a random one.");
     }
 
-    const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12);
+    // Pages locked with the same password share one key (the same salt), so
+    // unlocking any of them unlocks all of them in that browser, and "Keep
+    // unlocked for 30 days" covers the group. Found by trying the password on
+    // the pages already in src/locked/. --separate gives this page its own key.
+    let salt = null;
+    if (!flag("separate")) {
+        const lockedDir = path.join(root, "src", "locked");
+        const dirs = fs.existsSync(lockedDir) ? fs.readdirSync(lockedDir).filter((d) => fs.existsSync(path.join(lockedDir, d, "index.html"))) : [];
+        const tried = new Set();
+        if (dirs.length) process.stdout.write(`Checking ${dirs.length} locked page(s) for the same password... `);
+        for (const d of dirs) {
+            const m = fs.readFileSync(path.join(lockedDir, d, "index.html"), "utf8").match(/data-locked-payload>([^<]*)</);
+            let p = null;
+            try { p = m && JSON.parse(m[1]); } catch (e) { p = null; }
+            if (!p || p.i !== ROUNDS || tried.has(p.s)) continue;
+            tried.add(p.s);
+            try {
+                const k = crypto.pbkdf2Sync(Buffer.from(password, "utf8"), Buffer.from(p.s, "base64"), p.i, 32, "sha256");
+                const ct0 = Buffer.from(p.ct, "base64");
+                const dc = crypto.createDecipheriv("aes-256-gcm", k, Buffer.from(p.iv, "base64"));
+                dc.setAuthTag(ct0.subarray(ct0.length - 16));
+                dc.update(ct0.subarray(0, ct0.length - 16));
+                dc.final(); // throws unless this is the same password
+                salt = Buffer.from(p.s, "base64");
+                const group = dirs.filter((x) => (fs.readFileSync(path.join(lockedDir, x, "index.html"), "utf8").match(/"s":"([^"]+)"/) || [])[1] === p.s && x !== slug);
+                console.log(`same password as ${group.length ? group.join(", ") : d}: one unlock opens them all.`);
+                break;
+            } catch (e) { /* different password */ }
+        }
+        if (dirs.length && !salt) console.log("none match: this page gets its own key.");
+    }
+    salt = salt || crypto.randomBytes(16);
+    const iv = crypto.randomBytes(12); // always fresh: never reused with the same key
     const key = crypto.pbkdf2Sync(Buffer.from(password, "utf8"), salt, ROUNDS, 32, "sha256");
     const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
     const ct = Buffer.concat([cipher.update(html, "utf8"), cipher.final(), cipher.getAuthTag()]); // WebCrypto expects the tag at the end

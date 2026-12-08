@@ -475,6 +475,7 @@ Rules:
 - To change the content or password, run the command again with the same slug. Old versions stay in git history and still open with the old password, so a pushed password can't be taken back.
 - Remembering: after unlocking, the page stays unlocked in that browser tab (reloads and coming back do not ask again; closing the tab forgets). Ticking "Keep unlocked on this device for 30 days" keeps it for 30 days. Only that page's decryption key is stored in the browser, never the password. Lock forgets it at once. On a shared computer, leave the box unticked and press Lock when done.
 - Back up `private/` yourself. Git does not, on purpose.
+- Groups: pages locked with the same password share one key, so unlocking one unlocks them all in that browser, and "Keep unlocked for 30 days" covers the whole group. Lock on any of them locks them all. The script finds the group itself (it tries the password on the existing pages); `--separate` gives a page its own key. All course reviews use `private/courses.password.txt`, so one unlock opens every review.
 - Never put a password in a commit, a chat or a file inside the repo (except the git-ignored `private/`).
 
 ---
@@ -505,7 +506,7 @@ A ```` ```markmap ```` block turns an outline into an interactive mind map. It w
 
 1. Finish the course, share the Notion page with the "Video Notes Pipeline" integration, and send me the link.
 2. I fetch it (`python scripts/notion-fetch.py <link> private/<course>-notion.md`), save its images to `private/<course>-images/`, and write the review in `private/<course>.md` from `templates/course-review.md`: a map on top, then one section per topic (code, screenshots), key commands, gotchas and revise questions.
-3. Lock it: `node scripts/protect.cjs private/<course>.md --slug <course> --title "Course review" --generate`. Local images are embedded and encrypted with the page, and code gets the same highlighting as posts.
+3. Lock it: `node scripts/protect.cjs private/<course>.md --slug <course> --title "Course review" --password-file private/courses.password.txt`. Local images are embedded and encrypted with the page, and code gets the same highlighting as posts.
 4. Preview at `/locked/<course>/`, then commit `src/locked/` and push.
 
 On the unlocked page: copy buttons and collapsible long code as in posts, click-to-zoom images, # links on headings, "Show all answers" for revise questions, a Lock button at the top, and a `#section` link opens there after unlocking.

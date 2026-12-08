@@ -2,7 +2,9 @@
 Course review template. Copy it to private/<course>.md (git-ignored), fill it in,
 then lock it:
 
-  node scripts/protect.cjs private/<course>.md --slug <course> --title "Course review" --generate
+  node scripts/protect.cjs private/<course>.md --slug <course> --title "Course review" --password-file private/courses.password.txt
+
+Every review shares that password, so one unlock (30 days if ticked) opens them all.
 
 How it is laid out:
 - The mind map on top is the whole course at a glance: short labels and

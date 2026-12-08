@@ -194,6 +194,8 @@ async function getPassword() {
         const file = pwFile ? path.resolve(pwFile) : path.join(root, "private", slug + ".password.txt");
         const rel = path.relative(root, file).replace(/\\/g, "/");
         if (!rel.startsWith("private/")) die("Keep the password file in private/ (git-ignored), not " + rel);
+        // Never replace a password silently: the old one would stop working
+        if (fs.existsSync(file)) die(`${rel} already exists. To keep that password: --password-file ${rel}. For a new one, delete the file first.`);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, pw + "\n", { mode: 0o600 });
         console.log(`New password saved to ${rel} (git-ignored).`);

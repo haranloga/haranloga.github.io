@@ -1137,8 +1137,30 @@ document.addEventListener("DOMContentLoaded", () => {
         input.value = "";
         setEye(false);
     };
-    // Lock = lock now and forget this page on this device
-    const lockNow = () => { forget(); keep.checked = false; relock(); window.scrollTo(0, 0); input.focus(); };
+    // Lock = lock now and forget this page (and its group) on this device,
+    // in every open tab: the short-lived "locked-lock:" entry tells the others
+    const lockNow = () => {
+        forget();
+        keep.checked = false;
+        relock();
+        if (store) safe(() => { localStorage.setItem("locked-lock:" + payload.s, String(Date.now())); localStorage.removeItem("locked-lock:" + payload.s); });
+        window.scrollTo(0, 0);
+        input.focus();
+    };
+    window.addEventListener("storage", (e) => {
+        if (!store) return;
+        if (e.key === "locked-lock:" + payload.s && e.newValue) {
+            safe(() => sessionStorage.removeItem(store));
+            relock();
+        } else if (e.key === store && e.newValue && out.hidden) {
+            resume(); // another tab kept the group unlocked for 30 days
+        }
+    });
+    // Keys past their 30 days, from any page, are removed
+    safe(() => Object.keys(localStorage).filter((k) => k.startsWith("locked-key:")).forEach((k) => {
+        const v = safe(() => JSON.parse(localStorage.getItem(k)));
+        if (!v || !(v.exp > Date.now())) localStorage.removeItem(k);
+    }));
     lock.querySelector("button").addEventListener("click", lockNow);
     topLock.addEventListener("click", lockNow);
     // Don't leave the unlocked page in the back/forward cache; coming back

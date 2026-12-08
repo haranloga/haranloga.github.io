@@ -1826,25 +1826,33 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         const due = window.__cardsDue ? window.__cardsDue(book) : 0;
         if (due) cb.textContent = "Flashcards · " + due + " due";
         // Opens the cards for some chapters. A whole-book run also forgets cards whose question was removed
-        const runCards = async (list, name, btn, full) => {
+        const runCards = async (list, name, btn, full, opts) => {
             if (!window.__decryptPage || !window.__flashcards || btn.disabled) return;
             const label = btn.textContent;
             btn.disabled = true;
             btn.textContent = "Loading...";
             const pages = await Promise.all(list.map((c) => window.__decryptPage(url(c)).then((html) => ({ c, html }))));
             const cards = [];
-            pages.forEach(({ c, html }) => { if (html) cards.push(...window.__cardsFrom(new DOMParser().parseFromString(html, "text/html").body, pad(c.n) + " · " + c.title)); });
+            pages.forEach(({ c, html }) => { if (html) cards.push(...window.__cardsFrom(new DOMParser().parseFromString(html, "text/html").body, pad(c.n) + " · " + c.title, url(c))); });
             btn.disabled = false;
             btn.textContent = label;
             if (!btn.isConnected) return;
-            if (cards.length) window.__flashcards(book, name, cards, full && pages.every((p) => p.html), () => { const d = window.__cardsDue(book); cb.textContent = d ? "Flashcards · " + d + " due" : "Flashcards"; });
+            if (cards.length) window.__flashcards(book, name, cards, full && pages.every((p) => p.html), () => { const d = window.__cardsDue(book); cb.textContent = d ? "Flashcards · " + d + " due" : "Flashcards"; }, opts);
             else if (window.__toast) window.__toast(pages.some((p) => p.html) ? "No revise questions here yet. Add <details> blocks to a chapter." : "Couldn't load the chapters. Are you offline?");
         };
-        cb.addEventListener("click", () => runCards(chs, title, cb, true));
+        cb.addEventListener("click", () => runCards(chs, title, cb, true, { scope: null }));
         wrap.querySelectorAll("[data-cards-group]").forEach((gb) => gb.addEventListener("click", () => {
             const g = gb.closest(".bk-group").dataset.group;
-            runCards(chs.filter((c) => gname(c) === g), title + " · " + g, gb, false);
+            runCards(chs.filter((c) => gname(c) === g), title + " · " + g, gb, false, { scope: { g } });
         }));
+        // Coming back from the notes: reopen the deck where it was left
+        window.__fcLaunch = (r) => {
+            if (!r || r.slug !== book) return;
+            const g = r.scope && r.scope.g;
+            if (g) runCards(chs.filter((c) => gname(c) === g), title + " · " + g, cb, false, { scope: r.scope, resume: r });
+            else runCards(chs, title, cb, true, { scope: null, resume: r });
+        };
+        if (window.__fcAuto) window.__fcAuto();
         // Reset: done chapters, the last one opened and reading positions
         wrap.querySelector("[data-reset-book]").addEventListener("click", () => {
             if (!window.confirm(`Reset reading progress for "${title}"? Done chapters, the last chapter and where you stopped in each are cleared. Highlights and flashcards stay.`)) return;
@@ -2809,130 +2817,559 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         openHelp();
     });
 
-    // ── Flashcards: the revise questions (<details>) as a card quiz ──
-    // Results are kept per notebook or book as card ids (a hash of the
-    // question, never its text), on a simple schedule: right answers come back
-    // after 1, 3, 7, 16 and 35 days; a wrong one the next day.
+    // ── Flashcards: spaced repetition over the notes ──
+    // Cards come from the revise questions (<details>) and, generated from the
+    // notes themselves, commands (the # comment explains them), code blocks
+    // (the sentence above explains them), table rows and bold terms (fill in).
+    // Scheduling is FSRS (the algorithm behind modern Anki): four answers
+    // (Again, Hard, Good, Easy), a stability and difficulty per card, a target
+    // retention, daily limits and an optional exam date. Progress is kept per
+    // notebook or book in this browser as card ids (a hash of the question,
+    // never its text) with numbers and dates. Older progress (the 1, 3, 7, 16,
+    // 35 day boxes) is converted when a card is next shown.
     const GAPS = [1, 3, 7, 16, 35];
+    const DAY = 864e5;
+    const FSRS_W = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
+    const FSRS_F = 19 / 81; // retrievability R = (1 + F * t / S) ^ -0.5
+    const LEECH = 6;
+    const KINDS = { q: "Revise", cmd: "Command", code: "Code", table: "Table", cloze: "Fill in" };
+    const clampN = (x, a, b) => Math.min(b, Math.max(a, x));
     const cardId = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
     const cardsKey = (slug) => "cards:" + slug;
     const cardsOf = (slug) => { const v = load(cardsKey(slug), {}); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; };
-    window.__cardsDue = (slug) => (okSlug(slug) ? Object.values(cardsOf(slug)).filter((c) => c && c.due <= Date.now()).length : 0);
-    // Cards from a page (the live one, or a parsed chapter); where: a label
-    window.__cardsFrom = function (root, where) {
-        let sec = "";
+    const dayKey = (t) => { const d = new Date(t || Date.now()); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+    const startOfDay = (t) => { const d = new Date(t || Date.now()); d.setHours(0, 0, 0, 0); return d.getTime(); };
+    const addDays = (t, n) => { const d = new Date(startOfDay(t)); d.setDate(d.getDate() + n); return d.getTime(); }; // survives daylight saving changes
+    const isLive = (p, now) => !(p && (p.x || (p.bu && p.bu > now)));
+    window.__cardsDue = (slug) => { const now = Date.now(); return okSlug(slug) ? Object.values(cardsOf(slug)).filter((c) => c && c.t && c.due <= now && isLive(c, now)).length : 0; };
+    const fcSettings = () => {
+        const s = load("fc-settings", {});
+        const k = s && typeof s.kinds === "object" && s.kinds ? s.kinds : {};
+        return {
+            newPerDay: clampN(Number.isFinite(parseInt(s.newPerDay, 10)) ? parseInt(s.newPerDay, 10) : 20, 0, 500),
+            revPerDay: clampN(Number.isFinite(parseInt(s.revPerDay, 10)) ? parseInt(s.revPerDay, 10) : 200, 0, 5000),
+            ret: [0.8, 0.85, 0.9, 0.95].includes(+s.ret) ? +s.ret : 0.9,
+            exam: /^\d{4}-\d{2}-\d{2}$/.test(s.exam || "") ? s.exam : "",
+            kinds: { q: k.q !== 0, cmd: k.cmd !== 0, code: k.code !== 0, table: k.table !== 0, cloze: k.cloze !== 0 },
+        };
+    };
+    const saveSettings = (set) => save("fc-settings", { newPerDay: set.newPerDay, revPerDay: set.revPerDay, ret: set.ret, exam: set.exam, kinds: Object.fromEntries(Object.entries(set.kinds).map(([a, b]) => [a, b ? 1 : 0])) });
+
+    // FSRS: the next memory state after answering g (1 Again, 2 Hard, 3 Good, 4 Easy)
+    const d0 = (g) => clampN(FSRS_W[4] - Math.exp(FSRS_W[5] * (g - 1)) + 1, 1, 10);
+    const fsrsNext = (p, g, now) => {
+        const w = FSRS_W;
+        if (!p || !p.t) return { s: clampN(w[g - 1], 0.1, 36500), d: d0(g), r: 1, l: 0 };
+        const s0 = p.s || (p.b > 0 ? GAPS[p.b - 1] : 0.4), dd = p.d || 5;
+        const R = Math.pow(1 + FSRS_F * Math.max(0, (now - p.t) / DAY) / s0, -0.5);
+        let d = dd + (-w[6] * (g - 3)) * (10 - dd) / 9;
+        d = clampN(w[7] * d0(4) + (1 - w[7]) * d, 1, 10);
+        const s = g === 1
+            ? Math.min(s0, w[11] * Math.pow(d, -w[12]) * (Math.pow(s0 + 1, w[13]) - 1) * Math.exp(w[14] * (1 - R)))
+            : s0 * (1 + Math.exp(w[8]) * (11 - d) * Math.pow(s0, -w[9]) * (Math.exp(w[10] * (1 - R)) - 1) * (g === 2 ? w[15] : 1) * (g === 4 ? w[16] : 1));
+        return { s: clampN(s, 0.1, 36500), d, r: (p.r || 0) + 1, l: (p.l || 0) + (g === 1 ? 1 : 0) };
+    };
+    const ivOf = (s, ret) => Math.max(1, Math.round(s / FSRS_F * (Math.pow(ret, -2) - 1)));
+    // The four choices with their next interval in days (0 = again in 10 minutes)
+    const choices = (p, now, set) => {
+        const out = [1, 2, 3, 4].map((g) => { const n = fsrsNext(p, g, now); return { g, n, days: g === 1 ? 0 : ivOf(n.s, set.ret) }; });
+        if (out[2].days <= out[1].days) out[2].days = out[1].days + 1;
+        if (out[3].days <= out[2].days) out[3].days = out[2].days + 1;
+        if (set.exam) {
+            const left = Math.ceil((Date.parse(set.exam + "T00:00:00") - startOfDay(now)) / DAY);
+            if (left > 1) out.forEach((o) => { if (o.g > 1) o.days = Math.max(1, Math.min(o.days, Math.floor(left / 2))); });
+        }
+        return out;
+    };
+    const fmtIv = (days) => days <= 0 ? "10m" : days < 31 ? days + "d" : days < 365 ? Math.round(days / 30) + "mo" : (Math.round(days / 36.5) / 10) + "y";
+    const when = (t) => { const d = Math.round((startOfDay(t) - startOfDay()) / DAY); return d <= 0 ? "today" : d === 1 ? "tomorrow" : "in " + d + " days"; };
+    const slugH = (t) => t.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+    const plainOf = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d.textContent.replace(/\s+/g, " ").trim(); };
+
+    // Commands from a shell block: [{ c, d }], d = the # comment lines above (or after) the command
+    const SHELL = ["bash", "sh", "zsh", "shell", "powershell", "ps1", "pwsh", "cmd", "bat", "fish"];
+    const shellPairs = (text) => {
         const out = [];
-        root.querySelectorAll("h2, details").forEach((el) => {
-            if (el.tagName === "H2") { sec = [...el.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim(); return; }
-            if (el.parentElement && el.parentElement.closest("details")) return; // nested: part of an answer
+        let cur = "", note = [], skip = false;
+        text.split(/\r?\n/).forEach((l) => {
+            const t = l.trim();
+            if (!t) { skip = false; note = []; if (!cur) return; }
+            if (!cur && (t[0] === "#" || /^(REM |::)/.test(t))) {
+                const txt = t.replace(/^(#+|REM|::)\s*/, "");
+                if (/^(example |sample |expected |typical )?(output|result|results|response)\b/i.test(txt)) { skip = true; note = []; } else if (!skip && txt) note.push(txt);
+                return;
+            }
+            if (skip) return;
+            if (/(\\|`)$/.test(t) && !/\\\\$/.test(t)) { cur += t.slice(0, -1) + " "; return; }
+            let c = (cur + t).trim();
+            cur = "";
+            let d = note.join(" ");
+            note = [];
+            const tc = c.match(/^([^"'`]*?\S)\s+#\s+(.+)$/);
+            if (tc) { c = tc[1]; d = d ? d + " " + tc[2] : tc[2]; }
+            if (/^[\d"'{}[\]|+=_*─│├└<-]/.test(c) && !/^(\.\/|-\w)/.test(c)) return;
+            if (c && d && c.length <= 400) out.push({ c, d });
+        });
+        return out;
+    };
+
+    // Cards from a page (the live one, or a parsed chapter). where: a label;
+    // base: the page's path, so a card can link back to its section
+    window.__cardsFrom = function (root, where, base) {
+        base = base || location.pathname;
+        const out = [], seen = new Set();
+        const headOf = (n) => { // nearest h2 above n
+            let h = null;
+            root.querySelectorAll("h2").forEach((x) => { if (x.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) h = x; });
+            return h;
+        };
+        const headText = (h) => h ? [...h.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim() : "";
+        const put = (c, h) => {
+            if (!c.id || seen.has(c.id)) return;
+            seen.add(c.id);
+            const t = headText(h);
+            c.where = [where, t].filter(Boolean).join(" › ");
+            c.href = base + (h ? "#" + (h.id || slugH(t)) : "");
+            out.push(c);
+        };
+        // 1. The revise questions
+        root.querySelectorAll("details").forEach((el) => {
+            if (el.parentElement && el.parentElement.closest("details")) return;
             const sum = el.querySelector(":scope > summary");
             const qt = sum ? sum.textContent.trim() : "";
             if (!qt) return;
             const a = document.createElement("div");
             [...el.childNodes].forEach((n) => { if (n !== sum) a.appendChild(document.importNode(n, true)); });
             a.querySelectorAll("button, script, .heading-anchor").forEach((x) => x.remove());
-            a.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id")); // the page already has these ids
+            a.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
             a.querySelectorAll("mark.hl").forEach((m) => m.replaceWith(...m.childNodes));
             const q = document.importNode(sum, true);
             q.querySelectorAll("mark.hl").forEach((m) => m.replaceWith(...m.childNodes));
-            // `code` in a summary is not turned into code by Markdown: do it here
             const qh = q.querySelector("code") ? q.innerHTML : q.innerHTML.replace(/`([^`<>]+)`/g, "<code>$1</code>");
-            out.push({ id: cardId(qt), q: qh, a: a.innerHTML, where: [where, sec].filter(Boolean).join(" › ") });
+            put({ id: cardId(qt), k: "q", q: qh, a: a.innerHTML }, headOf(el));
+        });
+        // 2. Commands and code blocks
+        root.querySelectorAll("pre > code").forEach((code) => {
+            if (code.closest("details, .bk-map, .markmap")) return;
+            const lang = ((code.className.match(/language-([a-z0-9_+-]+)/) || [])[1] || "").toLowerCase();
+            if (lang === "markmap" || lang === "mermaid") return;
+            const text = code.textContent.replace(/\s+$/, "");
+            const h = headOf(code);
+            if (SHELL.includes(lang)) {
+                shellPairs(text).slice(0, 12).forEach((p) => {
+                    put({ id: cardId("cmd:" + p.c), k: "cmd", q: "<p>What does this command do?</p><pre><code>" + esc(p.c) + "</code></pre>", a: "<p>" + esc(p.d) + "</p>" }, h);
+                });
+                return;
+            }
+            if (text.length < 20 || text.split("\n").length > 40) return;
+            if (!/^(json|yaml|yml|hcl|terraform|python|py|javascript|js|ts|typescript|sql|xml|html|toml|ini|go|java|ruby|rb|rust|c|cpp|css|dockerfile)$/.test(lang)) return; // diagrams and pasted output make poor cards
+            let n = code.parentElement;
+            while (n.parentElement && n.parentElement !== root && !n.previousElementSibling) n = n.parentElement;
+            const prev = n.previousElementSibling;
+            const lead = prev && /^(P|H[3-6]|LI|BLOCKQUOTE)$/.test(prev.tagName) ? prev.textContent.replace(/#$/, "").replace(/\s+/g, " ").trim() : "";
+            if (lead.length < 32 || lead.length > 300) return;
+            const body = text.split("\n").slice(0, 16).join("\n");
+            put({ id: cardId("code:" + text.slice(0, 240)), k: "code", q: "<p>What is this " + esc(lang && lang !== "text" && lang !== "plain" ? lang : "code") + " for?</p><pre><code>" + esc(body) + "</code></pre>", a: "<p>" + esc(lead) + "</p>" }, h);
+        });
+        // 3. Table rows
+        root.querySelectorAll("table").forEach((tb) => {
+            if (tb.closest("details")) return;
+            const rows = [...tb.querySelectorAll("tr")];
+            if (rows.length < 2) return;
+            const head = [...rows[0].children].map((c) => c.textContent.trim());
+            if (head.length < 2 || head.length > 5) return;
+            const h = headOf(tb);
+            rows.slice(1, 31).forEach((tr) => {
+                const cells = [...tr.children];
+                const first = (cells[0] ? cells[0].textContent : "").replace(/\s+/g, " ").trim();
+                if (!first || first.length > 90 || cells.length < 2) return;
+                const rest = cells.slice(1).map((c, i) => ({ h: head[i + 1] || "", v: c.innerHTML.trim() })).filter((x) => plainOf(x.v));
+                if (!rest.length) return;
+                put({ id: cardId("tbl:" + head.join("|") + ":" + first), k: "table", q: "<p>" + esc(head[0] || "Item") + ": <strong>" + esc(first) + "</strong></p><p class=\"fc__hint\">Recall: " + esc(head.slice(1).join(", ")) + "</p>", a: rest.map((x) => "<p><strong>" + esc(x.h) + ":</strong> " + x.v + "</p>").join("") }, h);
+            });
+        });
+        // 4. Fill in the bold term
+        let nz = 0;
+        root.querySelectorAll("p, li").forEach((el) => {
+            if (nz >= 25 || el.closest("details, blockquote, pre, table, .bk-map, .hl-slot, nav, header")) return;
+            const hd = headOf(el);
+            if (hd && /^(demo|lab|task|step)\b/i.test(headText(hd))) return; // click-through steps are not facts
+            const st = [...el.querySelectorAll("strong, b")].find((x) => x.closest("p, li") === el && !x.closest("code, a"));
+            if (!st) return;
+            const term = st.textContent.trim();
+            const copy = el.cloneNode(true);
+            copy.querySelectorAll("ul, ol, button, .heading-anchor").forEach((x) => x.remove());
+            const full = copy.textContent.replace(/\s+/g, " ").trim();
+            if (/^(navigate|click|select|choose|enter|type|open|go to|verify|copy|paste|scroll|press|on the|in the|from the)\b/i.test(full)) return;
+            if (/\b(click|select|choose|navigate to|open|enter|type|press|tab|button|menu|console)\s*$/i.test(full.slice(0, full.indexOf(term)))) return;
+            if (term.length < 3 || term.length > 40 || full.length < 40 || full.length > 280 || full.length - term.length < 25) return;
+            const mark = [...copy.querySelectorAll("strong, b")].find((x) => x.textContent.trim() === term);
+            if (!mark) return;
+            const ans = copy.cloneNode(true);
+            const qn = copy;
+            const blank = document.createElement("span");
+            blank.className = "fc__cloze";
+            blank.textContent = "[…]";
+            mark.replaceWith(blank);
+            nz++;
+            put({ id: cardId("cz:" + full), k: "cloze", q: "<p>" + qn.innerHTML + "</p>", a: "<p>" + ans.innerHTML + "</p>" }, headOf(el));
         });
         return out;
     };
-    const when = (t) => { const d = Math.round((t - Date.now()) / 864e5); return d <= 0 ? "today" : d === 1 ? "tomorrow" : "in " + d + " days"; };
-    // full: these are all the cards of that notebook or book (so old ones can go)
-    window.__flashcards = function (slug, title, cards, full, onClose) {
-        if (!okSlug(slug) || !cards.length) return;
-        document.querySelectorAll(".fc").forEach((x) => x.remove());
+
+    // ── Resume: leave for the notes from a card and come back to the same card ──
+    const RESUME = "fc-resume";
+    const readResume = () => { const r = load(RESUME, null); return r && typeof r === "object" && okSlug(r.slug) && Array.isArray(r.ids) && Date.now() - (r.ts || 0) < 36e5 * 12 && /^\/(?!\/)\S*$/.test(String(r.origin || "")) && !String(r.origin).includes("\\") ? r : null; };
+    window.__fcResumeChip = function (root) {
+        document.querySelectorAll(".fc-chip").forEach((x) => x.remove());
+        const r = readResume();
+        if (!r || document.querySelector(".fc")) return;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "fc-chip";
+        const left = Math.max(0, r.ids.length - r.i);
+        b.innerHTML = `<span aria-hidden="true">↩</span> Back to flashcards <small>${left} left</small>`;
+        b.addEventListener("click", () => {
+            const origin = r.origin || "";
+            if (origin.split("#")[0] === location.pathname + location.search && window.__fcLaunch) { b.remove(); window.__fcLaunch(r); }
+            else { location.href = origin.split("#")[0] + "#fc=resume"; if (origin.split("#")[0] === location.pathname + location.search) location.reload(); }
+        });
+        (root || document.body).appendChild(b);
+    };
+    // Pages with a deck register __fcLaunch; coming back with #fc=resume reopens the deck
+    window.__fcAuto = function () {
+        if (location.hash !== "#fc=resume") return;
+        const r = readResume();
+        history.replaceState(null, "", location.pathname + location.search);
+        if (r && window.__fcLaunch) window.__fcLaunch(r);
+    };
+
+    // The review screen. cards: the deck's cards; opts: { scope, resume }
+    window.__flashcards = function (slug, title, cards0, full, onClose, opts) {
+        opts = opts || {};
+        if (!okSlug(slug) || !cards0.length) return;
+        document.querySelectorAll(".fc, .fc-chip").forEach((x) => x.remove());
+        const cards = [], ids = new Set();
+        cards0.forEach((c) => { if (!ids.has(c.id)) { ids.add(c.id); cards.push(c); } });
+        const byId = new Map(cards.map((c) => [c.id, c]));
         const prog = cardsOf(slug);
-        if (full) Object.keys(prog).forEach((id) => { if (!cards.some((c) => c.id === id)) delete prog[id]; });
+        let set = fcSettings();
+        const logKey = "cards-log:" + slug, dayStore = "cards-day:" + slug;
+        let log = load(logKey, {});
+        let day = load(dayStore, null);
+        if (!day || day.d !== dayKey()) day = { d: dayKey(), n: 0, r: 0 };
+        const persist = () => { save(cardsKey(slug), prog); save(logKey, log); save(dayStore, day); };
         const prev = document.activeElement;
         const el = document.createElement("div");
         el.className = "fc";
-        el.innerHTML = `<div class="pal__scrim"></div><div class="fc__box" role="dialog" aria-modal="true" aria-label="Flashcards" tabindex="-1"><div class="fc__head"><span class="fc__title">Flashcards <small>${esc(title)}</small></span><span class="fc__n"></span><button type="button" class="fc__x" aria-label="Close">×</button></div><div class="fc__bar" aria-hidden="true"><span></span></div><div class="fc__body" aria-live="polite"></div><div class="fc__foot"></div></div>`;
+        el.innerHTML = `<div class="pal__scrim"></div><div class="fc__box" role="dialog" aria-modal="true" aria-label="Flashcards" tabindex="-1"><div class="fc__head"><span class="fc__title">Flashcards <small>${esc(title)}</small></span><span class="fc__n"></span><button type="button" class="fc__x" aria-label="Close">×</button></div>
+<div class="fc__tabs" role="tablist"><button type="button" role="tab" data-tab="study">Study</button><button type="button" role="tab" data-tab="browse">Browse</button><button type="button" role="tab" data-tab="stats">Stats</button><button type="button" role="tab" data-tab="settings">Settings</button></div>
+<div class="fc__bar"><span></span></div><div class="fc__body"></div><div class="fc__foot"></div></div>`;
         document.body.appendChild(el);
         document.documentElement.classList.add("fc-open");
-        const box = el.querySelector(".fc__box"), body = el.querySelector(".fc__body"), foot = el.querySelector(".fc__foot");
-        let deck = [], i = 0, shown = false, knew = 0, missed = [];
-        const start = (list) => { deck = list; i = 0; shown = false; knew = 0; missed = []; draw(); };
-        const firstDeck = () => {
-            const now = Date.now();
-            const due = cards.filter((c) => prog[c.id] && prog[c.id].due <= now), fresh = cards.filter((c) => !prog[c.id]);
-            return due.length || fresh.length ? due.concat(fresh) : cards.slice();
+        const box = el.querySelector(".fc__box"), body = el.querySelector(".fc__body"), foot = el.querySelector(".fc__foot"), bar = el.querySelector(".fc__bar span"), nEl = el.querySelector(".fc__n");
+        let tab = "study", deck = [], i = 0, run = false, shown = false, sess = { n: 0, ok: 0 }, undo = null, shownAt = 0, bq = { q: "", f: "all", k: "all", more: 200 };
+
+        const live = () => cards.filter((c) => set.kinds[c.k || "q"]);
+        const reviewed = (c) => prog[c.id] && prog[c.id].t;
+        const counts = () => {
+            const now = Date.now(), L = live().filter((c) => isLive(prog[c.id], now));
+            const due = L.filter((c) => reviewed(c) && prog[c.id].due <= now).length;
+            const fresh = L.filter((c) => !reviewed(c)).length;
+            return { due, fresh, newLeft: Math.min(fresh, Math.max(0, set.newPerDay - day.n)), revLeft: Math.min(due, Math.max(0, set.revPerDay - day.r)), all: L.length };
         };
-        function draw() {
-            el.querySelector(".fc__bar span").style.width = (deck.length ? (100 * i) / deck.length : 100) + "%";
-            if (i >= deck.length) {
-                const next = Object.values(prog).filter((p) => p && p.due).map((p) => p.due).sort((a, b) => a - b)[0];
-                el.querySelector(".fc__n").textContent = "";
-                body.innerHTML = `<div class="fc__end"><p class="fc__big">${knew} / ${deck.length}</p><p>${missed.length ? missed.length + " to practise again." : "All correct."}</p>${next ? `<p class="fc__next">Next review ${when(next)}.</p>` : ""}</div>`;
-                foot.innerHTML = `${missed.length ? '<button type="button" class="btn btn-primary" data-do="again">Practise the missed ones</button>' : ""}<button type="button" class="btn btn-ghost" data-do="all">Go through all ${cards.length}</button><button type="button" class="btn btn-ghost" data-do="close">Close</button><button type="button" class="cs-linkbtn fc__reset" data-do="reset">Reset progress</button>`;
-                foot.querySelector(".btn").focus();
-                return;
-            }
-            const c = deck[i], p = prog[c.id];
-            el.querySelector(".fc__n").textContent = i + 1 + " of " + deck.length;
-            body.innerHTML = `<p class="fc__where">${esc(c.where)}${p ? "" : ' <span class="fc__new">New</span>'}</p><div class="fc__q">${c.q}</div>${shown ? `<div class="fc__a prose">${c.a || "<p>(No answer written.)</p>"}</div>` : ""}`;
-            foot.innerHTML = shown
-                ? '<button type="button" class="btn btn-ghost fc__no" data-do="0">Didn\'t know <kbd>1</kbd></button><button type="button" class="btn btn-primary fc__yes" data-do="1">Knew it <kbd>2</kbd></button>'
-                : '<button type="button" class="btn btn-primary" data-do="show">Show answer <kbd>Space</kbd></button>';
-            // After the answer shows, focus the card itself: a second Space must not press "Knew it"
-            if (shown) box.focus({ preventScroll: true }); else foot.querySelector(".btn").focus({ preventScroll: true });
+        const queue = (mode) => {
+            const now = Date.now(), L = live().filter((c) => isLive(prog[c.id], now));
+            let due = L.filter((c) => reviewed(c) && prog[c.id].due <= now).sort((a, b) => prog[a.id].due - prog[b.id].due);
+            let fresh = L.filter((c) => !reviewed(c));
+            if (mode === "weak") return L.filter((c) => reviewed(c) && ((prog[c.id].l || 0) > 0 || (prog[c.id].d || 5) >= 7)).sort((a, b) => (prog[b.id].d || 5) - (prog[a.id].d || 5));
+            if (mode === "all") return due.concat(fresh);
+            if (mode === "more") return fresh.slice(0, 10);
+            return due.slice(0, Math.max(0, set.revPerDay - day.r)).concat(fresh.slice(0, Math.max(0, set.newPerDay - day.n)));
+        };
+        const startRun = (list) => { deck = list; i = 0; run = true; shown = false; sess = { n: 0, ok: 0 }; undo = null; tab = "study"; render(); };
+
+        function tabs() { el.querySelectorAll("[data-tab]").forEach((b) => { b.setAttribute("aria-selected", String(b.dataset.tab === tab)); b.classList.toggle("is-on", b.dataset.tab === tab); }); }
+        function render() {
+            tabs();
+            if (tab === "study") return run ? draw() : overview();
+            nEl.textContent = ""; bar.style.width = "0";
+            if (tab === "browse") return browse();
+            if (tab === "stats") return stats();
+            return settings();
         }
-        const rate = (ok) => {
+        function overview() {
+            const c = counts(), rs = readResume();
+            const kc = {}; cards.forEach((x) => { kc[x.k || "q"] = (kc[x.k || "q"] || 0) + 1; });
+            nEl.textContent = c.all + " cards";
+            bar.style.width = "0";
+            const todo = c.revLeft + c.newLeft;
+            body.innerHTML = `<div class="fc__ov"><div class="fc__stats3"><div><b>${c.revLeft}</b><span>to review${c.due > c.revLeft ? " (" + c.due + " due)" : ""}</span></div><div><b>${c.newLeft}</b><span>new${c.fresh > c.newLeft ? " (" + c.fresh + " not seen)" : ""}</span></div><div><b>${day.n + day.r}</b><span>done today</span></div></div>
+<p class="fc__lbl">Card types in this deck <small>tap to include or leave out</small></p>
+<div class="fc__kinds">${Object.keys(KINDS).filter((k) => kc[k]).map((k) => `<button type="button" class="fc__kind${set.kinds[k] ? " is-on" : ""}" data-kind="${k}" aria-pressed="${set.kinds[k]}">${KINDS[k]} <b>${kc[k]}</b></button>`).join("")}</div>
+${set.exam ? `<p class="fc__note">Exam on ${esc(set.exam)}: reviews are packed to finish before then.</p>` : ""}
+${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back tomorrow, or study ahead below." : "No cards for the types selected."}</p>` : ""}</div>`;
+            foot.innerHTML = `${todo ? `<button type="button" class="btn btn-primary" data-do="start">Study ${todo} card${todo === 1 ? "" : "s"}</button>` : ""}${!todo && c.fresh ? '<button type="button" class="btn btn-primary" data-do="more">Study 10 more new cards</button>' : ""}${rs && rs.slug === slug ? `<button type="button" class="btn btn-ghost" data-do="resume">Continue where I left off (${Math.max(0, rs.ids.length - rs.i)} left)</button>` : ""}<button type="button" class="btn btn-ghost" data-do="all">Study all, ignore limits</button><button type="button" class="btn btn-ghost" data-do="weak">Weak cards</button>`;
+            const f = foot.querySelector(".btn"); if (f) f.focus({ preventScroll: true });
+        }
+        function draw() {
+            if (i >= deck.length) return finish();
+            const c = deck[i], p = prog[c.id];
+            nEl.textContent = i + 1 + " of " + deck.length;
+            bar.style.width = (100 * i) / deck.length + "%";
+            const lc = p && p.l >= LEECH;
+            body.innerHTML = `<p class="fc__where"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span> ${esc(c.where)}${reviewed(c) ? "" : ' <span class="fc__new">New</span>'}${lc ? ' <span class="fc__leech" title="You keep missing this one: try a mnemonic or suspend it">Leech</span>' : ""}</p><div class="fc__q">${c.q}</div>${shown ? `<div class="fc__a prose">${c.a || "<p>(No answer written.)</p>"}</div>` : ""}`;
+            if (shown) {
+                const ch = choices(p && p.t ? p : null, Date.now(), set);
+                foot.innerHTML = `<div class="fc__rate">${ch.map((o) => `<button type="button" class="btn fc__r${o.g}" data-do="r${o.g}"><span>${["Again", "Hard", "Good", "Easy"][o.g - 1]} <kbd>${o.g}</kbd></span><small>${fmtIv(o.days)}</small></button>`).join("")}</div><div class="fc__tools"><button type="button" class="cs-linkbtn" data-do="notes">Open in notes ↗ <kbd>O</kbd></button><button type="button" class="cs-linkbtn" data-do="suspend">Suspend <kbd>S</kbd></button>${undo ? '<button type="button" class="cs-linkbtn" data-do="undo">Undo <kbd>Z</kbd></button>' : ""}</div>`;
+                box.focus({ preventScroll: true });
+            } else {
+                foot.innerHTML = `<button type="button" class="btn btn-primary" data-do="show">Show answer <kbd>Space</kbd></button><div class="fc__tools"><button type="button" class="cs-linkbtn" data-do="notes">I don't know it: open in notes ↗ <kbd>O</kbd></button>${undo ? '<button type="button" class="cs-linkbtn" data-do="undo">Undo <kbd>Z</kbd></button>' : ""}</div>`;
+                foot.querySelector(".btn").focus({ preventScroll: true });
+                shownAt = Date.now();
+            }
+        }
+        function finish() {
+            run = false;
+            bar.style.width = "100%"; nEl.textContent = "";
+            const next = Object.values(prog).filter((p) => p && p.t && isLive(p, Date.now())).map((p) => p.due).sort((a, b) => a - b)[0];
+            const c = counts();
+            safe(() => localStorage.removeItem(RESUME));
+            body.innerHTML = `<div class="fc__end"><p class="fc__big">${sess.n ? Math.round((100 * sess.ok) / sess.n) + "%" : "0"}</p><p>${sess.n} reviewed${sess.n ? ", " + sess.ok + " remembered" : ""}</p>${next ? `<p class="fc__next">Next review ${when(next)}.</p>` : ""}</div>`;
+            foot.innerHTML = `${c.fresh ? '<button type="button" class="btn btn-primary" data-do="more">Study 10 more new cards</button>' : ""}<button type="button" class="btn btn-ghost" data-do="overview">Back to overview</button><button type="button" class="btn btn-ghost" data-do="close">Close</button>`;
+            foot.querySelector(".btn").focus({ preventScroll: true });
+        }
+        function rate(g) {
             const c = deck[i], now = Date.now();
-            const p = prog[c.id] || { b: 0 };
-            if (ok) { p.b = Math.min(GAPS.length, (p.b || 0) + 1); p.due = now + GAPS[p.b - 1] * 864e5; knew++; }
-            else { p.b = 0; p.due = now + 864e5; missed.push(c); }
-            p.t = now;
-            prog[c.id] = p;
-            save(cardsKey(slug), prog);
-            i++;
-            shown = false;
+            const p0 = prog[c.id] && prog[c.id].t ? prog[c.id] : null;
+            const o = choices(p0, now, set).find((x) => x.g === g);
+            const was = prog[c.id] ? JSON.parse(JSON.stringify(prog[c.id])) : null;
+            const lk = dayKey(now);
+            const l0 = log[lk] ? log[lk].slice() : null;
+            const np = Object.assign({}, prog[c.id] || {}, { s: o.n.s, d: o.n.d, r: o.n.r, l: (p0 ? p0.l || 0 : 0) + (g === 1 ? 1 : 0), t: now, due: g === 1 ? now + 10 * 6e4 : addDays(now, o.days) });
+            delete np.b;
+            if (np.l >= LEECH) np.lc = 1;
+            prog[c.id] = np;
+            if (p0) day.r++; else day.n++;
+            const row = log[lk] || [0, 0];
+            row[0]++; if (g > 1) row[1]++;
+            log[lk] = row;
+            const keys = Object.keys(log).sort();
+            if (keys.length > 400) keys.slice(0, keys.length - 400).forEach((k) => delete log[k]);
+            sess.n++; if (g > 1) sess.ok++;
+            let ins = -1;
+            if (g === 1) { ins = Math.min(deck.length, i + 4); deck.splice(ins, 0, c); }
+            persist();
+            undo = { c, was, l0, lk, wasNew: !p0, i, ins, ok: g > 1 };
+            i++; shown = false;
             draw();
-        };
-        const close = () => {
+        }
+        function doUndo() {
+            if (!undo) return;
+            const u = undo; undo = null;
+            if (u.was) prog[u.c.id] = u.was; else delete prog[u.c.id];
+            if (u.wasNew) day.n = Math.max(0, day.n - 1); else day.r = Math.max(0, day.r - 1);
+            if (u.l0) log[u.lk] = u.l0; else delete log[u.lk];
+            sess.n = Math.max(0, sess.n - 1); if (u.ok) sess.ok = Math.max(0, sess.ok - 1);
+            if (u.ins >= 0) deck.splice(u.ins, 1);
+            i = u.i; shown = false; run = true;
+            persist(); render();
+        }
+        function suspend() {
+            const c = deck[i]; if (!c) return;
+            prog[c.id] = Object.assign({}, prog[c.id] || {}, { x: 1 });
+            deck.splice(i, 1); shown = false; undo = null; persist(); draw();
+        }
+        function openNotes() {
+            const c = deck[i] || cards.find((x) => x.id === (opts.cur || ""));
+            if (!c || !c.href) return;
+            const origin = location.pathname + location.search;
+            save(RESUME, { slug, title, origin, scope: opts.scope || null, ids: deck.map((x) => x.id), i, ts: Date.now() });
+            const same = c.href.split("#")[0] === location.pathname;
+            if (same) { close(true); location.hash = c.href.split("#")[1] || ""; if (window.__fcResumeChip) window.__fcResumeChip(); }
+            else location.href = c.href;
+        }
+        function close(keepResume) {
             el.remove();
             document.documentElement.classList.remove("fc-open");
             document.removeEventListener("keydown", onKey, true);
+            if (keepResume !== true) safe(() => localStorage.removeItem(RESUME)); // closing means you're done; leaving for the notes keeps it
             if (prev && prev.isConnected) prev.focus({ preventScroll: true });
             if (onClose) onClose();
+        }
+
+        // Browse: every card with its state
+        function stateOf(c) {
+            const p = prog[c.id], now = Date.now();
+            if (p && p.x) return "suspended";
+            if (!reviewed(c)) return "new";
+            if (p.l >= LEECH) return "leech";
+            if (p.due <= now) return "due";
+            return (p.s || 0) >= 21 ? "mature" : "learning";
+        }
+        function browse() {
+            nEl.textContent = cards.length + " cards";
+            const q = bq.q.toLowerCase();
+            const rows = cards.filter((c) => (bq.k === "all" || (c.k || "q") === bq.k) && (bq.f === "all" || stateOf(c) === bq.f) && (!q || (c._t || (c._t = plainOf(c.q) + " " + plainOf(c.a) + " " + c.where).toLowerCase()).includes(q)));
+            foot.innerHTML = "";
+            body.innerHTML = `<div class="fc__bt"><input type="search" class="fc__search" placeholder="Search cards" value="${esc(bq.q)}" aria-label="Search cards"><select data-bf aria-label="State">${["all", "new", "due", "learning", "mature", "leech", "suspended"].map((s) => `<option value="${s}"${bq.f === s ? " selected" : ""}>${s === "all" ? "All states" : s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select><select data-bk aria-label="Type"><option value="all">All types</option>${Object.keys(KINDS).map((k) => `<option value="${k}"${bq.k === k ? " selected" : ""}>${KINDS[k]}</option>`).join("")}</select></div><p class="fc__note">${rows.length} card${rows.length === 1 ? "" : "s"}</p><div class="fc__rows">${rows.slice(0, bq.more).map((c) => {
+                const p = prog[c.id], st = stateOf(c);
+                const info = !reviewed(c) ? "New" : st === "suspended" ? "Suspended" : (p.due <= Date.now() ? "Due now" : "Due " + when(p.due)) + " · " + (p.l || 0) + " lapse" + (p.l === 1 ? "" : "s");
+                return `<div class="fc__row" data-id="${c.id}"><div class="fc__row__t"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span> ${esc(plainOf(c.q).slice(0, 140))}<small>${esc(c.where)} · ${info}</small></div><div class="fc__row__b"><button type="button" class="cs-linkbtn" data-rowdo="open">Open ↗</button><button type="button" class="cs-linkbtn" data-rowdo="sus">${st === "suspended" ? "Unsuspend" : "Suspend"}</button>${reviewed(c) ? '<button type="button" class="cs-linkbtn" data-rowdo="reset">Reset</button>' : ""}</div></div>`;
+            }).join("")}</div>${rows.length > bq.more ? '<p class="fc__more"><button type="button" class="btn btn-ghost" data-rowdo="more">Show more</button></p>' : ""}`;
+        }
+        // Stats
+        function stats() {
+            nEl.textContent = "";
+            const now = Date.now(), all = Object.values(prog).filter((p) => p && p.t);
+            const bucket = { new: cards.filter((c) => !reviewed(c)).length, learning: 0, young: 0, mature: 0 };
+            cards.forEach((c) => { const p = prog[c.id]; if (!reviewed(c)) return; const s = p.s || 0; if (s >= 21) bucket.mature++; else if (s >= 3) bucket.young++; else bucket.learning++; });
+            let streak = 0, sd = startOfDay();
+            if (!(log[dayKey(sd)] || [0])[0]) sd = addDays(sd, -1); // today empty: count back from yesterday
+            while (streak < 2000 && (log[dayKey(sd)] || [0])[0] > 0) { streak++; sd = addDays(sd, -1); }
+            let tot = 0, okN = 0;
+            for (let k = 0; k < 30; k++) { const r = log[dayKey(addDays(Date.now(), -k))]; if (r) { tot += r[0]; okN += r[1]; } }
+            const today = log[dayKey()] || [0, 0];
+            const fc = Array(14).fill(0);
+            all.forEach((p) => { if (!isLive(p, now)) return; const d = Math.max(0, Math.round((startOfDay(p.due) - startOfDay()) / DAY)); if (d < 14) fc[d]++; });
+            const mx = Math.max(1, ...fc);
+            const cells = []; const first = addDays(Date.now(), -83);
+            for (let k = 0; k < 84; k++) { const t = addDays(first, k), r = log[dayKey(t)], n = r ? r[0] : 0; cells.push(`<i class="fc__hm" data-l="${n === 0 ? 0 : n < 5 ? 1 : n < 15 ? 2 : n < 30 ? 3 : 4}" title="${dayKey(t)}: ${n} review${n === 1 ? "" : "s"}"></i>`); }
+            const wd = Object.values(prog).filter((p) => p && p.l >= LEECH).length;
+            foot.innerHTML = "";
+            body.innerHTML = `<div class="fc__stats3"><div><b>${today[0]}</b><span>reviews today</span></div><div><b>${tot ? Math.round((100 * okN) / tot) + "%" : "-"}</b><span>remembered, 30 days</span></div><div><b>${streak}</b><span>day streak</span></div></div>
+<p class="fc__lbl">Cards</p><div class="fc__stack">${[["new", "New"], ["learning", "Learning"], ["young", "Young"], ["mature", "Mature"]].map(([k, l]) => `<div class="fc__seg" data-k="${k}" style="flex:${bucket[k] || 0.0001}" title="${l}: ${bucket[k]}"></div>`).join("")}</div><p class="fc__legend">${[["new", "New"], ["learning", "Learning (under 3 days)"], ["young", "Young (3 to 21 days)"], ["mature", "Mature (21+ days)"]].map(([k, l]) => `<span data-k="${k}">${l} <b>${bucket[k]}</b></span>`).join("")}${wd ? `<span data-k="leech">Leeches <b>${wd}</b></span>` : ""}</p>
+<p class="fc__lbl">Due in the next 14 days</p><div class="fc__fc">${fc.map((n, k) => `<div title="${n} due ${k === 0 ? "today or overdue" : "in " + k + " day" + (k === 1 ? "" : "s")}"><i style="height:${Math.round((100 * n) / mx)}%"></i><span>${k === 0 ? "now" : k}</span></div>`).join("")}</div>
+<p class="fc__lbl">Last 12 weeks</p><div class="fc__heat">${cells.join("")}</div>`;
+        }
+        // Settings
+        function settings() {
+            nEl.textContent = "";
+            foot.innerHTML = "";
+            body.innerHTML = `<div class="fc__set">
+<label>New cards per day <input type="number" min="0" max="500" value="${set.newPerDay}" data-set="newPerDay"></label>
+<label>Reviews per day <input type="number" min="0" max="5000" value="${set.revPerDay}" data-set="revPerDay"></label>
+<label>Remember about <select data-set="ret">${[0.8, 0.85, 0.9, 0.95].map((r) => `<option value="${r}"${set.ret === r ? " selected" : ""}>${Math.round(r * 100)}% of cards</option>`).join("")}</select></label>
+<p class="fc__hint">Higher means more reviews. 90% is a good balance.</p>
+<label>Exam date <input type="date" value="${esc(set.exam)}" data-set="exam"></label>
+<p class="fc__hint">With a date set, no card is scheduled later than about half the time left, so everything comes round before the exam. Clear it afterwards.</p>
+<p class="fc__lbl">Card types</p><div class="fc__kinds">${Object.keys(KINDS).map((k) => `<button type="button" class="fc__kind${set.kinds[k] ? " is-on" : ""}" data-kind="${k}" aria-pressed="${set.kinds[k]}">${KINDS[k]}</button>`).join("")}</div>
+<p class="fc__lbl">Backup</p>
+<div class="fc__btns"><button type="button" class="btn btn-ghost" data-act="export">Export progress</button><button type="button" class="btn btn-ghost" data-act="import">Import progress</button><button type="button" class="btn btn-ghost" data-act="anki">Export cards for Anki</button></div>
+<p class="fc__hint">Progress is kept in this browser only. Export a file to move it to another device (the file has card ids, ratings and dates, no note text). The Anki file is a tab separated text you import with File &gt; Import (it contains the card text).</p>
+<input type="file" accept="application/json,.json" hidden data-file>
+<p class="fc__reset"><button type="button" class="cs-linkbtn" data-act="reset">Reset this deck's progress</button></p></div>`;
+        }
+        const download = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+        const exportAll = () => {
+            const data = {};
+            for (let k = 0; k < localStorage.length; k++) { const key = localStorage.key(k); if (/^(cards|cards-log|cards-day):/.test(key) || key === "fc-settings") data[key] = safe(() => JSON.parse(localStorage.getItem(key))); }
+            download("flashcards-progress-" + dayKey() + ".json", JSON.stringify({ v: 1, at: new Date().toISOString(), data }), "application/json");
         };
+        const importAll = (text) => {
+            let j; try { j = JSON.parse(text); } catch (e) { j = null; }
+            if (!j || j.v !== 1 || !j.data || typeof j.data !== "object") return window.__toast && window.__toast("That file isn't a flashcards backup.");
+            let n = 0;
+            Object.entries(j.data).forEach(([k, v]) => {
+                if (!/^(cards|cards-log):[a-z0-9-]+$/.test(k) || !v || typeof v !== "object") return;
+                const cur = load(k, {});
+                if (k.startsWith("cards:")) { Object.entries(v).forEach(([id, p]) => { if (p && typeof p === "object" && /^[a-z0-9]{1,10}$/.test(id) && Number.isFinite(p.t) && Number.isFinite(p.due) && (!cur[id] || (p.t || 0) > (cur[id].t || 0))) { cur[id] = { s: Number.isFinite(p.s) ? clampN(p.s, 0.1, 36500) : undefined, d: Number.isFinite(p.d) ? clampN(p.d, 1, 10) : undefined, r: Math.max(0, p.r | 0), l: Math.max(0, p.l | 0), t: p.t, due: p.due, x: p.x ? 1 : undefined, b: Number.isFinite(p.b) ? clampN(p.b | 0, 0, 5) : undefined }; n++; } }); }
+                else { Object.entries(v).forEach(([d, r]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Array.isArray(r) && (!cur[d] || r[0] > cur[d][0])) cur[d] = [+r[0] || 0, +r[1] || 0]; }); }
+                save(k, cur);
+            });
+            Object.keys(prog).forEach((k) => delete prog[k]); Object.assign(prog, cardsOf(slug)); log = load(logKey, {});
+            if (window.__toast) window.__toast("Imported " + n + " cards.");
+            render();
+        };
+        const ankiTsv = () => {
+            const q = (s) => '"' + s.replace(/\s*\n\s*/g, " ").replace(/"/g, '""') + '"';
+            const tag = (c) => (slug + "::" + (c.k || "q")).replace(/[^a-z0-9:_-]/gi, "");
+            const lines = ["#separator:tab", "#html:true", "#tags column:3"].concat(live().map((c) => [q(c.q), q(c.a + '<p><small>' + esc(c.where) + '</small></p>'), tag(c)].join("\t")));
+            download(slug + "-anki-" + dayKey() + ".txt", lines.join("\n"), "text/plain");
+        };
+
+        // Events
         const act = (d) => {
             if (d === "show") { shown = true; draw(); }
-            else if (d === "0" || d === "1") rate(d === "1");
-            else if (d === "again") start(missed.slice());
-            else if (d === "all") start(cards.slice());
+            else if (/^r[1-4]$/.test(d)) { if (shown) rate(+d[1]); }
+            else if (d === "start") startRun(queue("daily"));
+            else if (d === "more") { const q = queue("more"); if (q.length) startRun(q); else render(); }
+            else if (d === "all") startRun(queue("all"));
+            else if (d === "weak") { const q = queue("weak"); if (q.length) startRun(q); else if (window.__toast) window.__toast("No weak cards yet. They appear after a few reviews."); }
+            else if (d === "resume") { const r = readResume(); if (r) resumeFrom(r); }
+            else if (d === "overview") { run = false; render(); }
+            else if (d === "notes") openNotes();
+            else if (d === "suspend") suspend();
+            else if (d === "undo") doUndo();
             else if (d === "close") close();
-            else if (d === "reset" && window.confirm(`Reset flashcard progress for "${title}"? Every card becomes new again.`)) {
-                Object.keys(prog).forEach((k) => delete prog[k]);
-                safe(() => localStorage.removeItem(cardsKey(slug)));
-                start(cards.slice());
-            }
         };
-        foot.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (b) act(b.dataset.do); });
-        el.querySelector(".fc__x").addEventListener("click", close);
-        el.querySelector(".pal__scrim").addEventListener("click", close);
+        const resumeFrom = (r) => {
+            const list = r.ids.map((id) => byId.get(id)).filter(Boolean);
+            if (!list.length) { run = false; return render(); }
+            deck = list; i = clampN(r.i || 0, 0, list.length); run = true; shown = false; sess = { n: 0, ok: 0 }; undo = null; tab = "study"; render();
+        };
+        el.addEventListener("click", (e) => {
+            const t = e.target;
+            const tb = t.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; return render(); }
+            const kb = t.closest("[data-kind]");
+            if (kb) { set.kinds[kb.dataset.kind] = !set.kinds[kb.dataset.kind]; if (!Object.values(set.kinds).some(Boolean)) set.kinds[kb.dataset.kind] = true; saveSettings(set); return render(); }
+            const a = t.closest("[data-act]");
+            if (a) {
+                if (a.dataset.act === "export") exportAll();
+                else if (a.dataset.act === "import") el.querySelector("[data-file]").click();
+                else if (a.dataset.act === "anki") ankiTsv();
+                else if (a.dataset.act === "reset" && window.confirm(`Reset flashcard progress for "${title}"? Every card becomes new again.`)) { Object.keys(prog).forEach((k) => delete prog[k]); log = {}; day = { d: dayKey(), n: 0, r: 0 }; persist(); safe(() => localStorage.removeItem(RESUME)); tab = "study"; run = false; render(); }
+                return;
+            }
+            const rd = t.closest("[data-rowdo]");
+            if (rd) {
+                const row = rd.closest("[data-id]"), c = row ? byId.get(row.dataset.id) : null, w = rd.dataset.rowdo;
+                if (w === "more") { bq.more += 200; return browse(); }
+                if (!c) return;
+                if (w === "open") { opts.cur = c.id; deck = [c]; i = 0; openNotes(); return; }
+                if (w === "sus") { const p = prog[c.id] || {}; if (p.x) delete p.x; else p.x = 1; if (!reviewed(c) && !p.x) delete prog[c.id]; else prog[c.id] = p; persist(); return browse(); }
+                if (w === "reset") { delete prog[c.id]; persist(); return browse(); }
+                return;
+            }
+            const b = t.closest("[data-do]"); if (b && foot.contains(b)) act(b.dataset.do);
+        });
+        el.addEventListener("input", (e) => {
+            const t = e.target;
+            if (t.matches(".fc__search")) { bq.q = t.value; bq.more = 200; const pos = t.selectionStart; browse(); const n = el.querySelector(".fc__search"); n.focus(); n.setSelectionRange(pos, pos); }
+        });
+        el.addEventListener("change", (e) => {
+            const t = e.target;
+            if (t.matches("[data-bf]")) { bq.f = t.value; bq.more = 200; browse(); }
+            else if (t.matches("[data-bk]")) { bq.k = t.value; bq.more = 200; browse(); }
+            else if (t.matches("[data-set]")) {
+                const k = t.dataset.set;
+                set[k] = k === "ret" ? +t.value : k === "exam" ? t.value : clampN(Number.isFinite(parseInt(t.value, 10)) ? parseInt(t.value, 10) : set[k], 0, k === "revPerDay" ? 5000 : 500);
+                saveSettings(set); set = fcSettings();
+            } else if (t.matches("[data-file]") && t.files[0]) { const fr = new FileReader(); fr.onload = () => importAll(String(fr.result || "")); fr.readAsText(t.files[0]); t.value = ""; }
+        });
+        el.querySelector(".fc__x").addEventListener("click", () => close());
+        el.querySelector(".pal__scrim").addEventListener("click", () => close());
         const onKey = (e) => {
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return close(); }
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             const t = e.target;
             if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-            if (i < deck.length && !shown && (e.key === " " || e.key === "Enter")) { e.preventDefault(); e.stopPropagation(); act("show"); }
-            else if (i < deck.length && shown && (e.key === "1" || e.key === "2")) { e.preventDefault(); e.stopPropagation(); act(e.key === "2" ? "1" : "0"); }
-            else if (e.key === "Tab") { // keep focus in the card
-                const f = [...box.querySelectorAll("button, a[href]")];
+            const live2 = tab === "study" && run && i < deck.length;
+            if (live2 && !shown && (e.key === " " || e.key === "Enter")) { e.preventDefault(); e.stopPropagation(); act("show"); }
+            else if (live2 && shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); act("r" + e.key); }
+            else if (live2 && (e.key === "o" || e.key === "O")) { e.preventDefault(); e.stopPropagation(); openNotes(); }
+            else if (live2 && (e.key === "s" || e.key === "S")) { e.preventDefault(); e.stopPropagation(); suspend(); }
+            else if (tab === "study" && (e.key === "z" || e.key === "Z")) { e.preventDefault(); e.stopPropagation(); doUndo(); }
+            else if (e.key === "Tab") {
+                const f = [...box.querySelectorAll("button, a[href], input, select")].filter((x) => !x.hidden && x.offsetParent !== null);
                 if (!f.length) return;
                 const k = f.indexOf(document.activeElement);
                 if (e.shiftKey && k <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
                 else if (!e.shiftKey && k === f.length - 1) { e.preventDefault(); f[0].focus(); }
-            }
-            else e.stopPropagation(); // [ ] and friends stay out while the cards are open
+            } else if (!/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End)$/.test(e.key)) e.stopPropagation();
         };
         document.addEventListener("keydown", onKey, true);
-        start(firstDeck());
+        if (opts.resume && opts.resume.ids) resumeFrom(opts.resume); else render();
     };
 
     // Decrypt another locked page with the key in memory (same password only)
@@ -3325,19 +3762,22 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         }
         // Flashcards: the same questions, one card at a time (notebooks and chapters)
         const itemSlug = (location.pathname.match(/^\/locked\/([a-z0-9-]+)\//) || [])[1] || "";
-        if (ds.length && window.__flashcards && itemSlug && itemSlug !== "cheatsheet" && !root.classList.contains("is-book")) {
+        const deckNow = window.__flashcards && itemSlug && itemSlug !== "cheatsheet" && !root.classList.contains("is-book") ? window.__cardsFrom(out, "") : [];
+        if (deckNow.length) {
             const fb = document.createElement("button");
             fb.type = "button";
             fb.className = "btn btn-ghost locked__cards";
-            const label = () => { const due = window.__cardsDue ? window.__cardsDue(itemSlug) : 0; fb.textContent = "Flashcards (" + ds.length + ")" + (due ? " · " + due + " due" : ""); };
+            const label = () => { const due = window.__cardsDue ? window.__cardsDue(itemSlug) : 0; fb.textContent = "Flashcards (" + deckNow.length + ")" + (due ? " · " + due + " due" : ""); };
             label();
-            fb.addEventListener("click", () => {
+            const openDeck = (resume) => {
                 const h1 = out.querySelector("h1");
                 const name = h1 ? [...h1.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim() : "";
-                window.__flashcards(itemSlug, name || itemSlug, window.__cardsFrom(out, ""), !root.classList.contains("is-chapter"), label);
-            });
+                window.__flashcards(itemSlug, name || itemSlug, window.__cardsFrom(out, ""), false, label, { scope: null, resume });
+            };
+            fb.addEventListener("click", () => openDeck(null));
+            window.__fcLaunch = (r) => { if (r && r.slug === itemSlug) openDeck(r); };
             const ab = out.querySelector(".locked__answers");
-            if (ab) ab.after(fb); else ds[0].before(fb);
+            if (ab) ab.after(fb); else if (ds.length) ds[0].before(fb); else (out.querySelector("h1") || out.firstChild).after(fb);
         }
         // Highlights and notes, on notebooks and chapters (not the book home)
         if (window.__highlights && !root.classList.contains("is-book")) {
@@ -3375,6 +3815,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         input.value = "";
         setEye(false);
         enhance();
+        if (window.__fcAuto) window.__fcAuto();
+        if (window.__fcResumeChip) window.__fcResumeChip();
     }
 
     // Unlock with a remembered key, if there is one. A key that no longer

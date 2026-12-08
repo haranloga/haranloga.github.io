@@ -615,11 +615,19 @@ On any notebook or chapter, select text and choose **Highlight** or **Add note**
 
 ### Flashcards
 
-Every `<details>` revise question is also a flashcard: the question is the `<summary>`, the answer is the rest. Open them with **Flashcards** next to "Show all answers" (that page), or on a book home (every chapter at once).
+Open **Flashcards** next to "Show all answers" (a page), on a book home (every chapter) or a section card. It is a spaced repetition engine (FSRS, the algorithm in modern Anki) with Study, Browse, Stats and Settings tabs.
 
-- `Space` shows the answer, then `1` (didn't know) or `2` (knew it). Due cards come first, then new ones.
-- Right answers come back after 1, 3, 7, 16 and 35 days; a wrong one the next day. Notebooks and books with cards due count as **Due for review** in the library.
-- Only a short id per card (a hash of the question) and its next date are kept in the browser, never the text. **Reset progress** at the end of a round starts over.
+Cards come from your notes, so write them well:
+
+- **Revise** cards: every `<details>` question (`<summary>` is the question, the rest is the answer). These are the best cards; write 8 or more per chapter.
+- **Command** cards: every shell command with a `# comment` (the comment is the answer). A command without a comment makes no card.
+- **Code** cards: json, yaml, python and similar blocks with a sentence above (that sentence is the answer). Diagrams and pasted output are skipped.
+- **Table** cards: each row (the first column is the question, the other columns are the answer). Keep a header row.
+- **Fill in** cards: a sentence with one **bold term** (up to 25 per chapter). Click-through Demo, Lab and Task steps are skipped.
+- Each card links back to its section: **Open in notes** (key `O`) saves the place, and a **Back to flashcards** button on the notes page returns to the same card. Cards you don't know are best learned by opening the notes, not guessing.
+- Answer with four buttons: Again (10 minutes), Hard, Good, Easy; each shows its next interval. Keys: `Space` show, `1` to `4` rate, `O` notes, `S` suspend, `Z` undo.
+- Daily limits (default 20 new, 200 reviews), target retention (80 to 95%), an exam date (no interval longer than half the time left) and card types are in Settings. Export and import progress as JSON (no note text in it) and export cards as an Anki text file.
+- Only a card id (a hash of the question) and numbers are kept in the browser, never the text. Old progress from the 1, 3, 7, 16, 35 day boxes converts itself.
 - Backticks in a summary (`` `sudo -l` ``) show as code on the card.
 
 ### Reading progress

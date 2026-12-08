@@ -473,7 +473,7 @@ Rules:
 - Locked pages are `noindex` and left out of every list, the RSS feed, the sitemap and `llms.txt`.
 - Images must be inline (`data:` URIs). A normal file in `media/` would be public.
 - To change the content or password, run the command again with the same slug. Old versions stay in git history and still open with the old password, so a pushed password can't be taken back.
-- The page locks again when the visitor leaves it or presses "Lock again".
+- Remembering: after unlocking, the page stays unlocked in that browser tab (reloads and coming back do not ask again; closing the tab forgets). Ticking "Keep unlocked on this device for 30 days" keeps it for 30 days. Only that page's decryption key is stored in the browser, never the password. Lock forgets it at once. On a shared computer, leave the box unticked and press Lock when done.
 - Back up `private/` yourself. Git does not, on purpose.
 - Never put a password in a commit, a chat or a file inside the repo (except the git-ignored `private/`).
 

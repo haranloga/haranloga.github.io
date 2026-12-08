@@ -3452,3 +3452,7 @@ html.mindmap-open { overflow: hidden; }
 .locked__content details[open] > summary { margin-bottom: 0.5rem; }
 .locked__content details > :last-child { margin-bottom: 0; }
 
+.locked__remember { display: flex; align-items: center; gap: 0.5rem; margin: 0.75rem 0 0; font-size: 0.85rem; color: var(--fg-muted); cursor: pointer; }
+.locked__remember input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+/* Unlocking from a remembered key: hide the form instead of flashing it */
+.locked.is-resuming .locked__form { visibility: hidden; }

@@ -989,6 +989,37 @@ document.addEventListener("DOMContentLoaded", () => {
     topLock.hidden = true;
     (root.querySelector(".page-header .eyebrow") || root.querySelector(".page-header")).appendChild(topLock);
 
+    // Remembering: the page's decryption key (never the password) is kept for
+    // this page only. Always for the open tab (sessionStorage: reloads and
+    // coming back don't ask again, closing the tab forgets); for 30 days on this
+    // device only if ticked (localStorage). Lock forgets both.
+    const DAYS = 30;
+    const store = payload ? "locked-key:" + payload.s : "";
+    const remember = document.createElement("label");
+    remember.className = "locked__remember";
+    remember.innerHTML = '<input type="checkbox"> Keep unlocked on this device for ' + DAYS + " days";
+    const keep = remember.querySelector("input");
+    (form.querySelector(".locked__hint") || form.querySelector(".locked__row")).after(remember);
+    const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+    const safe = (fn) => { try { return fn(); } catch (e) { return null; } }; // storage can be blocked
+    const forget = () => { safe(() => sessionStorage.removeItem(store)); safe(() => localStorage.removeItem(store)); };
+    const saveKey = async (key, longTerm) => {
+        if (!store) return;
+        const raw = toB64(await crypto.subtle.exportKey("raw", key));
+        safe(() => sessionStorage.setItem(store, raw));
+        if (longTerm) safe(() => localStorage.setItem(store, JSON.stringify({ k: raw, exp: Date.now() + DAYS * 864e5 })));
+        else safe(() => localStorage.removeItem(store));
+    };
+    const savedKey = () => {
+        if (!store) return null;
+        const s = safe(() => sessionStorage.getItem(store));
+        if (s) return s;
+        const l = safe(() => JSON.parse(localStorage.getItem(store) || "null"));
+        if (l && l.k && l.exp > Date.now()) return l.k;
+        if (l) safe(() => localStorage.removeItem(store)); // expired
+        return null;
+    };
+
     // Desktop: ready to type. Phones: no keyboard popping up uninvited
     if (window.matchMedia && matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
 
@@ -1037,6 +1068,32 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    function show(plain) {
+        out.innerHTML = new TextDecoder().decode(plain);
+        out.hidden = false;
+        lock.hidden = false;
+        topLock.hidden = false;
+        form.hidden = true;
+        input.value = "";
+        setEye(false);
+        enhance();
+    }
+
+    // Unlock with a remembered key, if there is one. A key that no longer
+    // fits (the page was re-encrypted) is dropped and the form shows
+    async function resume() {
+        const k = savedKey();
+        if (!k || !payload || !out.hidden || !window.crypto || !crypto.subtle) return;
+        root.classList.add("is-resuming");
+        try {
+            const key = await crypto.subtle.importKey("raw", b64(k), "AES-GCM", false, ["decrypt"]);
+            show(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct)));
+        } catch (e) {
+            forget();
+        }
+        root.classList.remove("is-resuming");
+    }
+
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -1052,16 +1109,11 @@ document.addEventListener("DOMContentLoaded", () => {
         submit.textContent = "Unlocking...";
         try {
             const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
-            const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64(payload.s), iterations: payload.i, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+            // Extractable only so it can be remembered (see saveKey)
+            const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64(payload.s), iterations: payload.i, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, true, ["decrypt"]);
             const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct));
-            out.innerHTML = new TextDecoder().decode(plain);
-            out.hidden = false;
-            lock.hidden = false;
-            topLock.hidden = false;
-            form.hidden = true;
-            input.value = "";
-            setEye(false);
-            enhance();
+            show(plain);
+            await saveKey(key, keep.checked).catch(() => {});
             if (!location.hash) out.focus({ preventScroll: true });
         } catch (x) {
             fail("Wrong password.");
@@ -1085,9 +1137,13 @@ document.addEventListener("DOMContentLoaded", () => {
         input.value = "";
         setEye(false);
     };
-    const lockNow = () => { relock(); window.scrollTo(0, 0); input.focus(); };
+    // Lock = lock now and forget this page on this device
+    const lockNow = () => { forget(); keep.checked = false; relock(); window.scrollTo(0, 0); input.focus(); };
     lock.querySelector("button").addEventListener("click", lockNow);
     topLock.addEventListener("click", lockNow);
-    // Don't leave the unlocked page in the back/forward cache
+    // Don't leave the unlocked page in the back/forward cache; coming back
+    // resumes from the remembered key instead
     window.addEventListener("pagehide", relock);
+    window.addEventListener("pageshow", (e) => { if (e.persisted) resume(); });
+    resume();
 })();

@@ -6,8 +6,9 @@
 <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css"><% if (typeof extras !== 'undefined' && extras) { %>
-<link rel="stylesheet" href="/extras.css"><% } %>
+<% const _v = (() => { const _fs = require("fs"), _p = require("path"), _src = _p.dirname(_p.dirname(inputPath)); const _h = require("crypto").createHash("sha256"); for (const f of ["components.js", "extras.css", "style.css"].concat(_fs.readdirSync(_p.join(_src, "_css")).sort().map((x) => "_css/" + x))) { try { _h.update(_fs.readFileSync(_p.join(_src, f))); } catch (e) {} } return _h.digest("hex").slice(0, 10); })(); %>
+<link rel="stylesheet" href="/style.css?v=<%= _v %>"><% if (typeof extras !== 'undefined' && extras) { %>
+<link rel="stylesheet" href="/extras.css?v=<%= _v %>"><% } %>
 <% if (typeof noindex !== 'undefined' && noindex) { %>
 <meta name="robots" content="noindex"><% } else { %>
 <link rel="canonical" href="<%= url %>"><% } %>
@@ -68,7 +69,7 @@
 <meta name="twitter:image" content="<%= typeof image !== 'undefined' && image ? image : 'https://haranloga.github.io/img/band.png' %>">
 <script>!function(){var d=document.documentElement;d.classList.add("js");var q=/[?&]theme=(light|dark)/.exec(location.search);try{var t=(q&&q[1])||localStorage.getItem("theme")||"dark";d.setAttribute("data-theme",t)}catch(e){d.setAttribute("data-theme",q?q[1]:"dark")}}();</script>
 <script type="speculationrules">{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.xml"}},{"not":{"href_matches":"/*\\?*"}}]},"eagerness":"moderate"}]}</script>
-<script src="/components.js" defer></script>
+<script src="/components.js?v=<%= _v %>" defer></script>
 <script>
 // Google Analytics only loads after the visitor accepts cookies (see the banner in footer.html)
 window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}

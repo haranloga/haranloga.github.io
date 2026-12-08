@@ -14,6 +14,12 @@ if [ "$want" != "$have" ]; then
     exit 1
 fi
 
+# The plain sources of password-protected pages must never be committed
+if git diff --cached --name-only | grep -q "^private/"; then
+    echo "Refusing to commit files from private/ (plain text of protected pages). Run: git rm --cached -r private"
+    exit 1
+fi
+
 node scripts/check-code-blocks.cjs
 # Clean build: blargh's incremental rebuild skips unchanged pages and can
 # drop rss.xml and sitemap.xml; the deploy always builds from scratch

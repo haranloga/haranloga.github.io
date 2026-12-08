@@ -443,23 +443,36 @@ Unpublished weeks are left out of the TL;DR page and the sitemap and marked `noi
 
 ## 15. Password-protected pages
 
-A page that is on the internet for anyone to open, but shows nothing until the right password is typed. The text is encrypted on your computer. The site only ever holds the encrypted version, and the visitor's browser decrypts it.
+A page that is on the internet for anyone to open, but shows nothing until the right password is typed. The text is encrypted on your computer. The site only ever holds the encrypted version, and the visitor's browser decrypts it. Nothing is sent to any server.
 
 1. Write the page as Markdown (or HTML) in `private/`, for example `private/client-notes.md`. The `private/` folder is git-ignored, so the readable version never reaches GitHub.
-2. Encrypt it:
+2. Encrypt it with a generated password (strongest):
 
 ```bash
-node scripts/protect.cjs private/client-notes.md --slug client-notes --title "Private notes" --hint "Ask me for the password."
+node scripts/protect.cjs private/client-notes.md --slug client-notes --title "Private notes" --hint "Ask me for the password." --generate
 ```
 
-   It asks for the password twice (hidden). Use 12 or more characters.
-3. Rebuild and try it at `/locked/client-notes/`, then commit `src/locked/` and push.
+   The password is saved to `private/client-notes.password.txt`. Copy it into a password manager, then delete that file.
+   To choose your own instead, leave out `--generate` and type it twice when asked (in PowerShell or Windows Terminal). It must be 16+ characters, about 80+ bits, with no names or common words.
+3. Rebuild, try it at `/locked/client-notes/`, then commit `src/locked/` and push.
+
+How strong it is:
+
+- AES-256-GCM, with the key made from the password by PBKDF2-SHA256 (1,000,000 rounds, random salt). A generated password is about 140 bits: guessing it is not possible in practice.
+- The encrypted file is public, so anyone can try passwords offline with no limit. The password is the only thing protecting the page. Never reuse one.
+
+What protects you from mistakes:
+
+- The script refuses weak passwords, a source file inside `src/` or tracked by git, empty files, and images that are not inline. It decrypts the result once before writing it.
+- `scripts/check-code-blocks.cjs` (rule 9) fails if a page in `src/locked/` is not a valid encrypted page, has readable text outside the encrypted part, or has extra files. It also fails if anything from `private/` is in git.
+- The pre-commit hook refuses to commit files from `private/`.
 
 Rules:
 
 - The title, hint and URL are public. Keep them generic.
-- The encrypted file is public, so a weak password can be guessed offline. Use a long one.
 - Locked pages are `noindex` and left out of every list, the RSS feed, the sitemap and `llms.txt`.
 - Images must be inline (`data:` URIs). A normal file in `media/` would be public.
-- To change the content or password, run the command again with the same slug. Anyone who already saved the old version can still open it with the old password, so treat a password as permanent once pushed.
-- Never put the password in a commit, a chat or a file.
+- To change the content or password, run the command again with the same slug. Old versions stay in git history and still open with the old password, so a pushed password can't be taken back.
+- The page locks again when the visitor leaves it or presses "Lock again".
+- Back up `private/` yourself. Git does not, on purpose.
+- Never put a password in a commit, a chat or a file inside the repo (except the git-ignored `private/`).

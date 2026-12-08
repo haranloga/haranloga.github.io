@@ -713,19 +713,30 @@ document.addEventListener("DOMContentLoaded", () => {
     const out = root.querySelector("[data-locked-content]");
     const lock = root.querySelector("[data-locked-lock]");
     const submit = form.querySelector("button");
-    let payload;
-    try { payload = JSON.parse(root.querySelector("[data-locked-payload]").textContent); } catch (e) { payload = null; }
+    let payload = null;
+    try {
+        const p = JSON.parse(root.querySelector("[data-locked-payload]").textContent);
+        // Only the format scripts/protect.cjs writes, with sane bounds
+        if (p && p.v === 1 && Number.isInteger(p.i) && p.i >= 100000 && p.i <= 10000000 && [p.s, p.iv, p.ct].every((x) => typeof x === "string" && /^[A-Za-z0-9+/]+=*$/.test(x))) payload = p;
+    } catch (e) { payload = null; }
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
     const fail = (msg) => { err.textContent = msg; err.hidden = false; };
+    let busy = false;
 
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (busy) return;
         err.hidden = true;
-        if (!payload || !window.crypto || !crypto.subtle) return fail("This browser can't unlock the page. Open it over https in a current browser.");
+        if (!payload) return fail("This page is damaged and can't be unlocked.");
+        if (!window.isSecureContext || !window.crypto || !crypto.subtle) return fail("This browser can't unlock the page. Open it over https in a current browser.");
+        // Same rules as protect.cjs: Unicode normalised, no stray spaces from mobile keyboards
+        const pw = input.value.normalize("NFC").trim();
+        if (!pw) return fail("Type the password.");
+        busy = true;
         submit.disabled = true;
         submit.textContent = "Unlocking...";
         try {
-            const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(input.value), "PBKDF2", false, ["deriveKey"]);
+            const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
             const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64(payload.s), iterations: payload.i, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
             const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct));
             out.innerHTML = new TextDecoder().decode(plain);
@@ -733,17 +744,24 @@ document.addEventListener("DOMContentLoaded", () => {
             lock.hidden = false;
             form.hidden = true;
             input.value = "";
+            out.focus({ preventScroll: true });
         } catch (x) {
             fail("Wrong password.");
+            input.select();
         }
+        busy = false;
         submit.disabled = false;
         submit.textContent = "Unlock";
     });
-    lock.querySelector("button").addEventListener("click", () => {
+
+    const relock = () => {
         out.innerHTML = "";
         out.hidden = true;
         lock.hidden = true;
         form.hidden = false;
-        input.focus();
-    });
+        input.value = "";
+    };
+    lock.querySelector("button").addEventListener("click", () => { relock(); input.focus(); });
+    // Don't leave the unlocked page in the back/forward cache
+    window.addEventListener("pagehide", relock);
 })();

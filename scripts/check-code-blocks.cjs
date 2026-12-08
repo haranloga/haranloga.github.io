@@ -159,6 +159,35 @@ if (fs.existsSync(startMeta)) {
     }
 }
 
+// 9. Password-protected pages (src/locked/, made by scripts/protect.cjs) hold
+//    only encrypted text, and nothing from private/ is in git
+const lockedDir = path.join(root, "src/locked");
+if (fs.existsSync(lockedDir)) {
+    for (const dir of fs.readdirSync(lockedDir)) {
+        const rel = `src/locked/${dir}`;
+        const full = path.join(lockedDir, dir);
+        if (!fs.statSync(full).isDirectory()) { problems.push(`${rel}  only folders made by scripts/protect.cjs belong in src/locked/`); continue; }
+        const extra = fs.readdirSync(full).filter((f) => f !== "index.html" && f !== "meta.json");
+        if (extra.length) problems.push(`${rel}  has ${extra.join(", ")}, which would be public and unencrypted. Inline it and re-run scripts/protect.cjs`);
+        const page = path.join(full, "index.html");
+        const html = fs.existsSync(page) ? fs.readFileSync(page, "utf8") : "";
+        const m = html.match(/<script type="application\/json" data-locked-payload>([^<]*)<\/script>/);
+        let p = null;
+        try { p = m && JSON.parse(m[1]); } catch (e) { p = null; }
+        if (!p || p.v !== 1 || !(p.i >= 600000) || ![p.s, p.iv, p.ct].every((x) => typeof x === "string" && /^[A-Za-z0-9+/]+=*$/.test(x))) {
+            problems.push(`${rel}  is not a valid encrypted page. Re-create it with scripts/protect.cjs`);
+            continue;
+        }
+        // Everything outside the payload is the template: no prose may sit there
+        const outside = html.replace(m[0], "").replace(/<%[\s\S]*?%>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (outside.length > 400) problems.push(`${rel}  has readable text outside the encrypted part. Re-create it with scripts/protect.cjs`);
+    }
+}
+try {
+    const tracked = require("child_process").execSync("git ls-files private", { cwd: root, encoding: "utf8" }).trim();
+    if (tracked) problems.push(`private/ files are in git (their plain text is public): ${tracked.split("\n").slice(0, 3).join(", ")}. Run: git rm --cached -r private`);
+} catch (e) { /* no git (e.g. a plain download): nothing to check */ }
+
 if (problems.length) {
     console.error(`Code block check failed (${problems.length}):\n`);
     for (const p of problems) console.error("  " + p);

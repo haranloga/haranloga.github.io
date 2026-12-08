@@ -198,4 +198,4 @@ Every fenced code block needs a language, and `scripts/check-code-blocks.cjs` en
 - Always add <img> and <video> with lazy loading
 ## Password-protected pages
 
-`scripts/protect.cjs` encrypts a Markdown/HTML file from `private/` (git-ignored) into `src/locked/<slug>/` (AES-GCM, PBKDF2). The browser decrypts it in `components.js` (`[data-locked]`). Only ciphertext is committed. See WRITING-GUIDE.md section 15. Never commit anything from `private/`, never print a password.
+`scripts/protect.cjs` encrypts a Markdown/HTML file from `private/` (git-ignored) into `src/locked/<slug>/` (AES-256-GCM, PBKDF2-SHA256 1,000,000 rounds; `--generate` makes a 140-bit password in `private/<slug>.password.txt`). The browser decrypts it in `components.js` (`[data-locked]`). Only ciphertext is committed. Guards: weak-password check, rule 9 in check-code-blocks.cjs, and the pre-commit hook blocks `private/`. See WRITING-GUIDE.md section 15. Never commit anything from `private/`, never print or read out a password.

@@ -958,7 +958,7 @@ document.addEventListener("DOMContentLoaded", () => {
 //    moves those entries across. Older versions kept everything in
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
-    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|fc-settings$)/;
+    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|scratch-list$|fc-settings$)/;
     const OPS = new Set(["dump", "put", "info", "export", "import", "restore"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
@@ -1178,7 +1178,27 @@ const LS = (() => {
         a.download = "locked-notes-" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + (name ? "-backup" : "") + ".sqlite3";
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        if (!name) try { localStorage.setItem("backup-last", String(Date.now())); localStorage.removeItem("backup-snooze"); } catch (e) { /* blocked */ }
     }
+    // Backup reminder: kept on this device only (not part of the data a backup holds)
+    const bkNum = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
+    const backupEvery = () => { try { const v = localStorage.getItem("backup-every"); return v === null ? 7 : Math.max(0, +v || 0); } catch (e) { return 7; } };
+    // Days since the last backup when a reminder is due, otherwise 0
+    function backupDue() {
+        const every = backupEvery();
+        if (!every) return 0;
+        const now = Date.now();
+        let last = bkNum("backup-last");
+        if (!last) {
+            last = bkNum("backup-first");
+            if (!last) { try { localStorage.setItem("backup-first", String(now)); } catch (e) { /* blocked */ } return 0; } // the clock starts the first time it is checked
+        }
+        if (now < bkNum("backup-snooze")) return 0;
+        const days = Math.floor((now - last) / 864e5);
+        return days >= every ? days : 0;
+    }
+    const backupSet = (days) => { try { localStorage.setItem("backup-every", String(days)); } catch (e) { /* blocked */ } };
+    const backupSnooze = (days) => { try { localStorage.setItem("backup-snooze", String(Date.now() + days * 864e5)); } catch (e) { /* blocked */ } };
     const swap = async (op, a) => {
         await needDb();
         if (!(await flushAll())) throw Object.assign(new Error("Some recent changes are not saved yet. Try again in a moment."), { code: "PENDING" });
@@ -1191,6 +1211,7 @@ const LS = (() => {
         ready: start,
         status,
         exportFile,
+        backupDue, backupEvery, backupSet, backupSnooze, backupLast: () => bkNum("backup-last"),
         flushAll,
         importFile: async (file) => {
             if (!file || file.size > 256 * 1024 * 1024) throw Object.assign(new Error("That file is too large."), { code: "NOTDB" });
@@ -1281,6 +1302,8 @@ const LS = (() => {
 <dl class="ldb__dl">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>
 <div class="ldb__acts">${db ? `<button type="button" class="lib-tool" data-act="export">Download a copy</button><button type="button" class="lib-tool" data-act="import">Restore from a file...</button>` : ""}${s.persisted === false ? `<button type="button" class="lib-tool" data-act="protect">Keep this data safe</button>` : ""}</div>
 <input type="file" accept=".sqlite3,.sqlite,.db,application/vnd.sqlite3,application/x-sqlite3" hidden data-file>
+<label class="ldb__rem">Remind me to download a copy <select data-rem aria-label="Backup reminder">${[[7, "every week"], [14, "every 2 weeks"], [30, "every month"], [0, "never"]].map(([v, t]) => `<option value="${v}"${LS.backupEvery() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+<p class="ldb__p">${LS.backupLast() ? "Last copy downloaded " + esc(new Date(LS.backupLast()).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "." : "No copy downloaded from this device yet."}</p>
 <p class="ldb__msg" role="status"></p>
 ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ldb__list">${bk}</ul>` : ""}
 <p class="kb-help__note">Highlights and notes are encrypted with your password. Reading progress, flashcards and settings are not. A copy keeps both. Clearing this site's data in the browser removes them, so download a copy now and then.</p>`;
@@ -1307,6 +1330,8 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             }
         });
         body.addEventListener("change", (e) => {
+            const rem = e.target.closest("[data-rem]");
+            if (rem) { LS.backupSet(+rem.value); say(+rem.value ? "You will be reminded " + rem.options[rem.selectedIndex].text + "." : "Reminders are off."); return; }
             const f = e.target.closest("[data-file]");
             if (!f || !f.files[0]) return;
             const file = f.files[0];
@@ -1853,7 +1878,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 <div class="lib-stat"><span class="lib-stat__n">${sum((n) => n.questions)}</span><span class="lib-stat__l">Revise questions</span></div>
 <button type="button" class="lib-stat lib-stat--due" data-due-tile><span class="lib-stat__n" data-due-count>0</span><span class="lib-stat__l">Due for review</span></button>
 </div>
-<div class="lib-tools"><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
+<div class="lib-tools"><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
 </section>
 <div class="lib-search" role="search">
 ${ICON.search}
@@ -2045,6 +2070,31 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
             all.forEach((n) => { urls.push(href(n)); n.chapters.forEach((c) => urls.push(href(n, "", c.slug))); });
             if (window.__offlineSave) window.__offlineSave(urls, offBtn, "library");
         });
+        const nsBtn = $("[data-notes-search]");
+        if (nsBtn) nsBtn.addEventListener("click", () => { if (window.__openNotesSearch) window.__openNotesSearch(); });
+        const scBtn = $("[data-scratch]");
+        if (scBtn) scBtn.addEventListener("click", () => { if (window.__openScratchList) window.__openScratchList(); });
+        if (/^#scratch=/.test(location.hash) && window.__scratchOpen) window.__scratchOpen(location.hash.slice(9));
+        const onScr = () => { if (!scBtn || !scBtn.isConnected) return window.removeEventListener("hashchange", onScr); if (/^#scratch=/.test(location.hash) && window.__scratchOpen) window.__scratchOpen(location.hash.slice(9)); };
+        window.addEventListener("hashchange", onScr);
+        (async () => {
+            const d = LS.backupDue ? LS.backupDue() : 0;
+            if (!d) return;
+            const s = await LS.status().catch(() => null);
+            const tools = $(".lib-tools");
+            if (!s || !(s.rows || s.local) || !tools || !tools.isConnected) return;
+            const b = document.createElement("div");
+            b.className = "lib-backup";
+            b.setAttribute("role", "status");
+            b.innerHTML = `<span>It has been ${d} day${d === 1 ? "" : "s"} since your last backup. Your notes, ink and cards live only on this device.</span><span class="lib-backup__acts"><button type="button" class="lib-tool" data-bk="dl">Download a copy</button><button type="button" class="lib-tool" data-bk="later">Remind me in 3 days</button></span>`;
+            tools.after(b);
+            b.addEventListener("click", async (e) => {
+                const x = e.target.closest("[data-bk]");
+                if (!x) return;
+                if (x.dataset.bk === "later") { LS.backupSnooze(3); b.remove(); return; }
+                try { await LS.exportFile(); b.remove(); if (window.__toast) window.__toast("Copy downloaded. Keep the file somewhere safe."); } catch (err) { if (window.__toast) window.__toast((err && err.message) || "Could not make a copy."); }
+            });
+        })();
         const dataBtn = $("[data-data-dialog]");
         if (dataBtn) dataBtn.addEventListener("click", () => { if (window.__openData) window.__openData(); });
         // Install as an app (Chrome, Edge and Android offer a prompt; iPhone and iPad use Share > Add to Home Screen)
@@ -2212,6 +2262,7 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
             const pages = await Promise.all(list.map((c) => window.__decryptPage(url(c)).then((html) => ({ c, html }))));
             const cards = [];
             pages.forEach(({ c, html }) => { if (html) cards.push(...window.__cardsFrom(new DOMParser().parseFromString(html, "text/html").body, pad(c.n) + " · " + c.title, url(c))); });
+            if (window.__customCards) cards.push(...(await window.__customCards(book).catch(() => [])));
             btn.disabled = false;
             btn.textContent = label;
             if (!btn.isConnected) return;
@@ -2829,19 +2880,23 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         }
         return { id: o.id, k: o.k, c: o.c.toLowerCase(), w: o.w, h: o.h, pts };
     };
+    const NOTE_COLORS = ["#fde68a", "#bbf7d0", "#bae6fd", "#fbcfe8"];
+    const INK_MAX_NOTES = 200;
+    const noteClean = (n) => n && typeof n.id === "string" && /^[a-z0-9]{4,16}$/.test(n.id) && typeof n.t === "string" && Number.isFinite(+n.x) && Number.isFinite(+n.y)
+        ? { id: n.id, h: typeof n.h === "string" && /^[A-Za-z0-9_-]{0,120}$/.test(n.h) ? n.h : "", x: Math.max(0, Math.min(0.95, +n.x)), y: Math.max(-2000, Math.min(200000, +n.y)), w: Math.max(0.12, Math.min(1, +n.w || 0.3)), t: n.t.slice(0, 2000), c: NOTE_COLORS.includes(n.c) ? n.c : NOTE_COLORS[0] } : null;
     async function inkRead(p) {
         const raw = load(inkKey(p), null), key = palKey;
-        if (!raw || !raw.iv || !raw.ct || !key) return [];
+        if (!raw || !raw.iv || !raw.ct || !key) return { s: [], n: [] };
         try {
             const j = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(raw.iv) }, key, b64(raw.ct))));
-            return (Array.isArray(j.s) ? j.s : []).slice(0, INK_MAX_STROKES).map(inkUnpack).filter(Boolean);
-        } catch (e) { return []; } // another key (the page was locked with a new password)
+            return { s: (Array.isArray(j.s) ? j.s : []).slice(0, INK_MAX_STROKES).map(inkUnpack).filter(Boolean), n: (Array.isArray(j.n) ? j.n : []).slice(0, INK_MAX_NOTES).map(noteClean).filter(Boolean) };
+        } catch (e) { return { s: [], n: [] }; } // another key (the page was locked with a new password)
     }
-    async function inkWrite(p, strokes) {
-        if (!strokes.length) { safe(() => LS.removeItem(inkKey(p))); return; }
+    async function inkWrite(p, strokes, notes) {
+        if (!strokes.length && !notes.length) { safe(() => LS.removeItem(inkKey(p))); return; }
         if (!palKey) return;
         const iv = crypto.getRandomValues(new Uint8Array(12));
-        const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, new TextEncoder().encode(JSON.stringify({ v: 1, s: strokes.map(inkPack) })));
+        const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, new TextEncoder().encode(JSON.stringify({ v: 1, s: strokes.map(inkPack), n: notes })));
         save(inkKey(p), { v: 1, iv: toB64(iv), ct: toB64(ct) });
     }
     // Fewer points for the same line (Ramer-Douglas-Peucker, in screen pixels)
@@ -2959,13 +3014,213 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         return out;
     }
 
-    window.__ink = function (box) {
+    // ── My cards, scratch pages and search across my notes ──
+    // This is the reader's own writing, so it is kept encrypted like highlights.
+    // A value that exists but cannot be opened (the page group got a new password)
+    // is never overwritten: reads give nothing and writes stop with a message.
+    async function encRead(k) {
+        const raw = load(k, null);
+        if (!raw) return null;
+        if (!raw.iv || !raw.ct || !palKey) throw new Error("KEY");
+        try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(raw.iv) }, palKey, b64(raw.ct)))); }
+        catch (e) { throw new Error("KEY"); }
+    }
+    const encSafe = (k) => encRead(k).catch(() => null);
+    async function encWrite(k, obj, empty) {
+        if (empty) { safe(() => LS.removeItem(k)); return; }
+        if (!palKey) throw new Error("KEY");
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, new TextEncoder().encode(JSON.stringify(obj)));
+        save(k, { v: 1, iv: toB64(iv), ct: toB64(ct) });
+    }
+    let encQ = Promise.resolve();
+    // Read, change and write one value, one at a time so two quick edits never overwrite each other
+    const encUpdate = (k, fn, isEmpty) => {
+        const job = encQ.then(async () => { const next = fn(await encRead(k)); await encWrite(k, next, isEmpty(next)); return next; });
+        encQ = job.catch(() => {});
+        return job.catch((e) => { if (window.__toast) window.__toast(e && e.message === "KEY" ? "That was saved under a different password, so it was left as it is." : "Could not save that."); return null; });
+    };
+    const IMG_OK = /^data:image\/png;base64,[A-Za-z0-9+\/=]{20,260000}$/;
+    const ccKey = (book) => "ccards:" + book;
+    const ccClean = (a) => (Array.isArray(a) ? a : []).filter((c) => c && typeof c.id === "string" && /^[a-z0-9]{4,10}$/.test(c.id) && typeof c.qt === "string").slice(0, 2000).map((c) => ({ id: c.id, qt: String(c.qt).slice(0, 2000), at: String(c.at || "").slice(0, 4000), img: IMG_OK.test(c.img || "") ? c.img : "", ib: c.ib === "q" ? "q" : "a", where: String(c.where || "").slice(0, 200), href: /^\/locked\/[A-Za-z0-9\/#%_.=-]*$/.test(c.href || "") ? c.href : "", ts: +c.ts || 0 }));
+    const nl2br = (s) => esc(s).replace(/\n/g, "<br>");
+    const ccCard = (c) => {
+        const im = c.img ? '<img class="fc__img" alt="Your sketch" src="' + c.img + '">' : "";
+        return { id: c.id, k: "mine", q: "<p>" + nl2br(c.qt) + "</p>" + (c.ib === "q" ? im : ""), a: (c.at ? "<p>" + nl2br(c.at) + "</p>" : "") + (c.ib === "q" ? "" : im), where: c.where || "My cards", href: c.href || "" };
+    };
+    window.__customCards = async (book) => (okSlug(book) ? ccClean(await encSafe(ccKey(book))) : []).map(ccCard);
+    const pageTitle = () => { const h = document.querySelector("[data-locked-content] h1"); if (!h) return "My cards"; const k = h.cloneNode(true); k.querySelectorAll(".heading-anchor").forEach((x) => x.remove()); return k.textContent.trim().slice(0, 120) || "My cards"; };
+    const bookHere = () => (location.pathname.match(/^\/locked\/([a-z0-9-]+)\//) || [])[1] || "";
+    // The dialog for writing a card by hand. o: { book, qt, at, img, ib, where, href }
+    window.__cardEditor = function (o) {
+        if (!o || !okSlug(o.book) || document.querySelector(".ced")) return;
+        const prev = document.activeElement;
+        const el = document.createElement("div");
+        el.className = "kb-help ldb ced";
+        el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="dialog" aria-modal="true" aria-labelledby="ced-h" tabindex="-1"><div class="kb-help__head"><h2 id="ced-h">Make a flashcard</h2><button type="button" class="fc__x" aria-label="Close">&times;</button></div><div class="ldb__body">
+<label class="ced__l" for="ced-q">Front (the question)</label><textarea id="ced-q" rows="3" maxlength="2000" placeholder="What do you want to remember?"></textarea>
+${o.img && o.ib === "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}">` : ""}
+<label class="ced__l" for="ced-a">Back (the answer)</label><textarea id="ced-a" rows="4" maxlength="4000" placeholder="The answer"></textarea>
+${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}">` : ""}
+<div class="ldb__acts"><button type="button" class="lib-tool" data-act="save">Save card</button></div><p class="ldb__msg" role="status"></p></div></div>`;
+        document.body.appendChild(el);
+        const q = el.querySelector("#ced-q"), a = el.querySelector("#ced-a"), m = el.querySelector(".ldb__msg");
+        q.value = o.qt || ""; a.value = o.at || "";
+        const close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); };
+        const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) el.querySelector('[data-act="save"]').click(); };
+        document.addEventListener("keydown", onKey, true);
+        el.querySelector(".pal__scrim").addEventListener("click", close);
+        el.querySelector(".fc__x").addEventListener("click", close);
+        el.querySelector('[data-act="save"]').addEventListener("click", async () => {
+            const qt = q.value.trim();
+            if (!qt) { m.textContent = "Write the question first."; m.classList.add("is-bad"); q.focus(); return; }
+            if (!a.value.trim() && !o.img) { m.textContent = "Write the answer too."; m.classList.add("is-bad"); a.focus(); return; }
+            const r = await encUpdate(ccKey(o.book), (cur) => { const l = ccClean(cur); l.push({ id: "m" + inkId().slice(0, 7), qt, at: a.value.trim(), img: o.img || "", ib: o.ib === "q" ? "q" : "a", where: o.where || "", href: o.href || "", ts: Date.now() }); return l; }, (l) => !l.length);
+            if (!r) return;
+            close();
+            if (window.__toast) window.__toast("Card saved. It is in this book's flashcards.");
+        });
+        el.querySelector(".ldb__box").focus();
+        (q.value ? a : q).focus();
+    };
+    // Deleting a card of mine (from the deck browser)
+    window.__deleteCustomCard = (book, id) => okSlug(book) ? encUpdate(ccKey(book), (cur) => ccClean(cur).filter((c) => c.id !== id), (l) => !l.length) : null;
+
+    // ── Scratch pages: blank pages to draw and write on, kept in the library ──
+    const SCR = "scratch-list";
+    const scrClean = (a) => (Array.isArray(a) ? a : []).filter((s) => s && typeof s.id === "string" && /^[a-z0-9]{4,16}$/.test(s.id)).slice(0, 500).map((s) => ({ id: s.id, title: String(s.title || "Untitled").slice(0, 120), t: +s.t || 0, hgt: Math.min(60, Math.max(1, +s.hgt || 3)) }));
+    window.__scratchList = async () => scrClean(await encSafe(SCR));
+    const scrUpdate = (fn) => encUpdate(SCR, (cur) => { const l = scrClean(cur); const r = fn(l); return scrClean(r || l); }, (l) => !l.length);
+    window.__scratchNew = async (title) => { const id = "s" + inkId(); const r = await scrUpdate((l) => { l.unshift({ id, title: String(title || "").trim() || "Untitled", t: Date.now(), hgt: 3 }); return l; }); return r ? id : ""; };
+    window.__scratchOpen = async function (id) {
+        if (!/^[a-z0-9]{4,16}$/.test(id || "") || document.querySelector(".scr") || !palKey) return false;
+        const meta = (await window.__scratchList()).find((s) => s.id === id);
+        const host = document.querySelector("[data-locked-content]");
+        if (!meta || !host) return false;
+        const sec = document.createElement("section");
+        sec.className = "scr";
+        sec.innerHTML = `<div class="scr__bar"><button type="button" class="lib-tool" data-s="back">&larr; Library</button><input class="scr__title" type="text" maxlength="120" aria-label="Page title" value="${esc(meta.title)}"><button type="button" class="lib-tool" data-s="more" title="Make the page taller">Add space</button><button type="button" class="lib-tool" data-s="del">Delete</button></div><div class="scr__page" style="min-height:${meta.hgt * 1000}px"></div>`;
+        host.hidden = true;
+        host.after(sec);
+        window.scrollTo(0, 0);
+        const page = sec.querySelector(".scr__page"), path = "/locked/scratch/" + id + "/";
+        const api = window.__ink(page, { path });
+        if (api) api.toggle();
+        const close = (hash) => { if (api) api.cleanup(); sec.remove(); host.hidden = false; window.removeEventListener("hashchange", onHash); if (hash !== false) history.replaceState(null, "", location.pathname + location.search); window.scrollTo(0, 0); };
+        const onHash = () => { if (!/^#scratch=/.test(location.hash)) close(false); };
+        window.addEventListener("hashchange", onHash);
+        history.replaceState(null, "", "#scratch=" + id);
+        sec.addEventListener("click", async (e) => {
+            const b = e.target.closest("[data-s]");
+            if (!b) return;
+            if (b.dataset.s === "back") close();
+            else if (b.dataset.s === "more") { const r = await scrUpdate((l) => { const s = l.find((x) => x.id === id); if (s) s.hgt = Math.min(60, s.hgt + 2); return l; }); const s = r && r.find((x) => x.id === id); if (s) page.style.minHeight = s.hgt * 1000 + "px"; }
+            else if (b.dataset.s === "del") {
+                if (!window.confirm("Delete this scratch page and everything drawn on it? This cannot be undone.")) return;
+                await scrUpdate((l) => l.filter((x) => x.id !== id));
+                safe(() => LS.removeItem(inkKey(path)));
+                close();
+            }
+        });
+        const ti = sec.querySelector(".scr__title");
+        ti.addEventListener("change", () => { const t = ti.value.trim() || "Untitled"; ti.value = t; scrUpdate((l) => { const s = l.find((x) => x.id === id); if (s) { s.title = t; s.t = Date.now(); } return l; }); });
+        return true;
+    };
+
+    // ── Search across my notes: highlights, notes, cards, sticky notes and scratch pages ──
+    // Matching happens in memory after each item is opened with the key. No readable
+    // index is ever written to the device, so what is stored stays encrypted.
+    async function gatherNotes() {
+        const out = [];
+        const lib = await libData().catch(() => null);
+        const names = new Map();
+        if (lib) lib.notebooks.forEach((n) => { if (!n || !okSlug(n.slug)) return; names.set("/locked/" + n.slug + "/", String(n.title || n.slug)); (Array.isArray(n.chapters) ? n.chapters : []).forEach((c) => { if (c && okSlug(c.slug)) names.set("/locked/" + n.slug + "/" + c.slug + "/", String(n.title || n.slug) + " \u203a " + String(c.title || c.slug)); }); });
+        const nameOf = (p) => names.get(p) || p.replace(/^\/locked\//, "").replace(/\/$/, "").replace(/\//g, " \u203a ");
+        for (const k of LS.keys()) {
+            if (k.startsWith("hl:")) {
+                const p = k.slice(3);
+                (await hlRead(p)).forEach((h) => out.push({ kind: "Highlight", text: h.q, note: h.note, page: nameOf(p), href: p + "#hl-" + h.id }));
+            } else if (k.startsWith("ccards:")) {
+                const doc = await encSafe(k);
+                ccClean(doc).forEach((c) => out.push({ kind: "Card", text: c.qt, note: c.at, page: c.where || "My cards", href: c.href || "" }));
+            } else if (k.startsWith("ink:")) {
+                const p = k.slice(4), doc = await encSafe(k);
+                (doc && Array.isArray(doc.n) ? doc.n : []).forEach((n) => { if (n && typeof n.t === "string" && n.t.trim()) out.push({ kind: "Sticky note", text: n.t, note: "", page: p.startsWith("/locked/scratch/") ? "Scratch page" : nameOf(p), href: p.startsWith("/locked/scratch/") ? "/locked/#scratch=" + p.split("/")[3] : p }); });
+            }
+        }
+        (await window.__scratchList()).forEach((s) => out.push({ kind: "Scratch page", text: s.title, note: "", page: "Library", href: "/locked/#scratch=" + s.id }));
+        return out;
+    }
+    const markHtml = (text, toks) => {
+        let h = esc(text);
+        toks.forEach((x) => { h = h.replace(new RegExp("(" + reEsc(esc(x)) + ")", "gi"), "\u0001$1\u0002"); });
+        return h.replace(/\u0001/g, "<mark>").replace(/\u0002/g, "</mark>");
+    };
+    const snippet = (t, toks) => { const low = t.toLowerCase(); let i = -1; for (const x of toks) { i = low.indexOf(x); if (i >= 0) break; } const a = Math.max(0, i - 70); return (a ? "\u2026" : "") + t.slice(a, a + 220) + (t.length > a + 220 ? "\u2026" : ""); };
+    window.__openScratchList = async function () {
+        if (!palKey || document.querySelector(".scl")) return;
+        const prev = document.activeElement;
+        const el = document.createElement("div");
+        el.className = "kb-help ldb scl";
+        el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="dialog" aria-modal="true" aria-labelledby="scl-h" tabindex="-1"><div class="kb-help__head"><h2 id="scl-h">Scratch pages</h2><button type="button" class="fc__x" aria-label="Close">&times;</button></div><div class="ldb__body"><p class="ldb__p">Blank pages for diagrams and working-out. Draw with the pen, add sticky notes. They are encrypted and part of your backup.</p><form class="scl__new"><input type="text" maxlength="120" placeholder="Name a new page" aria-label="Name of the new page"><button type="submit" class="lib-tool">New page</button></form><ul class="ldb__list scl__list"></ul></div></div>`;
+        document.body.appendChild(el);
+        const list = el.querySelector(".scl__list");
+        const close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); };
+        const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+        document.addEventListener("keydown", onKey, true);
+        el.querySelector(".pal__scrim").addEventListener("click", close);
+        el.querySelector(".fc__x").addEventListener("click", close);
+        const open = (id) => { close(); window.__scratchOpen(id); };
+        el.querySelector("form").addEventListener("submit", async (e) => { e.preventDefault(); const id = await window.__scratchNew(e.target.querySelector("input").value); if (id) open(id); });
+        list.addEventListener("click", (e) => { const a = e.target.closest("[data-id]"); if (a) { e.preventDefault(); open(a.dataset.id); } });
+        const items = await window.__scratchList();
+        if (!el.isConnected) return;
+        list.innerHTML = items.length ? items.map((s) => `<li><a href="#scratch=${s.id}" data-id="${s.id}"><span><b>${esc(s.title)}</b><small>${s.t ? esc(new Date(s.t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })) : ""}</small></span></a></li>`).join("") : '<li class="ldb__p">No scratch pages yet.</li>';
+        el.querySelector("input").focus();
+    };
+    window.__openNotesSearch = async function () {
+        if (!palKey || document.querySelector(".nsr")) return;
+        const prev = document.activeElement;
+        const el = document.createElement("div");
+        el.className = "kb-help ldb nsr";
+        el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="dialog" aria-modal="true" aria-labelledby="nsr-h" tabindex="-1"><div class="kb-help__head"><h2 id="nsr-h">Search my notes</h2><button type="button" class="fc__x" aria-label="Close">&times;</button></div><div class="ldb__body"><input type="search" class="nsr__in" placeholder="Search highlights, notes, cards and sticky notes" aria-label="Search my notes" autocomplete="off" spellcheck="false"><p class="ldb__msg" role="status">Opening your notes...</p><ul class="nsr__list"></ul></div></div>`;
+        document.body.appendChild(el);
+        const input = el.querySelector("input"), list = el.querySelector(".nsr__list"), m = el.querySelector(".ldb__msg");
+        const close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); };
+        const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+        document.addEventListener("keydown", onKey, true);
+        el.querySelector(".pal__scrim").addEventListener("click", close);
+        el.querySelector(".fc__x").addEventListener("click", close);
+        input.focus();
+        let items = [];
+        const draw = () => {
+            const toks = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+            if (!toks.length) { list.innerHTML = ""; m.textContent = items.length ? items.length + " item" + (items.length === 1 ? "" : "s") + " to search. Type a word." : "Nothing saved yet. Highlights, notes, cards and sticky notes will show up here."; return; }
+            const hits = items.map((it) => {
+                const hay = (it.text + " " + it.note + " " + it.page).toLowerCase();
+                if (!toks.every((x) => hay.includes(x))) return null;
+                let s = 0;
+                toks.forEach((x) => { s += hay.split(x).length - 1; if (it.text.toLowerCase().includes(x)) s += 2; });
+                if (hay.includes(toks.join(" "))) s += 5;
+                return { it, s };
+            }).filter(Boolean).sort((a, b) => b.s - a.s).slice(0, 80);
+            m.textContent = hits.length ? hits.length + " result" + (hits.length === 1 ? "" : "s") + (hits.length === 80 ? " (showing the best 80)" : "") : "Nothing found.";
+            list.innerHTML = hits.map(({ it }) => `<li><a${it.href ? ` href="${esc(it.href)}"` : ""}><span class="nsr__k">${esc(it.kind)}</span> <span class="nsr__t">${markHtml(snippet(it.text, toks), toks)}</span>${it.note ? `<span class="nsr__n">${markHtml(snippet(it.note, toks), toks)}</span>` : ""}<span class="nsr__p">${esc(it.page)}</span></a></li>`).join("");
+        };
+        input.addEventListener("input", draw);
+        try { items = await gatherNotes(); } catch (e) { items = []; }
+        if (!el.isConnected) return;
+        draw();
+    };
+
+    window.__ink = function (box, opt) {
         if (!box || document.querySelector(".ink-ui")) return null;
-        const path = hlPath();
+        opt = opt || {};
+        const path = opt.path || hlPath();
         const HEAD = "h1[id], h2[id], h3[id], h4[id]";
         const prefs = Object.assign({ tool: "pen", snap: true, pen: { c: "#ef4444", w: 3 }, hl: { c: "#facc15", w: 18 } }, load("ink-prefs", {}));
-        if (prefs.tool === "level") prefs.tool = "pen";
-        let strokes = [], undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
+        if (!["pen", "hl", "erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen";
+        let strokes = [], notes = [], sel = new Set(), undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
         let size = 0; // characters of the packed strokes, to hold the page under its limit
         const sizeOf = (s) => JSON.stringify(inkPack(s)).length;
 
@@ -2979,10 +3234,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         ui.className = "ink-ui";
         ui.innerHTML = `<button type="button" class="ink-fab" data-i="toggle" aria-pressed="false" aria-label="Pen mode" title="Write and draw on this page">${PEN_ICON()}<span>Pen</span></button>
 <div class="ink-bar" role="toolbar" aria-label="Pen tools" hidden>
-<div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). The S Pen button or eraser end also erases">${ERASE_ICON()}</button></div>
+<div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). The S Pen button or eraser end also erases">${ERASE_ICON()}</button><button type="button" data-tool="lasso" aria-label="Select" title="Select (L). Circle strokes to move, recolour, delete or turn into a card">${LASSO_ICON()}</button><button type="button" data-tool="note" aria-label="Sticky note" title="Sticky note (T). Tap the page to add one">${NOTE_ICON()}</button></div>
+<div class="ink-grp ink-selgrp" role="group" aria-label="Selection" hidden><button type="button" data-i="seldel">Delete</button><button type="button" data-i="selcard" title="Turn the selected drawing into a flashcard">Card</button><button type="button" data-i="selnone">Deselect</button></div>
 <div class="ink-grp ink-colors" role="group" aria-label="Colour">${INK_COLORS.concat(["#facc15"]).map((c) => `<button type="button" class="ink-sw" data-c="${c}" style="--sw:${c}" aria-label="Colour ${c}"></button>`).join("")}<label class="ink-sw ink-sw--custom" title="Pick any colour"><input type="color" aria-label="Custom colour" value="#ef4444"></label></div>
 <label class="ink-grp ink-size" title="Thickness"><span class="ink-dot" aria-hidden="true"></span><input type="range" min="1" max="24" step="0.5" value="3" aria-label="Thickness"></label>
 <div class="ink-grp"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button></div>
+<div class="ink-grp"><button type="button" data-i="pagecard" title="Turn what you drew on screen into a flashcard">Card</button></div>
 <div class="ink-grp"><button type="button" data-i="undo" aria-label="Undo" title="Undo (Ctrl+Z)">&#8630;</button><button type="button" data-i="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button><button type="button" data-i="clear" aria-label="Clear this page's ink" title="Clear this page's ink">Clear</button></div>
 <button type="button" class="ink-done" data-i="toggle" aria-label="Done">Done</button>
 <p class="ink-msg" role="status"></p>
@@ -3018,36 +3275,36 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             dirty = true;
         };
         const widthAt = (s, p) => (s.k === "h" ? s.w : s.w * (0.35 + 1.3 * p));
-        function drawStroke(s) {
-            const top = headTop(s.h);
-            const P = s.pts.map((q) => toScreen(s, q, top));
-            ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = s.c; ctx.fillStyle = s.c;
+        function drawStroke(s, g, P0) {
+            g = g || ctx;
+            const P = P0 || s.pts.map((q) => toScreen(s, q, headTop(s.h)));
+            g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = s.c; g.fillStyle = s.c;
             if (s.k === "h") {
-                ctx.globalAlpha = 0.38;
-                ctx.lineWidth = s.w;
-                ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]);
-                for (let i = 1; i < P.length - 1; i++) ctx.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
-                if (P.length > 1) ctx.lineTo(P[P.length - 1][0], P[P.length - 1][1]); else ctx.lineTo(P[0][0] + 0.01, P[0][1]);
-                ctx.stroke(); ctx.globalAlpha = 1;
+                g.globalAlpha = 0.38;
+                g.lineWidth = s.w;
+                g.beginPath(); g.moveTo(P[0][0], P[0][1]);
+                for (let i = 1; i < P.length - 1; i++) g.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
+                if (P.length > 1) g.lineTo(P[P.length - 1][0], P[P.length - 1][1]); else g.lineTo(P[0][0] + 0.01, P[0][1]);
+                g.stroke(); g.globalAlpha = 1;
                 return;
             }
-            if (P.length === 1) { ctx.beginPath(); ctx.arc(P[0][0], P[0][1], widthAt(s, s.pts[0][2]) / 2, 0, 7); ctx.fill(); return; }
+            if (P.length === 1) { g.beginPath(); g.arc(P[0][0], P[0][1], widthAt(s, s.pts[0][2]) / 2, 0, 7); g.fill(); return; }
             // Straight edges (a snapped shape) stay sharp; handwriting is drawn as smooth curves
             if (P.some((q, i) => i && Math.hypot(q[0] - P[i - 1][0], q[1] - P[i - 1][1]) > 30)) {
-                ctx.lineWidth = widthAt(s, 0.5);
-                ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]);
-                for (let i = 1; i < P.length; i++) ctx.lineTo(P[i][0], P[i][1]);
-                ctx.stroke();
+                g.lineWidth = widthAt(s, 0.5);
+                g.beginPath(); g.moveTo(P[0][0], P[0][1]);
+                for (let i = 1; i < P.length; i++) g.lineTo(P[i][0], P[i][1]);
+                g.stroke();
                 return;
             }
             // Curves between the midpoints of neighbouring points, each as wide as the pressure there
             for (let i = 1; i < P.length; i++) {
                 const from = i > 1 ? [(P[i - 1][0] + P[i][0]) / 2, (P[i - 1][1] + P[i][1]) / 2] : P[0];
                 const to = i < P.length - 1 ? [(P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2] : P[i];
-                ctx.lineWidth = widthAt(s, (s.pts[i - 1][2] + s.pts[i][2]) / 2);
-                ctx.beginPath(); ctx.moveTo(from[0], from[1]);
-                ctx.quadraticCurveTo(P[i][0], P[i][1], to[0], to[1]);
-                ctx.stroke();
+                g.lineWidth = widthAt(s, (s.pts[i - 1][2] + s.pts[i][2]) / 2);
+                g.beginPath(); g.moveTo(from[0], from[1]);
+                g.quadraticCurveTo(P[i][0], P[i][1], to[0], to[1]);
+                g.stroke();
             }
         }
         // Strokes that touch the screen right now
@@ -3062,18 +3319,187 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (!box.isConnected) return cleanup();
             if (dirty) measure();
             ctx.clearRect(0, 0, cv.width, cv.height);
-            strokes.forEach((s) => { if (visible(s)) drawStroke(s); });
+            strokes.forEach((s) => {
+                if (!visible(s)) return;
+                const mv = cur && cur.move && sel.has(s.id);
+                if (mv) { ctx.save(); ctx.translate(cur.dx, cur.dy); }
+                drawStroke(s);
+                if (mv) ctx.restore();
+            });
             if (cur && cur.s) drawStroke(cur.s);
+            if (sel.size) { const bb = selBox(); if (bb) { const mx = cur && cur.move ? cur.dx : 0, my = cur && cur.move ? cur.dy : 0; ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.lineWidth = 1.5; ctx.strokeRect(bb[0] + mx, bb[1] + my, bb[2] - bb[0], bb[3] - bb[1]); ctx.restore(); } }
+            if (cur && cur.lasso && cur.lasso.length > 1) { ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.fillStyle = "rgba(120,160,255,.10)"; ctx.lineWidth = 1.5; ctx.beginPath(); cur.lasso.forEach((q, k) => (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
+            placeNotes();
             if (cur && cur.level) { const [a, b, x, y] = cur.level; ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.fillStyle = "rgba(120,160,255,.10)"; ctx.lineWidth = 1.5; ctx.fillRect(Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)); ctx.strokeRect(Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)); ctx.restore(); }
             if (cur && cur.erase && cur.at) { ctx.strokeStyle = "rgba(128,128,128,.9)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cur.at[0], cur.at[1], ERASE_R, 0, 7); ctx.stroke(); }
         }
         function schedule() { if (!raf) raf = requestAnimationFrame(paint); }
 
+        // ── Selection, sticky notes and cards ──
+        const penKey = () => (prefs.tool === "hl" ? "hl" : "pen");
+        const selBox = () => {
+            let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            strokes.forEach((s) => { if (!sel.has(s.id)) return; const top = headTop(s.h); s.pts.forEach((q) => { const [X, Y] = toScreen(s, q, top); x0 = Math.min(x0, X - s.w / 2); x1 = Math.max(x1, X + s.w / 2); y0 = Math.min(y0, Y - s.w / 2); y1 = Math.max(y1, Y + s.w / 2); }); });
+            return x0 > x1 ? null : [x0 - 6, y0 - 6, x1 + 6, y1 + 6];
+        };
+        const inPoly = (x, y, poly) => { let r = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) r = !r; } return r; };
+        function pickLasso(poly) {
+            let len = 0;
+            for (let i = 1; i < poly.length; i++) len += Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]);
+            if (len < 12) { const hit = strokes.filter((s) => visible(s) && nearStroke(s, poly[0][0], poly[0][1], 10)).pop(); sel = new Set(hit ? [hit.id] : []); }
+            else sel = new Set(strokes.filter((s) => { if (!visible(s)) return false; const top = headTop(s.h); let n = 0; s.pts.forEach((q) => { const [X, Y] = toScreen(s, q, top); if (inPoly(X, Y, poly)) n++; }); return n / s.pts.length >= 0.5; }).map((s) => s.id));
+            say(sel.size ? sel.size + " selected. Drag to move, pick a colour to recolour." : "Nothing selected. Circle some ink.");
+            refresh(); schedule();
+        }
+        // Changes some strokes (move, recolour) so that it can be undone
+        function changeStrokes(ids, fn) {
+            const before = [], after = [];
+            strokes = strokes.map((s) => { if (!ids.has(s.id)) return s; const n = fn(s); before.push(s); after.push(n); return n; });
+            if (!after.length) return;
+            size = strokes.reduce((a, s) => a + sizeOf(s), 0);
+            undo.push({ t: "mod", before, after }); redo = [];
+            persist(); schedule(); refresh();
+        }
+        function commitMove(dx0, dy0) {
+            if (dirty) measure();
+            const W = boxR.width, sl = strokes.filter((s) => sel.has(s.id));
+            if (!sl.length || Math.abs(dx0) + Math.abs(dy0) < 2) { schedule(); return; }
+            let minX = 1e9, maxX = -1e9, minY = 1e9;
+            sl.forEach((s) => { const t = headTop(s.h); s.pts.forEach((q) => { minX = Math.min(minX, q[0] * W); maxX = Math.max(maxX, q[0] * W); minY = Math.min(minY, t + q[1]); }); });
+            const dx = Math.max(-minX, Math.min(W - maxX, dx0)), dy = Math.max(headTop("") - minY, dy0);
+            changeStrokes(sel, (s) => {
+                const t = headTop(s.h), P = s.pts.map((q) => [q[0] * W + dx, t + q[1] + dy, q[2]]), a = headAt(P[0][1]);
+                return Object.assign({}, s, { h: a.id, pts: P.map((q) => [Math.max(0, Math.min(1, q[0] / W)), q[1] - a.top, q[2]]) });
+            });
+        }
+        const deleteSel = () => {
+            const ss = strokes.filter((s) => sel.has(s.id));
+            if (!ss.length) return;
+            strokes = strokes.filter((s) => !sel.has(s.id)); sel = new Set();
+            size = strokes.reduce((a, s) => a + sizeOf(s), 0);
+            undo.push({ t: "del", ss }); redo = [];
+            persist(); schedule(); refresh();
+        };
+        const recolor = (col) => changeStrokes(sel, (s) => Object.assign({}, s, { c: col.toLowerCase() }));
+        // Sticky notes: small text boxes anchored like strokes (a heading and a width fraction)
+        const notesLayer = document.createElement("div");
+        notesLayer.className = "ink-notes";
+        document.body.appendChild(notesLayer);
+        const noteEls = new Map();
+        const noteById = (id) => notes.find((n) => n.id === id);
+        function noteEl(n) {
+            let el = noteEls.get(n.id);
+            if (el) return el;
+            el = document.createElement("div");
+            el.className = "ink-note";
+            el.dataset.id = n.id;
+            el.innerHTML = '<div class="ink-note__bar"><button type="button" class="ink-note__dot" aria-label="Change colour"></button><span class="ink-note__grip" aria-hidden="true"></span><button type="button" class="ink-note__x" aria-label="Delete note">&times;</button></div><textarea aria-label="Sticky note" maxlength="2000" rows="3" placeholder="Write here"></textarea>';
+            el.querySelector("textarea").value = n.t;
+            notesLayer.appendChild(el);
+            noteEls.set(n.id, el);
+            return el;
+        }
+        function placeNotes() {
+            if (dirty) measure();
+            const have = new Set(notes.map((n) => n.id));
+            noteEls.forEach((el, id) => { if (!have.has(id)) { el.remove(); noteEls.delete(id); } });
+            notes.forEach((n) => {
+                const el = noteEl(n), top = headTop(n.h) + n.y - window.scrollY, left = boxR.left + n.x * boxR.width;
+                el.style.setProperty("--nc", n.c);
+                el.style.width = Math.max(110, n.w * boxR.width) + "px";
+                el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+                el.hidden = top > window.innerHeight + 40 || top < -400;
+            });
+        }
+        let noteSave = 0;
+        const saveSoon = () => { clearTimeout(noteSave); noteSave = setTimeout(persist, 500); };
+        function addNote(x, y) {
+            if (notes.length >= INK_MAX_NOTES) { say("This page has as many sticky notes as it can hold."); return; }
+            if (dirty) measure();
+            const pageY = y + window.scrollY, a = headAt(pageY);
+            const n = { id: inkId(), h: a.id, x: Math.max(0, Math.min(0.7, (x - boxR.left) / boxR.width)), y: pageY - a.top, w: 0.3, t: "", c: NOTE_COLORS[notes.length % NOTE_COLORS.length] };
+            notes.push(n); undo.push({ t: "nadd", n }); redo = [];
+            prefs.tool = "pen"; savePrefs();
+            persist(); placeNotes(); refresh();
+            const ta = noteEl(n).querySelector("textarea");
+            ta.focus({ preventScroll: true });
+        }
+        notesLayer.addEventListener("input", (e) => { const el = e.target.closest(".ink-note"), n = el && noteById(el.dataset.id); if (n && e.target.matches("textarea")) { n.t = e.target.value.slice(0, 2000); saveSoon(); } });
+        notesLayer.addEventListener("click", (e) => {
+            const el = e.target.closest(".ink-note"), n = el && noteById(el.dataset.id);
+            if (!n) return;
+            if (e.target.closest(".ink-note__x")) {
+                if (n.t.trim() && !window.confirm("Delete this sticky note?")) return;
+                notes = notes.filter((x) => x.id !== n.id); undo.push({ t: "ndel", n }); redo = [];
+                persist(); placeNotes(); refresh();
+            } else if (e.target.closest(".ink-note__dot")) { n.c = NOTE_COLORS[(NOTE_COLORS.indexOf(n.c) + 1) % NOTE_COLORS.length]; persist(); placeNotes(); }
+        });
+        // Moving a note by its top bar, and sizing it with the corner
+        let drag = null;
+        notesLayer.addEventListener("pointerdown", (e) => {
+            const el = e.target.closest(".ink-note");
+            if (!el) return;
+            if (e.target.closest(".ink-note__bar") && !e.target.closest("button")) {
+                const r = el.getBoundingClientRect();
+                drag = { el, id: el.dataset.id, ox: e.clientX - r.left, oy: e.clientY - r.top, pid: e.pointerId };
+                try { e.target.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+                e.preventDefault();
+            }
+        });
+        notesLayer.addEventListener("pointermove", (e) => { if (drag && drag.pid === e.pointerId) drag.el.style.transform = `translate(${Math.round(e.clientX - drag.ox)}px, ${Math.round(e.clientY - drag.oy)}px)`; });
+        const endDrag = (e) => {
+            if (!drag || drag.pid !== e.pointerId) return;
+            const d = drag; drag = null;
+            const n = noteById(d.id);
+            if (!n) return;
+            if (dirty) measure();
+            const pageY = e.clientY - d.oy + window.scrollY, a = headAt(pageY);
+            n.h = a.id; n.y = pageY - a.top; n.x = Math.max(0, Math.min(0.95, (e.clientX - d.ox - boxR.left) / boxR.width));
+            persist(); placeNotes();
+        };
+        notesLayer.addEventListener("pointerup", endDrag);
+        notesLayer.addEventListener("pointercancel", endDrag);
+        notesLayer.addEventListener("pointerup", (e) => {
+            const el = e.target.closest(".ink-note"), n = el && noteById(el.dataset.id);
+            if (!n || drag) return;
+            const w = Math.max(0.12, Math.min(1, el.offsetWidth / boxR.width));
+            if (Math.abs(w - n.w) > 0.01) { n.w = w; persist(); }
+        });
+        // A picture of some ink, to put on a flashcard
+        function renderPng(ss) {
+            if (dirty) measure();
+            const W = boxR.width;
+            let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, pad = 0;
+            ss.forEach((s) => { const t = headTop(s.h); pad = Math.max(pad, s.w); s.pts.forEach((q) => { const X = q[0] * W, Y = t + q[1]; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }); });
+            const m = 16 + pad; x0 -= m; y0 -= m; x1 += m; y1 += m;
+            const bg = getComputedStyle(document.body).backgroundColor || "#1b1d23";
+            let sc = Math.min(1, 900 / Math.max(x1 - x0, y1 - y0));
+            for (let tries = 0; tries < 3; tries++, sc *= 0.7) {
+                const cw = Math.max(40, Math.round((x1 - x0) * sc)), ch = Math.max(40, Math.round((y1 - y0) * sc)), cc = document.createElement("canvas");
+                cc.width = cw; cc.height = ch;
+                const g = cc.getContext("2d");
+                g.fillStyle = bg; g.fillRect(0, 0, cw, ch);
+                ss.forEach((s) => { const t = headTop(s.h), P = s.pts.map((q) => [(q[0] * W - x0) * sc, (t + q[1] - y0) * sc]); drawStroke(Object.assign({}, s, { w: Math.max(0.6, s.w * sc) }), g, P); });
+                const url = cc.toDataURL("image/png");
+                if (url.length < 240000) return url;
+            }
+            return "";
+        }
+        function inkCard(ss) {
+            const book = bookHere();
+            if (!book || opt.path) { say("Cards belong to a book. Open a page of a book or notebook to make one."); return; }
+            if (!ss.length) { say("Draw something first, or select a drawing with the lasso."); return; }
+            const img = renderPng(ss);
+            if (!img) { say("That drawing is too big for a card. Select a smaller part."); return; }
+            const a = headAt(ss[0].h ? headTop(ss[0].h) : headTop(""));
+            window.__cardEditor({ book, qt: "", at: "", img, ib: "a", where: pageTitle(), href: path + (a && a.id ? "#" + a.id : "") });
+        }
+
         // ── Pointer input ──
         const ERASE_R = 14;
         let penAt = 0, pan = null;
         const toolNow = (e) => ((e.buttons & 32) || e.button === 5 || (e.pointerType === "pen" && (e.buttons & 2)) ? "erase" : prefs.tool);
-        const stat = () => `${strokes.length} stroke${strokes.length === 1 ? "" : "s"}`;
+        const stat = () => `${strokes.length} stroke${strokes.length === 1 ? "" : "s"}${notes.length ? `, ${notes.length} note${notes.length === 1 ? "" : "s"}` : ""}`;
         function point(e) {
             const pageY = e.clientY + window.scrollY;
             if (!cur.anchor) { const h = headAt(pageY); cur.anchor = h; }
@@ -3120,8 +3546,15 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const tool = toolNow(e);
             try { cv.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
             if (leveling) { cur = { id: e.pointerId, level: [e.clientX, e.clientY, e.clientX, e.clientY] }; schedule(); return; }
+            if (tool === "lasso") {
+                const bb = sel.size ? selBox() : null;
+                if (bb && e.clientX >= bb[0] && e.clientX <= bb[2] && e.clientY >= bb[1] && e.clientY <= bb[3]) cur = { id: e.pointerId, move: true, from: [e.clientX, e.clientY], dx: 0, dy: 0 };
+                else { sel = new Set(); cur = { id: e.pointerId, lasso: [[e.clientX, e.clientY]] }; refresh(); }
+                schedule(); return;
+            }
+            if (tool === "note") { addNote(e.clientX, e.clientY); return; }
             if (tool === "erase") { cur = { id: e.pointerId, erase: true, at: [e.clientX, e.clientY] }; eraseAt(e.clientX, e.clientY); schedule(); return; }
-            const t = prefs[tool];
+            const t = prefs[tool === "hl" ? "hl" : "pen"];
             cur = { id: e.pointerId, s: { id: inkId(), k: tool === "hl" ? "h" : "p", c: t.c, w: t.w, h: "", pts: [] }, anchor: null, raw: [], holdAt: [e.clientX, e.clientY], hold: 0, snapped: "" };
             const q = point(e);
             cur.raw.push(q);
@@ -3136,6 +3569,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             e.preventDefault();
             const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
             if (cur.level) { cur.level[2] = e.clientX; cur.level[3] = e.clientY; schedule(); return; }
+            if (cur.move) { cur.dx = e.clientX - cur.from[0]; cur.dy = e.clientY - cur.from[1]; schedule(); return; }
+            if (cur.lasso) { cur.lasso.push([e.clientX, e.clientY]); schedule(); return; }
             if (cur.snapped) { if (cur.snapped === "line") { cur.raw = [cur.raw[0], point(e)]; cur.s.pts = cur.raw.slice(); schedule(); } return; } // a snapped line follows the pen
             if (cur.erase) { (evs.length ? evs : [e]).forEach((ev) => eraseAt(ev.clientX, ev.clientY)); cur.at = [e.clientX, e.clientY]; schedule(); return; }
             (evs.length ? evs : [e]).forEach((ev) => {
@@ -3173,6 +3608,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const c = cur;
             cur = null;
             clearTimeout(c.hold);
+            if (c.lasso) { pickLasso(c.lasso); return; }
+            if (c.move) { commitMove(c.dx, c.dy); return; }
             if (c.level) {
                 leveling = false; refresh();
                 const [a, b, x, y] = c.level, rx0 = Math.min(a, x), rx1 = Math.max(a, x), ry0 = Math.min(b, y), ry1 = Math.max(b, y);
@@ -3209,16 +3646,17 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         cv.addEventListener("lostpointercapture", finish);
 
         // ── Saving ──
-        const persist = () => { const snap = strokes.slice(); writing = writing.then(() => inkWrite(path, snap)).catch(() => {}); };
-        const reload = () => inkRead(path).then((l) => { if (!box.isConnected) return; strokes = l; size = l.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
+        const persist = () => { const snap = strokes.slice(), nsnap = notes.map((n) => Object.assign({}, n)); writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
+        const reload = () => inkRead(path).then((d) => { if (!box.isConnected) return; strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
-            if (e.key === inkKey(path) && !cur) reload(); // drawn in another tab
+            if (e.key === inkKey(path) && !cur && !notesLayer.contains(document.activeElement)) reload(); // drawn in another tab
         };
         window.addEventListener("storage", onStore);
 
         // ── Undo, redo, clear ──
         function apply(a, back) {
+            if (a.t === "nadd" || a.t === "ndel") { const put = (a.t === "nadd") !== back; if (put) { if (!notes.some((x) => x.id === a.n.id)) notes.push(a.n); } else notes = notes.filter((x) => x.id !== a.n.id); return; }
             if (a.t === "mod") { const from = back ? a.after : a.before, to = back ? a.before : a.after, m = new Map(from.map((s, i) => [s.id, to[i]])); strokes = strokes.map((s) => m.get(s.id) || s); size = strokes.reduce((n, s) => n + sizeOf(s), 0); return; }
             const add = (a.t === "add") !== back; // true: put strokes in
             const ss = a.t === "add" ? [a.s] : a.ss;
@@ -3238,7 +3676,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         // ── Toolbar ──
         function refresh() {
             ui.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === prefs.tool)));
-            const t = prefs[prefs.tool === "erase" ? "pen" : prefs.tool];
+            const t = prefs[penKey()];
+            ui.querySelector(".ink-selgrp").hidden = !sel.size;
             ui.querySelectorAll(".ink-sw[data-c]").forEach((b) => b.setAttribute("aria-pressed", String(prefs.tool !== "erase" && b.dataset.c.toLowerCase() === t.c.toLowerCase())));
             ui.classList.toggle("is-erase", prefs.tool === "erase");
             ui.querySelector('[data-i="snap"]').setAttribute("aria-pressed", String(!!prefs.snap));
@@ -3251,11 +3690,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             ui.querySelector('[data-i="undo"]').disabled = !undo.length;
             ui.querySelector('[data-i="redo"]').disabled = !redo.length;
             ui.querySelector('[data-i="clear"]').disabled = !strokes.length;
-            say(on ? (leveling ? "Drag a box round the writing to level it" : stat()) : "");
+            ui.querySelector('[data-i="pagecard"]').hidden = !!opt.path;
+            say(on ? (sel.size ? sel.size + " selected. Drag to move, pick a colour to recolour." : leveling ? "Drag a box round the writing to level it" : prefs.tool === "note" ? "Tap the page to put a sticky note there" : prefs.tool === "lasso" && !sel.size ? "Circle ink to select it" : stat()) : "");
         }
         function setOn(v) {
             on = v;
-            if (!v) leveling = false;
+            if (!v) { leveling = false; sel = new Set(); }
             bar.hidden = !v;
             fab.hidden = v;
             fab.setAttribute("aria-pressed", String(v));
@@ -3267,8 +3707,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         ui.addEventListener("click", (e) => {
             const b = e.target.closest("button");
             if (!b) return;
-            if (b.dataset.tool) { prefs.tool = b.dataset.tool; savePrefs(); refresh(); }
-            else if (b.dataset.c) { if (prefs.tool === "erase") prefs.tool = "pen"; prefs[prefs.tool === "hl" ? "hl" : "pen"].c = b.dataset.c; savePrefs(); refresh(); }
+            if (b.dataset.tool) { prefs.tool = b.dataset.tool; if (prefs.tool !== "lasso") sel = new Set(); savePrefs(); refresh(); schedule(); }
+            else if (b.dataset.c) { if (sel.size) { recolor(b.dataset.c); return; } if (["erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].c = b.dataset.c; savePrefs(); refresh(); }
+            else if (b.dataset.i === "seldel") deleteSel();
+            else if (b.dataset.i === "selnone") { sel = new Set(); refresh(); schedule(); }
+            else if (b.dataset.i === "selcard") inkCard(strokes.filter((s) => sel.has(s.id)));
+            else if (b.dataset.i === "pagecard") inkCard(strokes.filter(visible));
             else if (b.dataset.i === "toggle") setOn(!on);
             else if (b.dataset.i === "snap") { prefs.snap = !prefs.snap; savePrefs(); refresh(); }
             else if (b.dataset.i === "level") { leveling = !leveling; refresh(); say(leveling ? "Drag a box round the writing to level it" : stat()); }
@@ -3276,22 +3720,23 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             else if (b.dataset.i === "redo") doRedo();
             else if (b.dataset.i === "clear") doClear();
         });
-        custom.addEventListener("input", () => { if (prefs.tool === "erase") prefs.tool = "pen"; prefs[prefs.tool === "hl" ? "hl" : "pen"].c = custom.value; savePrefs(); refresh(); });
-        range.addEventListener("input", () => { if (prefs.tool === "erase") prefs.tool = "pen"; prefs[prefs.tool === "hl" ? "hl" : "pen"].w = +range.value; savePrefs(); refresh(); });
+        custom.addEventListener("input", () => { if (sel.size) { recolor(custom.value); return; } if (["erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].c = custom.value; savePrefs(); refresh(); });
+        range.addEventListener("input", () => { if (["erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].w = +range.value; savePrefs(); refresh(); });
         const onKey = (e) => {
             if (!on) return;
             if (!box.isConnected) return cleanup();
             const a = document.activeElement;
             if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "range" && a.type !== "color") return;
             const mod = e.ctrlKey || e.metaKey;
-            if (e.key === "Escape" && !document.querySelector(".kb-help, .pal, .fc")) { e.preventDefault(); setOn(false); }
+            if (e.key === "Escape" && !document.querySelector(".kb-help, .pal, .fc")) { e.preventDefault(); if (sel.size) { sel = new Set(); refresh(); schedule(); } else setOn(false); }
+            else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) { e.preventDefault(); deleteSel(); }
             else if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
             else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
-            else if (!mod && !e.altKey && /^[bhe]$/i.test(e.key)) { prefs.tool = { b: "pen", h: "hl", e: "erase" }[e.key.toLowerCase()]; savePrefs(); refresh(); }
+            else if (!mod && !e.altKey && /^[bhelt]$/i.test(e.key)) { prefs.tool = { b: "pen", h: "hl", e: "erase", l: "lasso", t: "note" }[e.key.toLowerCase()]; if (prefs.tool !== "lasso") sel = new Set(); savePrefs(); refresh(); schedule(); }
         };
         document.addEventListener("keydown", onKey);
         const onResize = () => { if (!box.isConnected) return cleanup(); if (on) fit(); dirty = true; schedule(); };
-        const onScroll = () => { if (on || strokes.length) schedule(); };
+        const onScroll = () => { if (on || strokes.length || notes.length) schedule(); };
         window.addEventListener("resize", onResize);
         window.addEventListener("scroll", onScroll, { passive: true });
         let ro = null;
@@ -3306,7 +3751,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             window.removeEventListener("storage", onStore);
             if (ro) ro.disconnect();
             document.documentElement.classList.remove("ink-on");
-            cv.remove(); ui.remove();
+            clearTimeout(noteSave);
+            cv.remove(); ui.remove(); notesLayer.remove();
         }
         fit();
         reload();
@@ -3315,6 +3761,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     };
     const PEN_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
     const HL_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>';
+    const LASSO_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20c-2-.5-3-2-3-3.5C4 13 8 11 12 11s8 1.8 8 4.5S16.5 20 12 20c-1.5 0-3-.2-4-.6"/><path d="M12 11C8.5 11 6 9 6 6.5S8.5 3 12 3s6 1 6 3.5S15.5 11 12 11Z" stroke-dasharray="3 2"/></svg>';
+    const NOTE_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14a1 1 0 0 1 1 1v10l-6 6H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 20v-5a1 1 0 0 1 1-1h5"/></svg>';
     const ERASE_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>';
 
     // Sets up selecting, marking, notes and the lists in opt.slots
@@ -3409,7 +3857,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const m = document.getElementById("hl-" + id);
             if (!h || !m) return;
             popId = id;
-            pop.innerHTML = `<p class="hl-pop__q">${esc(clip(h.q, 180))}</p><label class="sr-only" for="hl-note">Note</label><textarea id="hl-note" rows="3" maxlength="2000" placeholder="Add a note (optional)">${esc(h.note)}</textarea><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="save">Save</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button><button type="button" class="btn btn-ghost hl-pop__del" data-act="del">Remove</button></div>`;
+            pop.innerHTML = `<p class="hl-pop__q">${esc(clip(h.q, 180))}</p><label class="sr-only" for="hl-note">Note</label><textarea id="hl-note" rows="3" maxlength="2000" placeholder="Add a note (optional)">${esc(h.note)}</textarea><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="save">Save</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button><button type="button" class="btn btn-ghost" data-act="card" title="Turn this into a flashcard">Make card</button><button type="button" class="btn btn-ghost hl-pop__del" data-act="del">Remove</button></div>`;
             pop.hidden = false;
             place(pop, m.getBoundingClientRect(), true);
             pop.querySelector("textarea").focus({ preventScroll: true });
@@ -3423,6 +3871,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (b.dataset.act === "save") { h.note = pop.querySelector("textarea").value.trim().slice(0, 2000); persist(); miss = paint(box, list); drawLists(); pop.hidden = true; }
             else if (b.dataset.act === "del") { list = list.filter((x) => x.id !== h.id); persist(); miss = paint(box, list); drawLists(); pop.hidden = true; }
             else if (b.dataset.act === "copy") copyText(h.q + (h.note ? "\n\nNote: " + h.note : ""), b);
+            else if (b.dataset.act === "card") {
+                const note = pop.querySelector("textarea").value.trim();
+                pop.hidden = true;
+                window.__cardEditor({ book: bookHere(), qt: note, at: h.q, ib: "a", where: pageTitle(), href: hlPath() + "#hl-" + h.id });
+            }
         });
         pop.addEventListener("keydown", (e) => {
             if (e.key === "Escape") { e.stopPropagation(); closePop(); }
@@ -3500,6 +3953,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         if (cur && cur !== "cheatsheet") E.push({ k: "act", t: "Exam mode", sub: "Timer, checklist and commands for this one", href: "/locked/cheatsheet/#exam=" + cur });
         else E.push({ k: "act", t: "Exam mode", sub: "Timer, checklist and commands", href: "/locked/cheatsheet/#exam" });
         if (document.querySelector(".locked__cards")) E.push({ k: "act", t: "Flashcards", sub: "The revise questions on this page", run: () => { const b = document.querySelector(".locked__cards"); if (b) b.click(); } });
+        E.push({ k: "act", t: "Search my notes", sub: "Highlights, notes, cards and sticky notes", run: () => window.__openNotesSearch && window.__openNotesSearch() });
+        E.push({ k: "act", t: "Scratch pages", sub: "Blank pages to draw and write on", run: () => window.__openScratchList && window.__openScratchList() });
         E.push({ k: "act", t: "Keyboard shortcuts", sub: "Press ? any time", run: () => openHelp() });
         E.push({ k: "act", t: "Lock", sub: "Lock now and forget the key on this device", run: () => window.__lockedLockNow && window.__lockedLockNow() });
         document.querySelectorAll("[data-locked-content] h2[id], [data-locked-content] h3[id]").forEach((h) => { const t = headText(h); if (t) E.push({ k: "here", t, sub: "", href: "#" + encodeURIComponent(h.id) }); });
@@ -3736,7 +4191,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const FSRS_W = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
     const FSRS_F = 19 / 81; // retrievability R = (1 + F * t / S) ^ -0.5
     const LEECH = 6;
-    const KINDS = { q: "Revise", cmd: "Command", code: "Code", table: "Table", cloze: "Fill in" };
+    const KINDS = { q: "Revise", cmd: "Command", code: "Code", table: "Table", cloze: "Fill in", mine: "My card" };
     const clampN = (x, a, b) => Math.min(b, Math.max(a, x));
     const cardId = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
     const cardsKey = (slug) => "cards:" + slug;
@@ -3754,7 +4209,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             revPerDay: clampN(Number.isFinite(parseInt(s.revPerDay, 10)) ? parseInt(s.revPerDay, 10) : 200, 0, 5000),
             ret: [0.8, 0.85, 0.9, 0.95].includes(+s.ret) ? +s.ret : 0.9,
             exam: /^\d{4}-\d{2}-\d{2}$/.test(s.exam || "") ? s.exam : "",
-            kinds: { q: k.q !== 0, cmd: k.cmd !== 0, code: k.code !== 0, table: k.table !== 0, cloze: k.cloze !== 0 },
+            kinds: { q: k.q !== 0, cmd: k.cmd !== 0, code: k.code !== 0, table: k.table !== 0, cloze: k.cloze !== 0, mine: k.mine !== 0 },
         };
     };
     const saveSettings = (set) => save("fc-settings", { newPerDay: set.newPerDay, revPerDay: set.revPerDay, ret: set.ret, exam: set.exam, kinds: Object.fromEntries(Object.entries(set.kinds).map(([a, b]) => [a, b ? 1 : 0])) });
@@ -4119,7 +4574,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             body.innerHTML = `<div class="fc__bt"><input type="search" class="fc__search" placeholder="Search cards" value="${esc(bq.q)}" aria-label="Search cards"><select data-bf aria-label="State">${["all", "new", "due", "learning", "mature", "leech", "suspended"].map((s) => `<option value="${s}"${bq.f === s ? " selected" : ""}>${s === "all" ? "All states" : s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select><select data-bk aria-label="Type"><option value="all">All types</option>${Object.keys(KINDS).map((k) => `<option value="${k}"${bq.k === k ? " selected" : ""}>${KINDS[k]}</option>`).join("")}</select></div><p class="fc__note">${rows.length} card${rows.length === 1 ? "" : "s"}</p><div class="fc__rows">${rows.slice(0, bq.more).map((c) => {
                 const p = prog[c.id], st = stateOf(c);
                 const info = !reviewed(c) ? "New" : st === "suspended" ? "Suspended" : (p.due <= Date.now() ? "Due now" : "Due " + when(p.due)) + " · " + (p.l || 0) + " lapse" + (p.l === 1 ? "" : "s");
-                return `<div class="fc__row" data-id="${c.id}"><div class="fc__row__t"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span> ${esc(plainOf(c.q).slice(0, 140))}<small>${esc(c.where)} · ${info}</small></div><div class="fc__row__b"><button type="button" class="cs-linkbtn" data-rowdo="open">Open ↗</button><button type="button" class="cs-linkbtn" data-rowdo="sus">${st === "suspended" ? "Unsuspend" : "Suspend"}</button>${reviewed(c) ? '<button type="button" class="cs-linkbtn" data-rowdo="reset">Reset</button>' : ""}</div></div>`;
+                return `<div class="fc__row" data-id="${c.id}"><div class="fc__row__t"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span> ${esc(plainOf(c.q).slice(0, 140))}<small>${esc(c.where)} · ${info}</small></div><div class="fc__row__b">${c.href ? '<button type="button" class="cs-linkbtn" data-rowdo="open">Open ↗</button>' : ""}${c.k === "mine" ? '<button type="button" class="cs-linkbtn" data-rowdo="cdel">Delete</button>' : ""}<button type="button" class="cs-linkbtn" data-rowdo="sus">${st === "suspended" ? "Unsuspend" : "Suspend"}</button>${reviewed(c) ? '<button type="button" class="cs-linkbtn" data-rowdo="reset">Reset</button>' : ""}</div></div>`;
             }).join("")}</div>${rows.length > bq.more ? '<p class="fc__more"><button type="button" class="btn btn-ghost" data-rowdo="more">Show more</button></p>' : ""}`;
         }
         // Stats
@@ -4233,6 +4688,14 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
                 if (w === "open") { opts.cur = c.id; deck = [c]; i = 0; openNotes(); return; }
                 if (w === "sus") { const p = prog[c.id] || {}; if (p.x) delete p.x; else p.x = 1; if (!reviewed(c) && !p.x) delete prog[c.id]; else prog[c.id] = p; persist(); return browse(); }
                 if (w === "reset") { delete prog[c.id]; persist(); return browse(); }
+                if (w === "cdel") {
+                    if (!window.confirm("Delete this card? Its review history goes too.")) return;
+                    Promise.resolve(window.__deleteCustomCard(slug, c.id)).then(() => {
+                        delete prog[c.id]; persist();
+                        const k = cards.findIndex((x) => x.id === c.id); if (k >= 0) cards.splice(k, 1);
+                        byId.delete(c.id); deck = deck.filter((x) => x.id !== c.id); browse();
+                    });
+                }
                 return;
             }
             const b = t.closest("[data-do]"); if (b && foot.contains(b)) act(b.dataset.do);
@@ -4488,7 +4951,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // page group); a page under another password keeps its own key
         const m = location.pathname.match(/^\/locked\/[a-z0-9-]+\//);
         if (!m) return;
-        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]))) || [];
+        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "scratch-list" || k.startsWith("ink:/locked/scratch/"))) || [];
         for (const name of names) {
             const v = safe(() => JSON.parse(LS.getItem(name)));
             if (!v || !v.iv || !v.ct) continue;
@@ -4674,10 +5137,11 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             fb.className = "btn btn-ghost locked__cards";
             const label = () => { const due = window.__cardsDue ? window.__cardsDue(itemSlug) : 0; fb.textContent = "Flashcards (" + deckNow.length + ")" + (due ? " · " + due + " due" : ""); };
             label();
-            const openDeck = (resume) => {
+            const openDeck = async (resume) => {
                 const h1 = out.querySelector("h1");
                 const name = h1 ? [...h1.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim() : "";
-                window.__flashcards(itemSlug, name || itemSlug, window.__cardsFrom(out, ""), false, label, { scope: null, resume });
+                const mine = window.__customCards ? await window.__customCards(itemSlug).catch(() => []) : [];
+                window.__flashcards(itemSlug, name || itemSlug, window.__cardsFrom(out, "").concat(mine), false, label, { scope: null, resume });
             };
             fb.addEventListener("click", () => openDeck(null));
             window.__fcLaunch = (r) => { if (r && r.slug === itemSlug) openDeck(r); };
@@ -4790,7 +5254,8 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         document.documentElement.classList.remove("mindmap-open");
         document.querySelectorAll(".img-zoom").forEach((o) => o.remove());
         if (window.__studyLocked) window.__studyLocked();
-        document.querySelectorAll(".hl-tool, .hl-pop, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv").forEach((o) => o.remove());
+        document.querySelectorAll(".hl-tool, .hl-pop, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr").forEach((o) => o.remove());
+        out.hidden = false; // a scratch page hides the library while it is open
         document.documentElement.classList.remove("ink-on");
         document.documentElement.classList.remove("fc-open");
         out.innerHTML = "";

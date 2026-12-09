@@ -43,6 +43,9 @@ async function page(req, url) {
 async function asset(req, e) {
     const c = await caches.open(ASSETS);
     const hit = await c.match(req);
+    // The database engine files (about 1.6 MB) change only when replaced on purpose, so no re-download on every start.
+    // db-worker.js is ours and keeps the normal refresh.
+    if (hit && /^\/vendor\/sqlite\/sqlite3\.(mjs|wasm)$/.test(new URL(req.url).pathname)) return hit;
     const net = fetch(req).then(async (r) => {
         if (r.ok && r.type === "basic") {
             // Drop older versions of the same file (style.css?v=old)

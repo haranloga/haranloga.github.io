@@ -958,7 +958,7 @@ document.addEventListener("DOMContentLoaded", () => {
 //    moves those entries across. Older versions kept everything in
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
-    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|scratch-list$|fc-settings$)/;
+    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|rough:|scratch-list$|fc-settings$)/;
     const OPS = new Set(["dump", "put", "info", "export", "import", "restore"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
@@ -3088,10 +3088,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 
     // ── Scratch pages: blank pages to draw and write on, kept in the library ──
     const SCR = "scratch-list";
-    const scrClean = (a) => (Array.isArray(a) ? a : []).filter((s) => s && typeof s.id === "string" && /^[a-z0-9]{4,16}$/.test(s.id)).slice(0, 500).map((s) => ({ id: s.id, title: String(s.title || "Untitled").slice(0, 120), t: +s.t || 0, hgt: Math.min(60, Math.max(1, +s.hgt || 3)) }));
+    const BGS = ["dots", "blank", "lines", "grid"];
+    const BG_NAME = { dots: "Dots", blank: "Blank", lines: "Lines", grid: "Grid" };
+    const scrClean = (a) => (Array.isArray(a) ? a : []).filter((s) => s && typeof s.id === "string" && /^[a-z0-9]{4,16}$/.test(s.id)).slice(0, 500).map((s) => ({ id: s.id, title: String(s.title || "Untitled").slice(0, 120), t: +s.t || 0, hgt: Math.min(60, Math.max(1, +s.hgt || 6)), bg: ["dots", "blank", "lines", "grid"].includes(s.bg) ? s.bg : "dots" }));
     window.__scratchList = async () => scrClean(await encSafe(SCR));
     const scrUpdate = (fn) => encUpdate(SCR, (cur) => { const l = scrClean(cur); const r = fn(l); return scrClean(r || l); }, (l) => !l.length);
-    window.__scratchNew = async (title) => { const id = "s" + inkId(); const r = await scrUpdate((l) => { l.unshift({ id, title: String(title || "").trim() || "Untitled", t: Date.now(), hgt: 3 }); return l; }); return r ? id : ""; };
+    window.__scratchNew = async (title) => { const id = "s" + inkId(); const r = await scrUpdate((l) => { l.unshift({ id, title: String(title || "").trim() || "Untitled", t: Date.now(), hgt: 6, bg: "dots" }); return l; }); return r ? id : ""; };
     window.__scratchOpen = async function (id) {
         if (!/^[a-z0-9]{4,16}$/.test(id || "") || document.querySelector(".scr") || !palKey) return false;
         const meta = (await window.__scratchList()).find((s) => s.id === id);
@@ -3099,7 +3101,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (!meta || !host) return false;
         const sec = document.createElement("section");
         sec.className = "scr";
-        sec.innerHTML = `<div class="scr__bar"><button type="button" class="lib-tool" data-s="back">&larr; Library</button><input class="scr__title" type="text" maxlength="120" aria-label="Page title" value="${esc(meta.title)}"><button type="button" class="lib-tool" data-s="more" title="Make the page taller">Add space</button><button type="button" class="lib-tool" data-s="del">Delete</button></div><div class="scr__page" style="min-height:${meta.hgt * 1000}px"></div>`;
+        sec.innerHTML = `<div class="scr__bar"><button type="button" class="lib-tool" data-s="back">&larr; Library</button><input class="scr__title" type="text" maxlength="120" aria-label="Page title" value="${esc(meta.title)}"><button type="button" class="lib-tool" data-s="bg" title="Change the paper style">Paper: ${BG_NAME[meta.bg]}</button><button type="button" class="lib-tool" data-s="more" title="Make the page taller">Add space</button><button type="button" class="lib-tool" data-s="del">Delete</button></div><div class="scr__page" data-bg="${meta.bg}" style="min-height:${meta.hgt * 1000}px"></div>`;
         host.hidden = true;
         host.after(sec);
         window.scrollTo(0, 0);
@@ -3114,6 +3116,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const b = e.target.closest("[data-s]");
             if (!b) return;
             if (b.dataset.s === "back") close();
+            else if (b.dataset.s === "bg") { const r = await scrUpdate((l) => { const s = l.find((x) => x.id === id); if (s) s.bg = BGS[(BGS.indexOf(s.bg) + 1) % BGS.length]; return l; }); const s = r && r.find((x) => x.id === id); if (s) { page.dataset.bg = s.bg; b.textContent = "Paper: " + BG_NAME[s.bg]; } }
             else if (b.dataset.s === "more") { const r = await scrUpdate((l) => { const s = l.find((x) => x.id === id); if (s) s.hgt = Math.min(60, s.hgt + 2); return l; }); const s = r && r.find((x) => x.id === id); if (s) page.style.minHeight = s.hgt * 1000 + "px"; }
             else if (b.dataset.s === "del") {
                 if (!window.confirm("Delete this scratch page and everything drawn on it? This cannot be undone.")) return;
@@ -3136,6 +3139,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const names = new Map();
         if (lib) lib.notebooks.forEach((n) => { if (!n || !okSlug(n.slug)) return; names.set("/locked/" + n.slug + "/", String(n.title || n.slug)); (Array.isArray(n.chapters) ? n.chapters : []).forEach((c) => { if (c && okSlug(c.slug)) names.set("/locked/" + n.slug + "/" + c.slug + "/", String(n.title || n.slug) + " \u203a " + String(c.title || c.slug)); }); });
         const nameOf = (p) => names.get(p) || p.replace(/^\/locked\//, "").replace(/\/$/, "").replace(/\//g, " \u203a ");
+        const sheetOf = new Map();
+        for (const k of LS.keys()) {
+            if (!k.startsWith("rough:")) continue;
+            const p = k.slice(6);
+            roughClean(await encSafe(k)).sheets.forEach((s) => { sheetOf.set(s.id, { p, title: s.title }); out.push({ kind: "Rough paper", text: s.title, note: "", page: nameOf(p), href: p + "#rough=" + s.id }); });
+        }
         for (const k of LS.keys()) {
             if (k.startsWith("hl:")) {
                 const p = k.slice(3);
@@ -3145,7 +3154,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 ccClean(doc).forEach((c) => out.push({ kind: "Card", text: c.qt, note: c.at, page: c.where || "My cards", href: c.href || "" }));
             } else if (k.startsWith("ink:")) {
                 const p = k.slice(4), doc = await encSafe(k);
-                (doc && Array.isArray(doc.n) ? doc.n : []).forEach((n) => { if (n && typeof n.t === "string" && n.t.trim()) out.push({ kind: "Sticky note", text: n.t, note: "", page: p.startsWith("/locked/scratch/") ? "Scratch page" : nameOf(p), href: p.startsWith("/locked/scratch/") ? "/locked/#scratch=" + p.split("/")[3] : p }); });
+                const ro = p.startsWith("/locked/rough/"), ri = ro ? sheetOf.get(p.split("/")[3]) : null;
+                (doc && Array.isArray(doc.n) ? doc.n : []).forEach((n) => { if (n && typeof n.t === "string" && n.t.trim()) out.push({ kind: "Sticky note", text: n.t, note: "", page: ro ? (ri ? nameOf(ri.p) + " › " + ri.title : "Rough paper") : p.startsWith("/locked/scratch/") ? "Scratch page" : nameOf(p), href: ro ? (ri ? ri.p + "#rough=" + p.split("/")[3] : "") : p.startsWith("/locked/scratch/") ? "/locked/#scratch=" + p.split("/")[3] : p }); });
             }
         }
         (await window.__scratchList()).forEach((s) => out.push({ kind: "Scratch page", text: s.title, note: "", page: "Library", href: "/locked/#scratch=" + s.id }));
@@ -3172,10 +3182,19 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         el.querySelector(".fc__x").addEventListener("click", close);
         const open = (id) => { close(); window.__scratchOpen(id); };
         el.querySelector("form").addEventListener("submit", async (e) => { e.preventDefault(); const id = await window.__scratchNew(e.target.querySelector("input").value); if (id) open(id); });
+        el.addEventListener("click", (e) => { if (e.target.closest(".scl__rough a")) close(); });
         list.addEventListener("click", (e) => { const a = e.target.closest("[data-id]"); if (a) { e.preventDefault(); open(a.dataset.id); } });
         const items = await window.__scratchList();
         if (!el.isConnected) return;
         list.innerHTML = items.length ? items.map((s) => `<li><a href="#scratch=${s.id}" data-id="${s.id}"><span><b>${esc(s.title)}</b><small>${s.t ? esc(new Date(s.t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })) : ""}</small></span></a></li>`).join("") : '<li class="ldb__p">No scratch pages yet.</li>';
+        // Rough paper: every chapter's sheets, so none gets lost
+        const sheets = [];
+        for (const k of LS.keys()) if (k.startsWith("rough:")) { const p = k.slice(6); roughClean(await encSafe(k)).sheets.forEach((s) => sheets.push({ p, s })); }
+        if (sheets.length && el.isConnected) {
+            const lib = await libData().catch(() => null), names = new Map();
+            if (lib) lib.notebooks.forEach((n) => { if (n && okSlug(n.slug)) (Array.isArray(n.chapters) ? n.chapters : []).forEach((ch) => { if (ch && okSlug(ch.slug)) names.set("/locked/" + n.slug + "/" + ch.slug + "/", String(n.title || n.slug) + " › " + String(ch.title || ch.slug)); }); });
+            if (el.isConnected) list.insertAdjacentHTML("afterend", '<h3 class="scl__h">Rough paper in chapters</h3><ul class="scl__list scl__rough">' + sheets.map(({ p, s }) => `<li><a href="${esc(p)}#rough=${s.id}"><span><b>${esc(s.title)}${s.done ? " ✓" : ""}</b><small>${esc(names.get(p) || p)}</small></span></a></li>`).join("") + "</ul>");
+        }
         el.querySelector("input").focus();
     };
     window.__openNotesSearch = async function () {
@@ -3213,10 +3232,18 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         draw();
     };
 
+    let inkUid = 0;
     window.__ink = function (box, opt) {
-        if (!box || document.querySelector(".ink-ui")) return null;
         opt = opt || {};
+        const scr = opt.scroller || null; // a panel that scrolls on its own (rough paper) instead of the window
+        if (!box || document.querySelector(scr ? ".ink-ui--panel" : ".ink-ui:not(.ink-ui--panel)")) return null;
         const path = opt.path || hlPath();
+        const uid = ++inkUid;
+        const sY = () => (scr ? scr.scrollTop : window.scrollY);
+        const vRect = () => { if (!scr) return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }; const r = scr.getBoundingClientRect(); return { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) }; };
+        let view = vRect();
+        const toPageY = (cy) => cy - view.top + sY();
+        const toClientY = (py) => py - sY() + view.top;
         const HEAD = "h1[id], h2[id], h3[id], h4[id]";
         const prefs = Object.assign({ tool: "pen", snap: true, pen: { c: "#ef4444", w: 3 }, hl: { c: "#facc15", w: 18 } }, load("ink-prefs", {}));
         if (!["pen", "hl", "erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen";
@@ -3226,12 +3253,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 
         // ── Layers ──
         const cv = document.createElement("canvas");
-        cv.className = "ink-cv";
+        cv.className = "ink-cv" + (scr ? " ink-cv--panel" : "");
         cv.setAttribute("aria-hidden", "true");
         document.body.appendChild(cv);
         const ctx = cv.getContext("2d");
         const ui = document.createElement("div");
-        ui.className = "ink-ui";
+        ui.className = "ink-ui" + (scr ? " ink-ui--panel" : "");
         ui.innerHTML = `<button type="button" class="ink-fab" data-i="toggle" aria-pressed="false" aria-label="Pen mode" title="Write and draw on this page">${PEN_ICON()}<span>Pen</span></button>
 <div class="ink-bar" role="toolbar" aria-label="Pen tools" hidden>
 <div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). The S Pen button or eraser end also erases">${ERASE_ICON()}</button><button type="button" data-tool="lasso" aria-label="Select" title="Select (L). Circle strokes to move, recolour, delete or turn into a card">${LASSO_ICON()}</button><button type="button" data-tool="note" aria-label="Sticky note" title="Sticky note (T). Tap the page to add one">${NOTE_ICON()}</button></div>
@@ -3244,7 +3271,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 <button type="button" class="ink-done" data-i="toggle" aria-label="Done">Done</button>
 <p class="ink-msg" role="status"></p>
 </div>`;
-        document.body.appendChild(ui);
+        (opt.uiHost || document.body).appendChild(ui);
         const bar = ui.querySelector(".ink-bar"), fab = ui.querySelector(".ink-fab"), range = ui.querySelector('input[type="range"]'), custom = ui.querySelector('input[type="color"]'), msg = ui.querySelector(".ink-msg");
         const say = (t) => { msg.textContent = t; };
         const savePrefs = () => save("ink-prefs", prefs);
@@ -3253,25 +3280,29 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         // Headings are the anchors; their page positions are measured once per layout
         let heads = [], boxR = { left: 0, width: 1 }, dirty = true;
         const measure = () => {
+            view = vRect();
             const r = box.getBoundingClientRect();
             boxR = { left: r.left, width: Math.max(1, r.width) };
-            heads = [...box.querySelectorAll(HEAD)].map((el) => ({ id: el.id, top: el.getBoundingClientRect().top + window.scrollY })).sort((a, b) => a.top - b.top);
-            const topOfBox = r.top + window.scrollY;
+            heads = [...box.querySelectorAll(HEAD)].map((el) => ({ id: el.id, top: toPageY(el.getBoundingClientRect().top) })).sort((a, b) => a.top - b.top);
+            const topOfBox = toPageY(r.top);
             heads.unshift({ id: "", top: topOfBox });
             dirty = false;
         };
         const headTop = (id) => { if (dirty) measure(); if (!id) return heads[0].top; const h = heads.find((x) => x.id === id); return h ? h.top : heads[0].top; };
         const headAt = (pageY) => { if (dirty) measure(); let h = heads[0]; for (const x of heads) { if (x.top <= pageY) h = x; else break; } return h; };
         // Page position of a stored point
-        const toScreen = (s, q, top) => [boxR.left + q[0] * boxR.width, top + q[1] - window.scrollY];
-        const layout = () => { dirty = true; schedule(); };
+        const toScreen = (s, q, top) => [boxR.left + q[0] * boxR.width, toClientY(top + q[1])];
+        const layout = () => { dirty = true; if (scr) fit(); schedule(); };
 
         // ── Drawing ──
         const fit = () => {
-            const dpr = Math.min(3, window.devicePixelRatio || 1), w = window.innerWidth, h = window.innerHeight;
+            view = vRect();
+            const dpr = Math.min(3, window.devicePixelRatio || 1), w = view.width, h = view.height;
             cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+            cv.style.left = view.left + "px"; cv.style.top = view.top + "px";
             cv.style.width = w + "px"; cv.style.height = h + "px";
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.setTransform(dpr, 0, 0, dpr, -view.left * dpr, -view.top * dpr); // drawing stays in page-client coordinates
+            if (scr) { const s = notesLayer.style; s.left = view.left + "px"; s.top = view.top + "px"; s.width = w + "px"; s.height = h + "px"; s.overflow = "hidden"; }
             dirty = true;
         };
         const widthAt = (s, p) => (s.k === "h" ? s.w : s.w * (0.35 + 1.3 * p));
@@ -3311,14 +3342,15 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const visible = (s) => {
             const top = headTop(s.h);
             let y0 = 1e9, y1 = -1e9;
-            for (const q of s.pts) { const y = top + q[1] - window.scrollY; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-            return y1 + s.w > -10 && y0 - s.w < window.innerHeight + 10;
+            for (const q of s.pts) { const y = toClientY(top + q[1]); if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            return y1 + s.w > view.top - 10 && y0 - s.w < view.top + view.height + 10;
         };
         function paint() {
             raf = 0;
             if (!box.isConnected) return cleanup();
+            view = vRect();
             if (dirty) measure();
-            ctx.clearRect(0, 0, cv.width, cv.height);
+            ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.restore();
             strokes.forEach((s) => {
                 if (!visible(s)) return;
                 const mv = cur && cur.move && sel.has(s.id);
@@ -3383,7 +3415,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const recolor = (col) => changeStrokes(sel, (s) => Object.assign({}, s, { c: col.toLowerCase() }));
         // Sticky notes: small text boxes anchored like strokes (a heading and a width fraction)
         const notesLayer = document.createElement("div");
-        notesLayer.className = "ink-notes";
+        notesLayer.className = "ink-notes" + (scr ? " ink-notes--panel" : "");
         document.body.appendChild(notesLayer);
         const noteEls = new Map();
         const noteById = (id) => notes.find((n) => n.id === id);
@@ -3404,11 +3436,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const have = new Set(notes.map((n) => n.id));
             noteEls.forEach((el, id) => { if (!have.has(id)) { el.remove(); noteEls.delete(id); } });
             notes.forEach((n) => {
-                const el = noteEl(n), top = headTop(n.h) + n.y - window.scrollY, left = boxR.left + n.x * boxR.width;
+                const el = noteEl(n), top = toClientY(headTop(n.h) + n.y), left = boxR.left + n.x * boxR.width;
                 el.style.setProperty("--nc", n.c);
                 el.style.width = Math.max(110, n.w * boxR.width) + "px";
-                el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
-                el.hidden = top > window.innerHeight + 40 || top < -400;
+                el.style.transform = `translate(${Math.round(left - view.left)}px, ${Math.round(top - view.top)}px)`;
+                el.hidden = top > view.top + view.height + 40 || top < view.top - 400;
             });
         }
         let noteSave = 0;
@@ -3416,7 +3448,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         function addNote(x, y) {
             if (notes.length >= INK_MAX_NOTES) { say("This page has as many sticky notes as it can hold."); return; }
             if (dirty) measure();
-            const pageY = y + window.scrollY, a = headAt(pageY);
+            const pageY = toPageY(y), a = headAt(pageY);
             const n = { id: inkId(), h: a.id, x: Math.max(0, Math.min(0.7, (x - boxR.left) / boxR.width)), y: pageY - a.top, w: 0.3, t: "", c: NOTE_COLORS[notes.length % NOTE_COLORS.length] };
             notes.push(n); undo.push({ t: "nadd", n }); redo = [];
             prefs.tool = "pen"; savePrefs();
@@ -3446,14 +3478,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 e.preventDefault();
             }
         });
-        notesLayer.addEventListener("pointermove", (e) => { if (drag && drag.pid === e.pointerId) drag.el.style.transform = `translate(${Math.round(e.clientX - drag.ox)}px, ${Math.round(e.clientY - drag.oy)}px)`; });
+        notesLayer.addEventListener("pointermove", (e) => { if (drag && drag.pid === e.pointerId) drag.el.style.transform = `translate(${Math.round(e.clientX - drag.ox - view.left)}px, ${Math.round(e.clientY - drag.oy - view.top)}px)`; });
         const endDrag = (e) => {
             if (!drag || drag.pid !== e.pointerId) return;
             const d = drag; drag = null;
             const n = noteById(d.id);
             if (!n) return;
             if (dirty) measure();
-            const pageY = e.clientY - d.oy + window.scrollY, a = headAt(pageY);
+            const pageY = toPageY(e.clientY - d.oy), a = headAt(pageY);
             n.h = a.id; n.y = pageY - a.top; n.x = Math.max(0, Math.min(0.95, (e.clientX - d.ox - boxR.left) / boxR.width));
             persist(); placeNotes();
         };
@@ -3486,13 +3518,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             return "";
         }
         function inkCard(ss) {
-            const book = bookHere();
-            if (!book || opt.path) { say("Cards belong to a book. Open a page of a book or notebook to make one."); return; }
+            const book = opt.cardBook !== undefined ? opt.cardBook : opt.path ? "" : bookHere();
+            if (!book) { say("Cards belong to a book. Open a page of a book or notebook to make one."); return; }
             if (!ss.length) { say("Draw something first, or select a drawing with the lasso."); return; }
             const img = renderPng(ss);
             if (!img) { say("That drawing is too big for a card. Select a smaller part."); return; }
             const a = headAt(ss[0].h ? headTop(ss[0].h) : headTop(""));
-            window.__cardEditor({ book, qt: "", at: "", img, ib: "a", where: pageTitle(), href: path + (a && a.id ? "#" + a.id : "") });
+            window.__cardEditor({ book, qt: "", at: "", img, ib: "a", where: opt.cardWhere || pageTitle(), href: opt.cardHref || path + (a && a.id ? "#" + a.id : "") });
         }
 
         // ── Pointer input ──
@@ -3501,7 +3533,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const toolNow = (e) => ((e.buttons & 32) || e.button === 5 || (e.pointerType === "pen" && (e.buttons & 2)) ? "erase" : prefs.tool);
         const stat = () => `${strokes.length} stroke${strokes.length === 1 ? "" : "s"}${notes.length ? `, ${notes.length} note${notes.length === 1 ? "" : "s"}` : ""}`;
         function point(e) {
-            const pageY = e.clientY + window.scrollY;
+            const pageY = toPageY(e.clientY);
             if (!cur.anchor) { const h = headAt(pageY); cur.anchor = h; }
             const p = e.pointerType === "mouse" || !(e.pressure > 0) ? 0.5 : e.pressure;
             return [(e.clientX - boxR.left) / boxR.width, pageY - cur.anchor.top, p];
@@ -3542,6 +3574,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 5) return;
             e.preventDefault();
             if (e.pointerType === "pen") penAt = Date.now();
+            view = vRect();
             if (dirty) measure();
             const tool = toolNow(e);
             try { cv.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
@@ -3564,7 +3597,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         });
         cv.addEventListener("pointermove", (e) => {
             if (e.pointerType === "pen") penAt = Date.now();
-            if (pan && pan.id === e.pointerId) { window.scrollBy(pan.x - e.clientX, pan.y - e.clientY); pan.x = e.clientX; pan.y = e.clientY; return; }
+            if (pan && pan.id === e.pointerId) { (scr || window).scrollBy(pan.x - e.clientX, pan.y - e.clientY); pan.x = e.clientX; pan.y = e.clientY; return; }
             if (!cur || cur.id !== e.pointerId) return;
             e.preventDefault();
             const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -3591,10 +3624,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         function snapNow(c0) {
             if (cur !== c0 || c0.snapped || !c0.anchor) return;
             if (dirty) measure();
-            const P = c0.raw.map((q) => [boxR.left + q[0] * boxR.width, c0.anchor.top + q[1] - window.scrollY]);
+            const P = c0.raw.map((q) => [boxR.left + q[0] * boxR.width, toClientY(c0.anchor.top + q[1])]);
             const sh = inkShape(P);
             if (!sh) return;
-            c0.raw = sh.pts.map((q) => [(q[0] - boxR.left) / boxR.width, q[1] + window.scrollY - c0.anchor.top, 0.5]);
+            c0.raw = sh.pts.map((q) => [(q[0] - boxR.left) / boxR.width, toPageY(q[1]) - c0.anchor.top, 0.5]);
             c0.s.pts = c0.raw.slice();
             c0.snapped = sh.k;
             if (navigator.vibrate) navigator.vibrate(12);
@@ -3614,7 +3647,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 leveling = false; refresh();
                 const [a, b, x, y] = c.level, rx0 = Math.min(a, x), rx1 = Math.max(a, x), ry0 = Math.min(b, y), ry1 = Math.max(b, y);
                 if (dirty) measure();
-                const inside = strokes.filter((s) => { const t = headTop(s.h); let sx = 0, sy = 0; s.pts.forEach((q) => { sx += boxR.left + q[0] * boxR.width; sy += t + q[1] - window.scrollY; }); sx /= s.pts.length; sy /= s.pts.length; return sx >= rx0 && sx <= rx1 && sy >= ry0 && sy <= ry1; });
+                const inside = strokes.filter((s) => { const t = headTop(s.h); let sx = 0, sy = 0; s.pts.forEach((q) => { sx += boxR.left + q[0] * boxR.width; sy += toClientY(t + q[1]); }); sx /= s.pts.length; sy /= s.pts.length; return sx >= rx0 && sx <= rx1 && sy >= ry0 && sy <= ry1; });
                 const ch = inside.length ? inkLevel(inside, headTop, headAt, boxR.width) : [];
                 if (ch.length) {
                     const map = new Map(ch.map((m) => [m.from.id, m.to]));
@@ -3690,7 +3723,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ui.querySelector('[data-i="undo"]').disabled = !undo.length;
             ui.querySelector('[data-i="redo"]').disabled = !redo.length;
             ui.querySelector('[data-i="clear"]').disabled = !strokes.length;
-            ui.querySelector('[data-i="pagecard"]').hidden = !!opt.path;
+            ui.querySelector('[data-i="pagecard"]').hidden = !!opt.path && opt.cardBook === undefined;
             say(on ? (sel.size ? sel.size + " selected. Drag to move, pick a colour to recolour." : leveling ? "Drag a box round the writing to level it" : prefs.tool === "note" ? "Tap the page to put a sticky note there" : prefs.tool === "lasso" && !sel.size ? "Circle ink to select it" : stat()) : "");
         }
         function setOn(v) {
@@ -3699,7 +3732,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             bar.hidden = !v;
             fab.hidden = v;
             fab.setAttribute("aria-pressed", String(v));
-            document.documentElement.classList.toggle("ink-on", v);
+            document.documentElement.classList.toggle("ink-on", v || !!document.querySelector(".ink-cv.is-on:not(.ink-cv--x)"));
+            cv.classList.toggle("is-on", v);
+            if (v) document.dispatchEvent(new CustomEvent("ink-on", { detail: uid })); // only one pen at a time (page or rough paper)
             if (v) { if (window.getSelection) window.getSelection().removeAllRanges(); fit(); dirty = true; if (!loaded) reload(); }
             schedule(); refresh();
             if (v) { const b = bar.querySelector(`[data-tool="${prefs.tool}"]`); if (b) b.focus({ preventScroll: true }); } else fab.focus({ preventScroll: true });
@@ -3738,27 +3773,213 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const onResize = () => { if (!box.isConnected) return cleanup(); if (on) fit(); dirty = true; schedule(); };
         const onScroll = () => { if (on || strokes.length || notes.length) schedule(); };
         window.addEventListener("resize", onResize);
-        window.addEventListener("scroll", onScroll, { passive: true });
+        (scr || window).addEventListener("scroll", onScroll, { passive: true });
+        const onOther = (e) => { if (on && e.detail !== uid) setOn(false); };
+        document.addEventListener("ink-on", onOther);
         let ro = null;
-        if (window.ResizeObserver) { ro = new ResizeObserver(layout); ro.observe(box); }
+        if (window.ResizeObserver) { ro = new ResizeObserver(layout); ro.observe(box); if (scr) ro.observe(scr); }
         box.addEventListener("load", layout, true); // images finishing change the layout
         box.addEventListener("toggle", layout, true); // so does opening a <details>
         function cleanup() {
             if (raf) cancelAnimationFrame(raf);
             document.removeEventListener("keydown", onKey);
             window.removeEventListener("resize", onResize);
-            window.removeEventListener("scroll", onScroll);
+            (scr || window).removeEventListener("scroll", onScroll);
+            document.removeEventListener("ink-on", onOther);
             window.removeEventListener("storage", onStore);
             if (ro) ro.disconnect();
-            document.documentElement.classList.remove("ink-on");
+            cv.classList.remove("is-on");
+            if (!document.querySelector(".ink-cv.is-on")) document.documentElement.classList.remove("ink-on");
             clearTimeout(noteSave);
             cv.remove(); ui.remove(); notesLayer.remove();
         }
         fit();
         reload();
         refresh();
-        return { cleanup, toggle: () => setOn(!on), count: () => strokes.length };
+        return { cleanup, toggle: () => setOn(!on), setOn, isOn: () => on, count: () => strokes.length, layout };
     };
+    // ── Rough paper: sheets of blank paper that belong to a page ──
+    // A tab on the right edge pulls the paper in beside the chapter (full screen on a narrow
+    // screen). Each page keeps its own sheets, drawn with the same pen tools, encrypted like
+    // the rest and included in the backup. Sheet details are in "rough:<page>", each sheet's
+    // drawing in "ink:/locked/rough/<sheet>/".
+    const roughKey = (p) => "rough:" + hlPath(p);
+    const roughClean = (o) => {
+        const a = o && Array.isArray(o.sheets) ? o.sheets : [];
+        return { act: o && typeof o.act === "string" ? o.act : "", sheets: a.filter((s) => s && typeof s.id === "string" && /^[a-z0-9]{4,16}$/.test(s.id)).slice(0, 80).map((s) => ({ id: s.id, title: String(s.title || "Sheet").slice(0, 60), t: +s.t || 0, hgt: Math.min(80, Math.max(2, +s.hgt || 8)), done: s.done ? 1 : 0, bg: BGS.includes(s.bg) ? s.bg : "dots" })) };
+    };
+    const roughRead = async (p) => roughClean(await encSafe(roughKey(p)));
+    const roughUpdate = (p, fn) => encUpdate(roughKey(p), (cur) => roughClean(fn(roughClean(cur))), (v) => !v.sheets.length);
+    const roughInk = (id) => "/locked/rough/" + id + "/";
+    const PAPER_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>';
+    window.__rough = function (box) {
+        if (!box || document.querySelector(".rp-tab")) return null;
+        const path = hlPath(), book = bookHere(), root = document.documentElement;
+        const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        let meta = { act: "", sheets: [] }, api = null, isOpen = false, active = "", trash = null, undoTimer = 0, renaming = "";
+        const tab = document.createElement("button");
+        tab.type = "button"; tab.className = "rp-tab"; tab.setAttribute("aria-expanded", "false"); tab.setAttribute("aria-label", "Rough paper for this page"); tab.title = "Rough paper for this page (pull or tap)";
+        tab.innerHTML = `${PAPER_ICON}<span class="rp-tab__t">Paper</span><span class="rp-tab__n" hidden></span>`;
+        const panel = document.createElement("aside");
+        panel.className = "rp"; panel.setAttribute("aria-label", "Rough paper"); panel.inert = true;
+        panel.innerHTML = `<div class="rp__head"><span class="rp__grab" aria-hidden="true"></span><div class="rp__tabs" role="tablist" aria-label="Sheets"></div><div class="rp__acts"><button type="button" class="rp__b" data-r="menu" aria-label="Sheet options" aria-haspopup="true" aria-expanded="false">&#8943;</button><button type="button" class="rp__b" data-r="max" aria-label="Make the paper fill the screen" aria-pressed="false">&#10530;</button><button type="button" class="rp__b" data-r="close" aria-label="Put the paper away">&rarr;</button></div></div>
+<div class="rp__scroll"><div class="rp__page" data-bg="dots"></div></div>`;
+        // The menu and the undo bar sit on the page itself (not inside the panel) so the paper's drawing layer can never cover them
+        const menu = document.createElement("div");
+        menu.className = "rp__menu"; menu.setAttribute("role", "menu"); menu.hidden = true;
+        menu.innerHTML = `<button type="button" role="menuitem" data-r="rename">Rename sheet</button><button type="button" role="menuitem" data-r="left">Move left</button><button type="button" role="menuitem" data-r="right">Move right</button><button type="button" role="menuitem" data-r="done">Mark as done</button><button type="button" role="menuitem" data-r="bg">Paper: Dots</button><button type="button" role="menuitem" data-r="more">Add more space</button><button type="button" role="menuitem" data-r="del" class="is-danger">Delete sheet</button>`;
+        const undoEl = document.createElement("div");
+        undoEl.className = "rp__undo"; undoEl.setAttribute("role", "status"); undoEl.hidden = true;
+        document.body.append(panel, tab, menu, undoEl);
+        const $ = (s) => panel.querySelector(s);
+        const tabsEl = $(".rp__tabs"), scroll = $(".rp__scroll"), page = $(".rp__page");
+        const cur = () => meta.sheets.find((s) => s.id === active) || null;
+        const badge = () => { const n = tab.querySelector(".rp-tab__n"); n.hidden = !meta.sheets.length; n.textContent = String(meta.sheets.length); };
+        const save = (fn) => roughUpdate(path, fn).then((m) => { if (m) meta = m; badge(); return m; });
+        const renderTabs = () => {
+            tabsEl.innerHTML = meta.sheets.map((s) => s.id === renaming
+                ? `<input class="rp__rename" type="text" maxlength="60" value="${esc(s.title)}" aria-label="Sheet name" data-id="${s.id}">`
+                : `<button type="button" role="tab" class="rp__tab${s.id === active ? " is-on" : ""}${s.done ? " is-done" : ""}" aria-selected="${s.id === active}" data-id="${s.id}" title="${esc(s.title)}">${s.done ? '<span aria-hidden="true">&#10003; </span>' : ""}${esc(s.title)}</button>`).join("") + '<button type="button" class="rp__add" data-r="add" aria-label="New sheet" title="New sheet">+</button>';
+            const on = tabsEl.querySelector(".is-on, .rp__rename");
+            if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+            const s = cur();
+            if (s) { menu.querySelector('[data-r="done"]').textContent = s.done ? "Mark as not done" : "Mark as done"; menu.querySelector('[data-r="bg"]').textContent = "Paper: " + BG_NAME[s.bg]; }
+            const r = tabsEl.querySelector(".rp__rename");
+            if (r) { r.focus(); r.select(); }
+        };
+        async function mount(id) {
+            if (api) { api.cleanup(); api = null; }
+            const s = meta.sheets.find((x) => x.id === id) || meta.sheets[0];
+            if (!s || !isOpen || !panel.isConnected) return; // closed, locked or removed while we waited
+            active = s.id;
+            page.innerHTML = "";
+            page.style.minHeight = s.hgt * 1000 + "px";
+            page.dataset.bg = s.bg;
+            scroll.scrollTop = 0;
+            renderTabs();
+            api = window.__ink(page, { path: roughInk(s.id), scroller: scroll, uiHost: document.body, cardBook: book, cardWhere: pageTitle(), cardHref: path });
+            if (api) api.toggle();
+            save((m) => { m.act = s.id; return m; });
+        }
+        async function addSheet() {
+            const id = "r" + inkId();
+            const n = meta.sheets.length + 1;
+            if (meta.sheets.length >= 80) { if (window.__toast) window.__toast("That is the most sheets one page can hold. Delete one first."); return; }
+            await save((m) => { m.sheets.push({ id, title: "Sheet " + n, t: Date.now(), hgt: 8, done: 0, bg: "dots" }); return m; });
+            await mount(id);
+        }
+        async function open() {
+            if (isOpen || !palKey || !panel.isConnected) return;
+            isOpen = true;
+            root.classList.add("rp-open");
+            panel.inert = false;
+            tab.setAttribute("aria-expanded", "true");
+            tab.setAttribute("aria-label", "Put the rough paper away");
+            meta = await roughRead(path); badge();
+            if (!isOpen) return;
+            if (!meta.sheets.length) await addSheet(); else await mount(meta.act);
+        }
+        function close() {
+            if (!isOpen) return;
+            isOpen = false;
+            menu.hidden = true;
+            if (api) { api.cleanup(); api = null; }
+            root.classList.remove("rp-open", "rp-max");
+            panel.inert = true;
+            tab.setAttribute("aria-expanded", "false");
+            tab.setAttribute("aria-label", "Rough paper for this page");
+            $('[data-r="max"]').setAttribute("aria-pressed", "false");
+            tab.focus({ preventScroll: true });
+        }
+        const toggle = () => (isOpen ? close() : open());
+        panel.addEventListener("transitionend", (e) => { if (e.target === panel && api) api.layout(); });
+        // Pull the tab to open, or just tap it
+        let pull = null;
+        tab.addEventListener("pointerdown", (e) => { pull = { id: e.pointerId, x: e.clientX, moved: false }; try { tab.setPointerCapture(e.pointerId); } catch (x) { /* gone */ } });
+        tab.addEventListener("pointermove", (e) => { if (pull && pull.id === e.pointerId && Math.abs(e.clientX - pull.x) > 36) { pull.moved = true; if ((e.clientX - pull.x < 0) !== isOpen) { pull = null; toggle(); } } });
+        tab.addEventListener("pointerup", () => { if (pull && !pull.moved) toggle(); pull = null; });
+        tab.addEventListener("pointercancel", () => { pull = null; });
+        tab.addEventListener("click", (e) => { if (e.detail === 0) toggle(); }); // keyboard and assistive tech (a real tap is handled above)
+        // Swipe the top bar to the right to put the paper away
+        let sw = null;
+        const head = $(".rp__head");
+        head.addEventListener("pointerdown", (e) => { if (e.target.closest("button, input")) return; sw = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { head.setPointerCapture(e.pointerId); } catch (x) { /* gone */ } });
+        head.addEventListener("pointermove", (e) => { if (!sw || sw.id !== e.pointerId) return; const dx = e.clientX - sw.x; if (dx > 0) panel.style.transform = `translateX(${dx}px)`; });
+        const endSwipe = (e) => { if (!sw || sw.id !== e.pointerId) return; const dx = e.clientX - sw.x; sw = null; panel.style.transform = ""; if (dx > 70) close(); };
+        head.addEventListener("pointerup", endSwipe);
+        head.addEventListener("pointercancel", endSwipe);
+        // Buttons
+        const closeMenu = () => { menu.hidden = true; $('[data-r="menu"]').setAttribute("aria-expanded", "false"); };
+        const showUndo = (text, fn) => {
+            clearTimeout(undoTimer);
+            undoEl.innerHTML = `<span>${esc(text)}</span><button type="button" data-r="undo">Undo</button>`;
+            undoEl.hidden = false;
+            undoEl._fn = fn;
+            undoTimer = setTimeout(() => { undoEl.hidden = true; trash = null; }, 9000);
+        };
+        const onClick = async (e) => {
+            const t = e.target.closest("[data-id], [data-r]");
+            if (!t) { closeMenu(); return; }
+            if (t.matches(".rp__tab")) { if (t.dataset.id === active) { renaming = active; renderTabs(); } else mount(t.dataset.id); return; }
+            const r = t.dataset.r;
+            if (r !== "menu") closeMenu();
+            if (r === "close") close();
+            else if (r === "max") { const v = !root.classList.contains("rp-max"); root.classList.toggle("rp-max", v); t.setAttribute("aria-pressed", String(v)); }
+            else if (r === "menu") { menu.hidden = !menu.hidden; t.setAttribute("aria-expanded", String(!menu.hidden)); }
+            else if (r === "add") addSheet();
+            else if (r === "rename") { renaming = active; renderTabs(); }
+            else if (r === "left" || r === "right") { await save((m) => { const i = m.sheets.findIndex((s) => s.id === active), j = i + (r === "left" ? -1 : 1); if (i >= 0 && j >= 0 && j < m.sheets.length) [m.sheets[i], m.sheets[j]] = [m.sheets[j], m.sheets[i]]; return m; }); renderTabs(); }
+            else if (r === "done") { await save((m) => { const s = m.sheets.find((x) => x.id === active); if (s) s.done = s.done ? 0 : 1; return m; }); renderTabs(); }
+            else if (r === "bg") { await save((m) => { const s = m.sheets.find((x) => x.id === active); if (s) s.bg = BGS[(BGS.indexOf(s.bg) + 1) % BGS.length]; return m; }); page.dataset.bg = cur().bg; renderTabs(); }
+            else if (r === "more") { await save((m) => { const s = m.sheets.find((x) => x.id === active); if (s) s.hgt = Math.min(80, s.hgt + 4); return m; }); page.style.minHeight = cur().hgt * 1000 + "px"; if (api) api.layout(); }
+            else if (r === "del") {
+                const s = cur(), idx = meta.sheets.findIndex((x) => x.id === active);
+                if (!s) return;
+                trash = { s, idx, raw: LS.getItem(inkKey(roughInk(s.id))) };
+                if (api) { api.cleanup(); api = null; }
+                safe(() => LS.removeItem(inkKey(roughInk(s.id))));
+                await save((m) => { m.sheets = m.sheets.filter((x) => x.id !== s.id); return m; });
+                if (!meta.sheets.length) await addSheet(); else await mount(meta.sheets[Math.min(idx, meta.sheets.length - 1)].id);
+                const t0 = trash;
+                showUndo('Deleted "' + s.title + '".', async () => {
+                    if (t0.raw) safe(() => LS.setItem(inkKey(roughInk(t0.s.id)), t0.raw));
+                    await save((m) => { m.sheets.splice(Math.min(t0.idx, m.sheets.length), 0, t0.s); return m; });
+                    await mount(t0.s.id);
+                });
+            } else if (r === "undo") { const fn = undoEl._fn; undoEl.hidden = true; clearTimeout(undoTimer); if (fn) fn(); }
+        };
+        panel.addEventListener("click", onClick);
+        menu.addEventListener("click", onClick);
+        undoEl.addEventListener("click", onClick);
+        panel.addEventListener("keydown", (e) => {
+            if (!e.target.matches(".rp__rename")) return;
+            if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+            else if (e.key === "Escape") { e.stopPropagation(); renaming = ""; renderTabs(); }
+        });
+        panel.addEventListener("focusout", (e) => {
+            if (!e.target.matches(".rp__rename") || !renaming) return;
+            const id = renaming, v = e.target.value.trim() || "Sheet";
+            renaming = "";
+            save((m) => { const s = m.sheets.find((x) => x.id === id); if (s) s.title = v.slice(0, 60); return m; }).then(renderTabs);
+        });
+        // Esc puts the paper away when the pen is already off (this runs before the pen's own handler)
+        document.addEventListener("keydown", (e) => {
+            if (!isOpen || !box.isConnected) return;
+            if (e.key === "Escape" && !(api && api.isOn()) && !document.querySelector(".kb-help, .pal, .fc, .ced")) { e.preventDefault(); if (!menu.hidden) closeMenu(); else close(); }
+        });
+        roughRead(path).then((m) => { meta = m; badge(); });
+        const fromHash = async () => {
+            if (!/^#rough(=|$)/.test(location.hash) || !panel.isConnected) return;
+            const want = location.hash.slice(7);
+            meta = await roughRead(path);
+            if (want && meta.sheets.some((s) => s.id === want)) { meta.act = want; roughUpdate(path, (m) => { m.act = want; return m; }); if (isOpen) await mount(want); }
+            open();
+        };
+        window.addEventListener("hashchange", fromHash);
+        if (/^#rough(=|$)/.test(location.hash)) setTimeout(fromHash, 400);
+        return { open, close };
+    };
+
     const PEN_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
     const HL_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>';
     const LASSO_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20c-2-.5-3-2-3-3.5C4 13 8 11 12 11s8 1.8 8 4.5S16.5 20 12 20c-1.5 0-3-.2-4-.6"/><path d="M12 11C8.5 11 6 9 6 6.5S8.5 3 12 3s6 1 6 3.5S15.5 11 12 11Z" stroke-dasharray="3 2"/></svg>';
@@ -4951,7 +5172,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // page group); a page under another password keeps its own key
         const m = location.pathname.match(/^\/locked\/[a-z0-9-]+\//);
         if (!m) return;
-        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "scratch-list" || k.startsWith("ink:/locked/scratch/"))) || [];
+        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "scratch-list" || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
         for (const name of names) {
             const v = safe(() => JSON.parse(LS.getItem(name)));
             if (!v || !v.iv || !v.ct) continue;
@@ -5162,6 +5383,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         }
         // Pen ink over notebooks and chapters
         if (window.__ink && !root.classList.contains("is-book")) window.__ink(out.querySelector(".bk-main") || out);
+        if (window.__rough && !root.classList.contains("is-book")) window.__rough(out.querySelector(".bk-main") || out);
         // Mind maps, then a #section link from the address bar (now that it exists)
         if (bookCtl && bookCtl.after) bookCtl.after();
         // Where you left off, on every page with content (not the book home)
@@ -5254,7 +5476,8 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         document.documentElement.classList.remove("mindmap-open");
         document.querySelectorAll(".img-zoom").forEach((o) => o.remove());
         if (window.__studyLocked) window.__studyLocked();
-        document.querySelectorAll(".hl-tool, .hl-pop, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr").forEach((o) => o.remove());
+        document.querySelectorAll(".hl-tool, .hl-pop, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp__menu, .rp__undo").forEach((o) => o.remove());
+        document.documentElement.classList.remove("rp-open", "rp-max");
         out.hidden = false; // a scratch page hides the library while it is open
         document.documentElement.classList.remove("ink-on");
         document.documentElement.classList.remove("fc-open");

@@ -4248,7 +4248,7 @@ html.rp-open .rp { transform: none; }
 .rp__menu button { padding: 0.5rem 0.7rem; border: 0; border-radius: 6px; background: none; color: var(--fg); font: inherit; font-size: 0.86rem; text-align: left; cursor: pointer; }
 .rp__menu button:hover { background: var(--bg-hover); }
 .rp__menu .is-danger { color: oklch(0.55 0.2 25); }
-.rp__scroll { position: relative; flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0.6rem; overscroll-behavior: contain; }
+.rp__scroll { touch-action: pan-y; position: relative; flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0.6rem; overscroll-behavior: contain; }
 .rp__page { position: relative; width: 100%; }
 .rp__undo { position: fixed; right: calc(var(--rp-w) / 2); bottom: 1rem; z-index: 130; transform: translateX(50%); display: flex; align-items: center; gap: 0.8rem; padding: 0.5rem 0.8rem; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 0.86rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 .rp__undo button { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
@@ -4271,3 +4271,5 @@ html.rp-open .rp { transform: none; }
 .ldb__rem { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.8rem 0 0.3rem; font-size: 0.86rem; }
 .ldb__rem select { padding: 0.3rem 0.5rem; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
 html.rp-open .ink-ui:not(.ink-ui--panel) { display: none; }
+.rp-edge { display: none; }
+@media (pointer: coarse) { .rp-edge { display: block; position: fixed; right: 0; top: 72px; bottom: 76px; width: 28px; z-index: 118; touch-action: pan-y; } html.rp-open .rp-edge { display: none; } }

@@ -2350,8 +2350,18 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         out.querySelector(".bk-slot").replaceWith(main);
 
         const sheet = out.querySelector(".bk-sheet"), scrim = out.querySelector(".bk-scrim"), mbtn = out.querySelector(".bk-mbar__btn");
+        // Scroll the chapter list (side bar and phone sheet) so the chapter you are on is in view, in the middle. Only the list moves, never the page.
+        const showCur = () => out.querySelectorAll(".bk-side, .bk-sheet").forEach((box) => {
+            const cur = box.querySelector('[aria-current="page"]');
+            if (!cur || !box.clientHeight) return;
+            const b = box.getBoundingClientRect(), r = cur.getBoundingClientRect();
+            box.scrollTop += r.top - b.top - (box.clientHeight - r.height) / 2;
+        });
+        [0, 200, 800].forEach((ms) => setTimeout(showCur, ms)); // again once fonts and the page settle
+        window.addEventListener("resize", showCur);
         const openSheet = (on) => {
             sheet.hidden = !on; scrim.hidden = !on;
+            if (on) requestAnimationFrame(showCur);
             mbtn.setAttribute("aria-expanded", String(on));
             document.documentElement.classList.toggle("mindmap-open", on);
             if (on) { const cur = sheet.querySelector('[aria-current="page"]'); if (cur) cur.focus(); } else mbtn.focus({ preventScroll: true });
@@ -3900,10 +3910,39 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         tab.addEventListener("pointerup", () => { if (pull && !pull.moved) toggle(); pull = null; });
         tab.addEventListener("pointercancel", () => { pull = null; });
         tab.addEventListener("click", (e) => { if (e.detail === 0) toggle(); }); // keyboard and assistive tech (a real tap is handled above)
+        // Finger gestures on a tablet: swipe left from the right edge to bring the paper in, swipe right on it to put it away
+        const edge = document.createElement("div");
+        edge.className = "rp-edge"; edge.setAttribute("aria-hidden", "true");
+        document.body.appendChild(edge);
+        let eg = null;
+        edge.addEventListener("pointerdown", (e) => { eg = e.pointerType === "touch" && !eg ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; }); // a second finger cancels
+        edge.addEventListener("pointermove", (e) => {
+            if (!eg || eg.id !== e.pointerId) return;
+            const dx = e.clientX - eg.x, dy = e.clientY - eg.y;
+            if (dx < -50 && Math.abs(dy) < Math.abs(dx) * 0.7) { eg = null; open(); }
+        });
+        const endEdge = () => { eg = null; };
+        edge.addEventListener("pointerup", endEdge);
+        edge.addEventListener("pointercancel", endEdge);
+        let cg = null;
+        document.addEventListener("pointerdown", (e) => {
+            const tabsScroll = e.target.closest(".rp__tabs"); // the sheet tabs scroll sideways, that must not close the paper
+            if (!isOpen || e.pointerType !== "touch" || cg || e.target.closest(".ink-ui, .ink-note, .rp__menu, .rp__undo, input, textarea") || (tabsScroll && tabsScroll.scrollWidth > tabsScroll.clientWidth)) { cg = null; return; } // a second finger (pinch) cancels
+            const l = panel.getBoundingClientRect().left;
+            cg = e.clientX >= l - 40 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+        }, true);
+        document.addEventListener("pointermove", (e) => {
+            if (!cg || cg.id !== e.pointerId) return;
+            const dx = e.clientX - cg.x, dy = e.clientY - cg.y;
+            if (dx > 90 && Math.abs(dy) < dx * 0.5) { cg = null; close(); }
+        }, true);
+        const endClose = () => { cg = null; };
+        document.addEventListener("pointerup", endClose, true);
+        document.addEventListener("pointercancel", endClose, true);
         // Swipe the top bar to the right to put the paper away
         let sw = null;
         const head = $(".rp__head");
-        head.addEventListener("pointerdown", (e) => { if (e.target.closest("button, input")) return; sw = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { head.setPointerCapture(e.pointerId); } catch (x) { /* gone */ } });
+        head.addEventListener("pointerdown", (e) => { if (e.target.closest("button, input") || (e.target.closest(".rp__tabs") && tabsEl.scrollWidth > tabsEl.clientWidth)) return; sw = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { head.setPointerCapture(e.pointerId); } catch (x) { /* gone */ } });
         head.addEventListener("pointermove", (e) => { if (!sw || sw.id !== e.pointerId) return; const dx = e.clientX - sw.x; if (dx > 0) panel.style.transform = `translateX(${dx}px)`; });
         const endSwipe = (e) => { if (!sw || sw.id !== e.pointerId) return; const dx = e.clientX - sw.x; sw = null; panel.style.transform = ""; if (dx > 70) close(); };
         head.addEventListener("pointerup", endSwipe);
@@ -5476,7 +5515,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         document.documentElement.classList.remove("mindmap-open");
         document.querySelectorAll(".img-zoom").forEach((o) => o.remove());
         if (window.__studyLocked) window.__studyLocked();
-        document.querySelectorAll(".hl-tool, .hl-pop, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp__menu, .rp__undo").forEach((o) => o.remove());
+        document.querySelectorAll(".hl-tool, .hl-pop, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp-edge, .rp__menu, .rp__undo").forEach((o) => o.remove());
         document.documentElement.classList.remove("rp-open", "rp-max");
         out.hidden = false; // a scratch page hides the library while it is open
         document.documentElement.classList.remove("ink-on");

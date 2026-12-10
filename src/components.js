@@ -2768,7 +2768,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const HL_SKIP = "pre, code, svg, button, input, textarea, select, label, script, style, kbd, .heading-anchor, .nb-bar, .nb-hl, .bk-foot, .bk-ckicker, .locked__answers, .locked__cards, .mindmap, .katex, .hl-tool, .hl-pop, .hl-ai";
     const hlPath = (p) => String(p || location.pathname).replace(/\/?$/, "/");
     const hlKey = (p) => "hl:" + hlPath(p);
-    const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0, c: [1, 2, 3, 4, 5].includes(+h.c) ? +h.c : 0, ai: h.ai ? 1 : 0, code: h.code ? 1 : 0 }));
+    const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0, c: [1, 2, 3, 4, 5].includes(+h.c) ? +h.c : 0, ai: h.ai ? 1 : 0, code: h.code ? 1 : 0, pin: h.pin ? 1 : 0 }));
     const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
     async function hlRead(p) {
         const raw = load(hlKey(p), null), key = palKey;
@@ -2861,7 +2861,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             a.tabIndex = 0;
             a.setAttribute("role", "button");
             a.setAttribute("aria-label", "AI note. Press to edit or remove it.");
-            a.textContent = h.note;
+            h.note.split(/```[^\n]*\n?/).forEach((t, k) => {
+                if (!t.trim()) return;
+                const d = document.createElement(k % 2 ? "pre" : "div");
+                d.textContent = k % 2 ? t.replace(/\n+$/, "") : t.trim();
+                a.appendChild(d);
+            });
             let below = null;
             if (h.code) { let n = host.nextElementSibling; for (let k = 0; n && k < 4 && !below; k++, n = n.nextElementSibling) if (n.matches("pre") || n.querySelector("pre")) below = n; }
             if (below) below.insertAdjacentElement("afterend", a);
@@ -4117,8 +4122,35 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 if (!s.el) return;
                 s.el.innerHTML = list.length ? window.__highlightList(list, (h) => "#hl-" + h.id, miss) : '<p class="hl-empty">Select text on the page to highlight it or add a note.</p>';
             });
+            drawPins();
             if (opt.onCount) opt.onCount(list.length);
         };
+        // Pinned notes stay at the top of the screen while you read; Full shows them whole, Hide folds them away
+        const pins = document.createElement("div");
+        pins.className = "hl-pins";
+        pins.hidden = true;
+        pins.setAttribute("role", "region");
+        pins.setAttribute("aria-label", "Pinned notes");
+        document.body.appendChild(pins);
+        const pinGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === "1"; } catch (e) { return d; } };
+        const pinSet = (k, v) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch (e) { /* storage blocked */ } };
+        let pinsFull = pinGet("pins-full", false), pinsOpen = pinGet("pins-open", true);
+        function drawPins() {
+            const items = list.filter((h) => h.pin);
+            pins.hidden = !items.length;
+            if (!items.length) return;
+            pins.classList.toggle("is-full", pinsFull);
+            pins.classList.toggle("is-closed", !pinsOpen);
+            pins.innerHTML = `<div class="hl-pins__bar"><span class="hl-pins__t">Pinned (${items.length})</span><button type="button" data-pin="full" aria-pressed="${pinsFull}">${pinsFull ? "Short" : "Full"}</button><button type="button" data-pin="toggle" aria-expanded="${pinsOpen}">${pinsOpen ? "Hide" : "Show"}</button></div><ul class="hl-pins__list">${items.map((h) => `<li class="hl-pins__it${h.c ? " hl-pins__it--c" + h.c : ""}"><button type="button" class="hl-pins__txt" data-go="${h.id}" title="Go to it on the page">${esc((h.note || h.q).replace(/```[^\n]*\n?/g, "").trim())}</button><button type="button" class="hl-pins__x" data-unpin="${h.id}" aria-label="Unpin this note">Unpin</button></li>`).join("")}</ul>`;
+        }
+        pins.addEventListener("click", (e) => {
+            const b = e.target.closest("button");
+            if (!b) return;
+            if (b.dataset.pin === "full") { pinsFull = !pinsFull; pinSet("pins-full", pinsFull); drawPins(); }
+            else if (b.dataset.pin === "toggle") { pinsOpen = !pinsOpen; pinSet("pins-open", pinsOpen); drawPins(); }
+            else if (b.dataset.unpin) { const h = list.find((x) => x.id === b.dataset.unpin); if (h) { h.pin = 0; persist(); drawPins(); if (window.__toast) window.__toast("Unpinned."); } }
+            else if (b.dataset.go) go(b.dataset.go);
+        });
         const go = (id) => {
             const m = document.getElementById("hl-" + id);
             if (!m) return;
@@ -4218,20 +4250,24 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         ai.setAttribute("aria-label", "Ask AI");
         document.body.appendChild(ai);
         let asking = null, aiCtl = null, aiAns = [], aiPick = new Set();
-        const AI_TASKS = { explain: ["Explain", "Explain this clearly for a learner."], simple: ["Simpler", "Explain it simply, as if I am new to this, with one everyday analogy."], example: ["Example", "Give one short, concrete example."], quiz: ["Quiz me", "Ask me one question about it, then on a new line give the answer."] };
+        const AI_TASKS = { explain: ["Explain", "Explain this clearly for a learner. Give the idea first, then a short concrete example, and numbered steps if it is a process."], simple: ["Simpler", "Explain it simply, as if I am new to this, using one everyday analogy and a tiny example."], example: ["Example", "Show a worked example and walk through it step by step, with a few lines of code if it is code."], quiz: ["Quiz me", "Ask me one question about it, then on a new line give the answer."] };
         const closeAi = () => { if (aiCtl) aiCtl.abort(); aiCtl = null; if (!ai.hidden) { ai.hidden = true; asking = null; aiAns = []; aiPick = new Set(); } };
-        const aiClean = (t) => t.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^\s*\*\s+/gm, "- ").replace(/\s*[\u2014\u2013]\s*/g, ", ").trim();
-        // an answer as paragraphs of sentences, so each sentence can be picked on its own
-        const aiSplit = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.replace(/([.!?])\s+/g, "$1\u0001").split("\u0001"));
+        // Outside code fences: no bold stars, no inline backticks, no dash punctuation
+        const aiClean = (t) => t.split(/(```[\s\S]*?```)/g).map((seg, k) => (k % 2 ? seg : seg.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1").replace(/^\s*\*\s+/gm, "- ").replace(/\s*[\u2014\u2013]\s*/g, ", "))).join("").trim();
+        // A line as sentences; a step number or bullet stays with its first sentence
+        const aiSents = (l) => { const m = l.match(/^(\d+[.)]|[-\u2022*])\s+/), pre = m ? m[0] : "", parts = l.slice(pre.length).replace(/([.!?])\s+/g, "$1\u0001").split("\u0001"); parts[0] = pre + parts[0]; return parts; };
+        // An answer as blocks: sentences to pick one by one, and code to pick whole
+        const aiBlocks = (t) => { const out = []; t.split(/```[^\n]*\n([\s\S]*?)```/g).forEach((seg, k) => { if (k % 2) { if (seg.trim()) out.push({ code: seg.replace(/\n+$/, "") }); } else seg.split("\n").map((l) => l.trim()).filter(Boolean).forEach((l) => out.push({ s: aiSents(l) })); }); return out; };
+        const aiKeepLabel = () => { const n = aiPick.size; return n ? "Paste " + n + (n === 1 ? " piece" : " pieces") : "Paste on page"; };
         function aiShell(inner) {
             ai.innerHTML = `<p class="hl-pop__q">${esc(clip(asking.q, coarse() ? 100 : 160))}</p>${inner}`;
         }
         function aiAsk() {
-            aiShell(`<div class="ai-chips">${Object.keys(AI_TASKS).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${AI_TASKS[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your own question</label><textarea id="ai-q" rows="2" maxlength="500" placeholder="Or ask your own question"></textarea><button type="button" class="btn btn-primary" data-act="own">Ask</button></div><div class="ai-out"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-save" hidden><p class="ai-hint">Tap the sentences you want to keep.</p><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="keep">Paste on page</button><button type="button" class="btn" data-act="copy">Copy</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div></div><p class="ai-fine">Answers can be wrong. <button type="button" class="ai-link" data-act="forget">Remove key</button></p>`);
+            aiShell(`<div class="ai-chips">${Object.keys(AI_TASKS).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${AI_TASKS[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your own question</label><textarea id="ai-q" rows="2" maxlength="500" placeholder="Or ask your own question"></textarea><button type="button" class="btn btn-primary" data-act="own">Ask</button></div><div class="ai-out"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="keep">Paste on page</button><button type="button" class="btn" data-act="copy">Copy</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div></div><p class="ai-fine">Answers can be wrong. <button type="button" class="ai-link" data-act="forget">Remove key</button></p>`);
             aiDraw();
             reposition();
         }
-        // The answers so far, each sentence a button; picked ones take the chosen colour
+        // The answers so far: each sentence, step and code block can be tapped; picked ones take the chosen colour
         function aiDraw() {
             const out = ai.querySelector(".ai-out");
             if (!out) return;
@@ -4243,11 +4279,21 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 lab.className = "ai-lab";
                 lab.textContent = a.label;
                 sec.appendChild(lab);
-                aiSplit(a.text).forEach((sents, pi) => {
+                aiBlocks(a.text).forEach((blk, bi) => {
+                    if (blk.code != null) {
+                        const k = i + ":" + bi + ":0", pre = document.createElement("pre");
+                        pre.className = "ai-code ai-c" + aiColor + (aiPick.has(k) ? " is-on" : "");
+                        pre.dataset.k = k;
+                        pre.tabIndex = 0;
+                        pre.setAttribute("role", "button");
+                        pre.setAttribute("aria-pressed", String(aiPick.has(k)));
+                        pre.textContent = blk.code;
+                        sec.appendChild(pre);
+                        return;
+                    }
                     const p = document.createElement("p");
-                    sents.forEach((s, si) => {
-                        const k = i + ":" + pi + ":" + si;
-                        const b = document.createElement("button");
+                    blk.s.forEach((s, si) => {
+                        const k = i + ":" + bi + ":" + si, b = document.createElement("button");
                         b.type = "button";
                         b.className = "ai-s ai-c" + aiColor + (aiPick.has(k) ? " is-on" : "");
                         b.dataset.k = k;
@@ -4261,21 +4307,24 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 out.appendChild(sec);
             });
             ai.querySelector(".ai-save").hidden = !aiAns.length;
-            const n = aiPick.size, can = asking.canPaste;
-            const keep = ai.querySelector("[data-act=keep]");
+            const can = asking.canPaste, keep = ai.querySelector("[data-act=keep]");
             keep.hidden = !can;
             ai.querySelector(".ai-sw").hidden = !can;
-            ai.querySelector(".ai-hint").textContent = can ? "Tap the sentences you want to keep." : "Tap the sentences you want to copy.";
-            keep.textContent = n ? "Paste " + n + (n === 1 ? " sentence" : " sentences") : "Paste on page";
+            ai.querySelector(".ai-hint").textContent = can ? "Tap the parts you want to keep." : "Tap the parts you want to copy.";
+            keep.textContent = aiKeepLabel();
             ai.querySelectorAll(".ai-dot").forEach((d) => d.setAttribute("aria-checked", String(+d.dataset.c === aiColor)));
         }
-        // What will be pasted: the picked sentences, or the newest answer when none are picked
+        // What will be pasted: the picked parts in order, or the newest answer when none are picked. Code keeps its fences
         function aiNote() {
             if (!aiAns.length) return "";
             if (!aiPick.size) return aiAns[aiAns.length - 1].text;
-            const paras = [];
-            aiAns.forEach((a, i) => aiSplit(a.text).forEach((sents, pi) => { const got = sents.filter((s, si) => aiPick.has(i + ":" + pi + ":" + si)); if (got.length) paras.push(got.join(" ")); }));
-            return paras.join("\n");
+            const out = [];
+            aiAns.forEach((a, i) => aiBlocks(a.text).forEach((blk, bi) => {
+                if (blk.code != null) { if (aiPick.has(i + ":" + bi + ":0")) out.push("```\n" + blk.code + "\n```"); return; }
+                const got = blk.s.filter((s, si) => aiPick.has(i + ":" + bi + ":" + si));
+                if (got.length) out.push(got.join(" "));
+            }));
+            return out.join("\n");
         }
         function aiSetup(msg) {
             aiShell(`<p class="ai-msg">${msg || "Ask AI needs a free Gemini key. Paste it once; it stays on this device."}</p><label class="sr-only" for="ai-k">Gemini API key</label><input id="ai-k" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="savekey">Save key</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div><p class="ai-fine"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key from Google AI Studio</a></p>`);
@@ -4325,10 +4374,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const timer = setTimeout(() => ctl.abort(), 40000);
             ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = true; });
             wait.textContent = "Thinking...";
-            const prompt = `You are helping someone study. They are reading "${pageTitle()}".${asking.el && asking.el.closest("pre, code") ? " The selection is from a code block." : ""} Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language in under 150 words. No headings. Do not use dashes as punctuation.`;
+            const prompt = `You are helping someone study. They are reading "${pageTitle()}".${asking.el && asking.el.closest("pre, code") ? " The selection is from a code block." : ""} Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. No headings, no bold, and do not use dashes as punctuation.`;
             let msg = "", got = "";
             try {
-                const r = await fetch(AI_URL, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 1000, thinkingConfig: { thinkingBudget: 0 } } }) }); // no hidden thinking: faster, and none of the answer budget is spent on it
+                const r = await fetch(AI_URL, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 2000, thinkingConfig: { thinkingBudget: 0 } } }) }); // no hidden thinking: faster, and none of the answer budget is spent on it
                 const j = await r.json().catch(() => ({}));
                 const why = JSON.stringify(j.error || {});
                 if ((r.status === 400 || r.status === 401 || r.status === 403) && /API[ _]KEY|PERMISSION_DENIED|UNAUTHENTICATED/i.test(why)) { if (ctl === aiCtl) { try { localStorage.removeItem(AI_KEY); } catch (e) { /* storage blocked */ } aiSetup("That key was not accepted. Paste it again."); } return; } // only a key problem removes the key
@@ -4353,9 +4402,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         }
         ai.addEventListener("mousedown", (e) => { if (!e.target.closest("input, textarea, a")) e.preventDefault(); });
         ai.addEventListener("click", (e) => {
+            const kEl = e.target.closest("[data-k]");
+            if (kEl && asking) { const k = kEl.dataset.k; aiPick.has(k) ? aiPick.delete(k) : aiPick.add(k); kEl.classList.toggle("is-on", aiPick.has(k)); kEl.setAttribute("aria-pressed", String(aiPick.has(k))); ai.querySelector("[data-act=keep]").textContent = aiKeepLabel(); return; }
             const b = e.target.closest("button");
             if (!b || !asking) return;
-            if (b.dataset.k) { aiPick.has(b.dataset.k) ? aiPick.delete(b.dataset.k) : aiPick.add(b.dataset.k); b.classList.toggle("is-on", aiPick.has(b.dataset.k)); b.setAttribute("aria-pressed", String(aiPick.has(b.dataset.k))); const n = aiPick.size; ai.querySelector("[data-act=keep]").textContent = n ? "Paste " + n + (n === 1 ? " sentence" : " sentences") : "Paste on page"; return; }
             if (b.dataset.c) { aiColor = +b.dataset.c; try { localStorage.setItem(AI_COLOR, String(aiColor)); } catch (x) { /* storage blocked */ } aiDraw(); return; }
             if (b.dataset.p) return aiRun(AI_TASKS[b.dataset.p][1], AI_TASKS[b.dataset.p][0]);
             const a = b.dataset.act;
@@ -4385,6 +4435,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         });
         ai.addEventListener("keydown", (e) => {
             if (e.key === "Escape") { e.stopPropagation(); closeAi(); }
+            else if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("pre.ai-code")) { e.preventDefault(); e.target.click(); }
             else if (e.key === "Enter" && !e.shiftKey && e.target.id === "ai-q") { e.preventDefault(); ai.querySelector("[data-act=own]").click(); }
             else if (e.key === "Enter" && e.target.id === "ai-k") { e.preventDefault(); ai.querySelector("[data-act=savekey]").click(); }
         });
@@ -4398,7 +4449,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const m = document.getElementById("hl-" + id);
             if (!h || !m) return;
             popId = id;
-            pop.innerHTML = `<p class="hl-pop__q">${esc(clip(h.q, 180))}</p><label class="sr-only" for="hl-note">Note</label><textarea id="hl-note" rows="3" maxlength="2000" placeholder="Add a note (optional)">${esc(h.note)}</textarea><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="save">Save</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button><button type="button" class="btn btn-ghost" data-act="card" title="Turn this into a flashcard">Make card</button><button type="button" class="btn btn-ghost hl-pop__del" data-act="del">Remove</button></div>`;
+            pop.innerHTML = `<p class="hl-pop__q">${esc(clip(h.q, 180))}</p><label class="sr-only" for="hl-note">Note</label><textarea id="hl-note" rows="3" maxlength="2000" placeholder="Add a note (optional)">${esc(h.note)}</textarea><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="save">Save</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button><button type="button" class="btn btn-ghost" data-act="pin" title="Keep this note at the top of the screen">${h.pin ? "Unpin" : "Pin"}</button><button type="button" class="btn btn-ghost" data-act="card" title="Turn this into a flashcard">Make card</button><button type="button" class="btn btn-ghost hl-pop__del" data-act="del">Remove</button></div>`;
             pop.hidden = false;
             place(pop, m.getBoundingClientRect(), true);
             pop.querySelector("textarea").focus({ preventScroll: true });
@@ -4411,6 +4462,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!h) return closePop();
             if (b.dataset.act === "save") { h.note = pop.querySelector("textarea").value.trim().slice(0, 2000); persist(); miss = paint(box, list); drawLists(); pop.hidden = true; }
             else if (b.dataset.act === "del") { list = list.filter((x) => x.id !== h.id); persist(); miss = paint(box, list); drawLists(); pop.hidden = true; }
+            else if (b.dataset.act === "pin") { h.pin = h.pin ? 0 : 1; persist(); drawPins(); pop.hidden = true; if (window.__toast) window.__toast(h.pin ? "Pinned to the top." : "Unpinned."); }
             else if (b.dataset.act === "copy") copyText(h.q + (h.note ? "\n\nNote: " + h.note : ""), b);
             else if (b.dataset.act === "card") {
                 const note = pop.querySelector("textarea").value.trim();
@@ -5799,7 +5851,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         document.documentElement.classList.remove("mindmap-open");
         document.querySelectorAll(".img-zoom").forEach((o) => o.remove());
         if (window.__studyLocked) window.__studyLocked();
-        document.querySelectorAll(".hl-tool, .hl-pop, .ai-card, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp-edge, .rp__menu, .rp__undo").forEach((o) => o.remove());
+        document.querySelectorAll(".hl-tool, .hl-pop, .hl-pins, .ai-card, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp-edge, .rp__menu, .rp__undo").forEach((o) => o.remove());
         document.documentElement.classList.remove("rp-open", "rp-max");
         out.hidden = false; // a scratch page hides the library while it is open
         document.documentElement.classList.remove("ink-on");

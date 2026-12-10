@@ -651,7 +651,7 @@ function readBook(dir) {
     const files = fs.readdirSync(dir).filter((f) => /\.(md|html?)$/i.test(f) && path.join(dir, f) !== bookFile && fs.statSync(path.join(dir, f)).isFile())
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     if (!files.length) die("The book has no chapters. Add files like 01-introduction.md next to book.md.");
-    if (files.length > 200) die("A book can have at most 200 chapters.");
+    if (files.length > 300) die("A book can have at most 300 chapters.");
     const seen = new Set();
     const chapters = files.map((f, i) => {
         const r = render(path.join(dir, f));

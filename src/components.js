@@ -2292,8 +2292,11 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         const ob = wrap.querySelector("[data-offline-book]");
         const sv = window.__offlineSaved && window.__offlineSaved("book:" + book);
         if (sv) ob.title = "Last saved " + new Date(sv.at).toLocaleString();
+        // "Save for offline (12 of 251)": what is on this device now
+        const offLabel = () => { if (window.__offlineCount) window.__offlineCount("/locked/" + book + "/").then((n) => { if (ob.isConnected && !ob.disabled) ob.textContent = n ? (n >= chs.length + 1 ? "Saved offline (" + n + ")" : "Save for offline (" + n + " of " + (chs.length + 1) + ")") : "Save for offline"; }); };
+        offLabel();
         ob.addEventListener("click", () => {
-            if (window.__offlineSave) window.__offlineSave(["/locked/" + book + "/"].concat(chs.map((c) => url(c)), ["/locked/", "/locked/cheatsheet/"]), ob, "book:" + book);
+            if (window.__offlineSave) window.__offlineSave(["/locked/" + book + "/"].concat(chs.map((c) => url(c)), ["/locked/", "/locked/cheatsheet/"]), ob, "book:" + book).then(() => setTimeout(offLabel, 4200));
         });
         visit(book);
         return null;
@@ -4668,16 +4671,25 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         try {
             const pc = await caches.open(PAGES), ac = await caches.open(ASSETS);
             const list = [...new Set(urls)];
-            for (let i = 0; i < list.length; i++) {
-                if (btn) btn.textContent = "Saving " + (i + 1) + " of " + list.length + "...";
-                try {
-                    const u = new URL(list[i], location.origin);
-                    const r = await fetch(u.pathname, { cache: "no-cache", credentials: "same-origin" });
-                    if (r.ok) { await pc.put(u.origin + u.pathname, r); ok++; } else failed++;
-                } catch (e) { failed++; }
-            }
+            // Six at a time: a 250 page book is quick, and the tablet is not flooded
+            let next = 0, done = 0;
+            const worker = async () => {
+                while (next < list.length) {
+                    const i = next++;
+                    try {
+                        const u = new URL(list[i], location.origin);
+                        const r = await fetch(u.pathname, { cache: "no-cache", credentials: "same-origin" });
+                        if (r.ok) { await pc.put(u.origin + u.pathname, r); ok++; } else failed++;
+                    } catch (e) { failed++; }
+                    done++;
+                    if (btn) btn.textContent = "Saving " + done + " of " + list.length + "...";
+                }
+            };
+            await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
             for (const a of [...new Set(assets)]) { try { if (!(await ac.match(a))) { const r = await fetch(a); if (r.ok) await ac.put(a, r); } } catch (e) { /* the worker fills it later */ } }
         } catch (e) { failed++; }
+        // Ask the browser not to evict the saved pages when the device runs low on space
+        try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* not available */ }
         if (key && ok) save("offline-saved:" + key, { at: Date.now(), n: ok });
         if (btn) {
             btn.disabled = false;
@@ -4685,6 +4697,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!failed) setTimeout(() => { if (btn.isConnected) btn.textContent = label; }, 4000);
         }
         return ok;
+    };
+    // How many pages under a path are saved on this device right now
+    window.__offlineCount = async (prefix) => {
+        try { const c = await caches.open(PAGES); return (await c.keys()).filter((r) => new URL(r.url).pathname.startsWith(prefix)).length; } catch (e) { return 0; }
     };
     window.__offlineSaved = (key) => { const v = load("offline-saved:" + key, null); return v && v.at ? v : null; };
 
@@ -5904,4 +5920,214 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     window.addEventListener("pagehide", relock);
     window.addEventListener("pageshow", (e) => { if (e.persisted) resume(); });
     resume();
+})();
+
+// Study clock, in the site header on every page: how long you have studied
+// today and this week, a countdown timer, and mock mode (a timed attempt at a
+// NeetCode problem or a spoken answer, with the hints hidden until you finish).
+// Everything is kept in this browser only.
+(function () {
+    const safe = (fn, d) => { try { return fn(); } catch (e) { return d; } };
+    const get = (k, d) => safe(() => { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }, d);
+    const put = (k, v) => safe(() => localStorage.setItem(k, JSON.stringify(v)));
+    const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const K = { log: "sc-log", run: "sc-run", last: "sc-last", cd: "sc-cd", mock: "sc-mock", hist: "sc-hist", auto: "sc-auto", autoDay: "sc-autoday" };
+    const IDLE = 180000;
+    const day = (d) => { d = d || new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+    const hm = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? h + "h " + String(m).padStart(2, "0") + "m" : m + "m"; };
+    const ms = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+    const header = document.querySelector(".site-nav");
+    if (!header) return;
+    let lastInput = Date.now();
+    ["pointerdown", "keydown", "wheel", "touchstart", "scroll"].forEach((ev) => addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true, capture: true }));
+    let lastMove = 0;
+    addEventListener("pointermove", () => { const n = Date.now(); if (n - lastMove > 2000) { lastMove = n; lastInput = n; } }, { passive: true });
+
+    const log = () => { const l = get(K.log, {}); return l && typeof l === "object" ? l : {}; };
+    const addSecs = (s) => { const l = log(), d = day(); l[d] = (+l[d] || 0) + s; const keys = Object.keys(l).sort(); while (keys.length > 120) delete l[keys.shift()]; put(K.log, l); };
+    const isRun = () => !!(get(K.run, {}) || {}).on;
+    const setRun = (on) => put(K.run, { on: !!on });
+    const cd = () => { const c = get(K.cd, null); return c && typeof c === "object" && Number.isFinite(c.total) && c.total > 0 && ((Number.isFinite(c.end) && c.end > 0) || Number.isFinite(c.left)) ? c : null; };
+    const mock = () => { const m = get(K.mock, null); return m && typeof m === "object" && typeof m.url === "string" && m.url.charAt(0) === "/" && (m.kind === "code" || m.kind === "talk") && Number.isFinite(m.total) ? m : null; };
+    const hist = () => { const h = get(K.hist, []); return Array.isArray(h) ? h.filter((x) => x && typeof x === "object" && typeof x.url === "string" && Number.isFinite(x.secs)) : []; };
+    const left = (c) => (Number.isFinite(c.left) ? c.left : Math.max(0, (c.end - Date.now()) / 1000));
+
+    // Starts by itself once a day when you open a library page (unless you turned that off)
+    if (location.pathname.indexOf("/locked/") === 0 && get(K.auto, true) && get(K.autoDay, "") !== day()) { put(K.autoDay, day()); setRun(true); }
+
+    const chip = document.createElement("button");
+    chip.type = "button"; chip.className = "sc-chip"; chip.setAttribute("aria-haspopup", "dialog"); chip.setAttribute("aria-expanded", "false");
+    chip.title = "Study clock, timer and mock mode";
+    const tg = header.querySelector("theme-toggle");
+    if (tg) header.insertBefore(chip, tg); else header.append(chip);
+    const pop = document.createElement("div");
+    pop.className = "sc-pop"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Study clock"); pop.hidden = true;
+    document.body.append(pop);
+
+    const beep = () => safe(() => {
+        const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+        const ctx = new A(); [0, 0.35, 0.7].forEach((t) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2); });
+        setTimeout(() => ctx.close(), 1600);
+    });
+    const toast = (m) => { if (window.__toast) window.__toast(m); };
+
+    const startCd = (mins, label, extra) => { const t = Math.max(1, Math.min(600, Math.round(mins))) * 60; put(K.cd, Object.assign({ end: Date.now() + t * 1000, total: t, label: label || "Timer", fired: 0 }, extra || {})); draw(); };
+    const stopCd = () => { safe(() => localStorage.removeItem(K.cd)); draw(); };
+    const pauseCd = () => { const c = cd(); if (!c || c.left != null) return; put(K.cd, Object.assign({}, c, { left: left(c), end: 0 })); draw(); };
+    const resumeCd = () => { const c = cd(); if (!c || c.left == null) return; put(K.cd, Object.assign({}, c, { end: Date.now() + c.left * 1000, left: null })); draw(); };
+
+    // ── The result card shown when a mock ends ──
+    let dlg = null;
+    const finishMock = (early) => {
+        const m = mock(), c = cd();
+        if (!m || dlg) return;
+        const used = c ? Math.round((c.total || 0) - left(c)) : 0;
+        const opts = m.kind === "code" ? [["solved", "Solved"], ["hints", "Needed hints"], ["no", "Didn't finish"]] : [["great", "Nailed it"], ["ok", "Okay"], ["redo", "Redo later"]];
+        dlg = document.createElement("div");
+        dlg.className = "sc-done"; dlg.setAttribute("role", "dialog"); dlg.setAttribute("aria-modal", "true"); dlg.setAttribute("aria-label", "Mock finished");
+        dlg.innerHTML = `<div class="sc-done__card"><h3>${early ? "Mock finished" : "Time is up"}</h3><p><b>${esc(m.title)}</b><br>${ms(used)} used of ${Math.round((m.total || 0) / 60)} min</p><p class="sc-done__q">How did it go?</p><div class="sc-done__btns">${opts.map((o) => `<button type="button" data-r="${o[0]}">${o[1]}</button>`).join("")}</div><button type="button" class="sc-done__skip" data-r="">Close without saving</button></div>`;
+        document.body.append(dlg);
+        const first = dlg.querySelector("button"); if (first) first.focus();
+        dlg.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); const sk = dlg.querySelector(".sc-done__skip"); if (sk) sk.click(); } });
+        dlg.addEventListener("click", (e) => {
+            const b = e.target.closest("button[data-r]"); if (!b) return;
+            const r = b.dataset.r;
+            if (r) { const h = hist(); h.unshift({ at: Date.now(), url: m.url, title: m.title, kind: m.kind, secs: used, res: r }); put(K.hist, h.slice(0, 200)); }
+            dlg.remove(); dlg = null;
+            safe(() => localStorage.removeItem(K.mock)); stopCd(); applyHide();
+        });
+    };
+
+    // ── Hints and answers stay hidden while a mock runs on this page ──
+    const HINTS = /^(pattern|ask yourself|plan|before you move on)$/i;
+    function applyHide() {
+        const main = document.querySelector(".bk-main");
+        if (!main) return;
+        main.querySelectorAll("[data-mock-hide]").forEach((n) => n.removeAttribute("data-mock-hide"));
+        const m = mock();
+        const on = !!(m && m.url === location.pathname);
+        document.documentElement.classList.toggle("sc-mock", on);
+        if (!on) return;
+        const h1 = main.querySelector("h1"), bar = main.querySelector(".mock-bar");
+        let hide = m.kind === "talk", after = false;
+        for (const el of main.children) {
+            if (el === h1 || el === bar || el.classList.contains("bk-foot") || el.classList.contains("hl-ai")) { after = after || el === h1; continue; }
+            if (!after) continue;
+            if (/^H[2-3]$/.test(el.tagName) && m.kind === "code") hide = HINTS.test(el.textContent.replace(/#$/, "").trim());
+            if (hide) el.setAttribute("data-mock-hide", "");
+        }
+    }
+
+    // ── The mock bar under the title of a problem or an interview question ──
+    const KINDS = { "neetcode-250": "code", "101-interview-questions": "talk", "amazon-leadership-principles": "talk" };
+    const kindHere = () => { const m = location.pathname.match(/^\/locked\/([a-z0-9-]+)\/[a-z0-9-]+\/?$/); return m ? KINDS[m[1]] || "" : ""; };
+    // Replace the markup only when it really changed, so a click is never lost to a redraw; live numbers update in place
+    function setHtml(el, html, live) {
+        if (el.__html !== html) { el.__html = html; el.innerHTML = html; }
+        el.querySelectorAll("[data-live]").forEach((n) => { const v = live[n.dataset.live]; if (v != null && n.textContent !== v) n.textContent = v; });
+    }
+    function drawBar(bar) {
+        const kind = bar.dataset.kind, m = mock(), c = cd(), mine = !!(m && m.url === location.pathname);
+        if (mine && c) {
+            const rem = left(c), paused = c.left != null;
+            setHtml(bar, `<span class="mock-bar__t${rem < 60 ? " is-low" : ""}" data-live="rem"></span><span class="mock-bar__s">${paused ? "Paused" : kind === "code" ? "Mock running. Hints are hidden." : "Speak your answer out loud. The guide is hidden."}</span><button type="button" data-a="${paused ? "resume" : "pause"}">${paused ? "Resume" : "Pause"}</button><button type="button" data-a="finish" class="is-main">Finish</button>`, { rem: ms(rem) });
+            return;
+        }
+        const diff = ([...document.querySelectorAll(".bk-main p")].slice(0, 3).map((p) => p.textContent).join(" ").match(/\b(Easy|Medium|Hard)\b/) || [])[1];
+        const mins = kind === "code" ? [20, 30, 45] : [1, 2, 3], pick = kind === "code" ? (diff === "Easy" ? 20 : diff === "Hard" ? 45 : 30) : 2;
+        const lastRes = hist().find((h) => h.url === location.pathname);
+        const names = { solved: "Solved", hints: "Needed hints", no: "Didn't finish", great: "Nailed it", ok: "Okay", redo: "Redo later" };
+        setHtml(bar, `<span class="mock-bar__l">${kind === "code" ? "Mock interview" : "Say it out loud"}</span>${mins.map((n) => `<button type="button" data-a="start" data-m="${n}"${n === pick ? ' class="is-main"' : ""}>${n} min</button>`).join("")}<span class="mock-bar__s">${lastRes ? "Last: " + (names[lastRes.res] || lastRes.res) + ", " + ms(lastRes.secs) : kind === "code" ? "Hints stay hidden until you finish." : "The guide stays hidden until you finish."}</span>`, {});
+    }
+    function ensureBar(redraw) {
+        const kind = kindHere(); if (!kind) return;
+        const main = document.querySelector(".bk-main"), h1 = main && main.querySelector("h1");
+        if (!h1) return;
+        let bar = main.querySelector(".mock-bar");
+        if (!bar) {
+            bar = document.createElement("div"); bar.className = "mock-bar"; bar.dataset.kind = kind; bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Mock mode");
+            h1.after(bar);
+            bar.addEventListener("click", (e) => {
+                const b = e.target.closest("button[data-a]"); if (!b) return;
+                const a = b.dataset.a, title = (h1.textContent || "").replace(/#$/, "").trim();
+                if (a === "start") {
+                    if (mock() && mock().url !== location.pathname && !confirm("A mock is already running on another page. Replace it?")) return;
+                    put(K.mock, { url: location.pathname, title, kind, total: +b.dataset.m * 60 });
+                    startCd(+b.dataset.m, "Mock: " + title, {}); setRun(true); applyHide();
+                } else if (a === "pause") pauseCd(); else if (a === "resume") resumeCd(); else if (a === "finish") finishMock(true);
+                drawBar(bar);
+            });
+            applyHide();
+        }
+        if (redraw) drawBar(bar);
+        if (!bar.dataset.marked) { bar.dataset.marked = "1"; applyHide(); }
+    }
+
+    // ── The chip and the popover ──
+    function draw() {
+        const c = cd(), run = isRun(), today = +log()[day()] || 0;
+        const idle = Date.now() - lastInput > IDLE;
+        chip.classList.toggle("is-cd", !!c); chip.classList.toggle("is-run", run && !c);
+        setHtml(chip, c ? `<span aria-hidden="true">&#9201;</span> <b data-live="v"></b>` : `<span class="sc-dot${run ? (idle ? " is-idle" : " is-on") : ""}" aria-hidden="true"></span> <b data-live="v"></b>`, { v: c ? ms(left(c)) : hm(today) });
+        chip.setAttribute("aria-label", c ? "Timer " + ms(left(c)) + " left. Open the study clock" : "Studied " + hm(today) + " today. Open the study clock");
+        if (!pop.hidden) drawPop();
+        const bar = document.querySelector(".mock-bar"); if (bar) drawBar(bar);
+    }
+    function drawPop() {
+                const l = log(), c = cd(), run = isRun();
+        const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - (6 - i)); return { k: day(d), n: d.toLocaleDateString(undefined, { weekday: "short" }).slice(0, 2), s: +l[day(d)] || 0 }; });
+        const max = Math.max(1800, ...days.map((d) => d.s)), week = days.reduce((a, d) => a + d.s, 0);
+        const names = { solved: "Solved", hints: "Hints", no: "Not done", great: "Nailed it", ok: "Okay", redo: "Redo" };
+        const h = hist().slice(0, 5);
+        setHtml(pop, `<div class="sc-pop__row"><div><div class="sc-pop__big" data-live="today"></div><div class="sc-pop__sm">studied today &middot; <span data-live="week"></span> this week</div></div><button type="button" class="sc-btn${run ? "" : " is-main"}" data-a="${run ? "stop" : "go"}">${run ? "Pause" : "Start"}</button></div>
+<div class="sc-bars" aria-hidden="true">${days.map((d) => `<span title="${esc(d.k)}: ${hm(d.s)}"><i style="height:${Math.max(3, Math.round((d.s / max) * 100))}%"></i><small>${d.n}</small></span>`).join("")}</div>
+<label class="sc-chk"><input type="checkbox" data-a="auto"${get(K.auto, true) ? " checked" : ""}> Start by itself when I open a library page</label>
+<div class="sc-pop__h">Timer</div>
+${c ? `<div class="sc-pop__row"><div><div class="sc-pop__big" data-live="cd"></div><div class="sc-pop__sm">${esc(c.label || "Timer")}${c.left != null ? " (paused)" : ""}</div></div><div class="sc-pop__btns"><button type="button" class="sc-btn" data-a="${c.left != null ? "cdresume" : "cdpause"}">${c.left != null ? "Resume" : "Pause"}</button><button type="button" class="sc-btn" data-a="cdstop">${mock() ? "End mock" : "Stop"}</button></div></div>`
+            : `<div class="sc-pop__presets">${[15, 25, 45, 60].map((n) => `<button type="button" class="sc-btn" data-a="cd" data-m="${n}">${n} min</button>`).join("")}<span class="sc-custom"><input type="number" min="1" max="600" inputmode="numeric" placeholder="min" aria-label="Custom minutes" data-i="cd"><button type="button" class="sc-btn" data-a="cdc">Start</button></span></div>`}
+<div class="sc-pop__h">Recent mocks</div>
+${h.length ? `<ul class="sc-hist">${h.map((x) => `<li><a href="${/^\/[^/]/.test(String(x.url)) ? esc(x.url) : "#"}">${esc(x.title)}</a><span class="sc-res sc-res--${esc(x.res)}">${esc(names[x.res] || x.res)}</span><small>${ms(x.secs)}</small></li>`).join("")}</ul>` : `<p class="sc-pop__sm">None yet. Open a NeetCode problem or an interview question and start a mock under its title.</p>`}`, { today: hm(days[6].s), week: hm(week), cd: c ? ms(left(c)) : "" });
+    }
+    chip.addEventListener("click", () => { pop.hidden = !pop.hidden; chip.setAttribute("aria-expanded", String(!pop.hidden)); if (!pop.hidden) drawPop(); });
+    document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target) && !chip.contains(e.target)) { pop.hidden = true; chip.setAttribute("aria-expanded", "false"); } });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { pop.hidden = true; chip.setAttribute("aria-expanded", "false"); chip.focus(); } });
+    pop.addEventListener("change", (e) => { if (e.target.dataset.a === "auto") put(K.auto, e.target.checked); });
+    pop.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-a]"); if (!b) return;
+        const a = b.dataset.a;
+        if (a === "go") setRun(true); else if (a === "stop") { setRun(false); put(K.autoDay, day()); }
+        else if (a === "cd") { startCd(+b.dataset.m); setRun(true); }
+        else if (a === "cdc") { const v = +pop.querySelector('[data-i="cd"]').value; if (v >= 1) { startCd(v); setRun(true); } }
+        else if (a === "cdpause") pauseCd(); else if (a === "cdresume") resumeCd();
+        else if (a === "cdstop") { if (mock()) finishMock(true); else stopCd(); }
+        draw();
+    });
+    pop.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches('[data-i="cd"]')) { e.preventDefault(); const v = +e.target.value; if (v >= 1) { startCd(v); setRun(true); draw(); } } });
+
+    // ── One tick a second: count the time, run the countdown ──
+    const tick = () => {
+        const now = Date.now(), last = +safe(() => localStorage.getItem(K.last), 0) || now;
+        const d = Math.min(5, Math.max(0, (now - last) / 1000));
+        safe(() => localStorage.setItem(K.last, String(now)));
+        const c = cd();
+        const active = document.visibilityState === "visible" && (now - lastInput < IDLE || (c && c.left == null));
+        if (isRun() && active && d > 0) addSecs(d);
+        if (c && c.left == null && left(c) <= 0 && !c.fired) {
+            put(K.cd, Object.assign({}, c, { fired: 1 }));
+            beep(); toast((c.label || "Timer") + ": time is up.");
+            if (mock()) finishMock(false);
+            else setTimeout(() => { if (cd() && cd().fired) stopCd(); }, 8000);
+        }
+        draw(); ensureBar(false);
+    };
+    setInterval(tick, 1000);
+    addEventListener("storage", draw);
+    document.addEventListener("visibilitychange", draw);
+    // A mock that ended while the page was closed asks for its result when you come back
+    if (!cd()) safe(() => localStorage.removeItem(K.cd));
+    if (mock() && !cd()) safe(() => localStorage.removeItem(K.mock));
+    draw();
+    let raf = 0;
+    new MutationObserver(() => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; ensureBar(true); }); }).observe(document.body, { childList: true, subtree: true });
+    ensureBar(true);
 })();

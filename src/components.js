@@ -2410,8 +2410,8 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         };
         main.addEventListener("touchstart", (e) => {
             const t = e.touches[0];
-            const edge = t.clientX < 24 || t.clientX > window.innerWidth - 24; // the phone's own back/forward gesture
-            sw = e.touches.length === 1 && !edge && !e.target.closest("pre, table, .mindmap, input, textarea, select, .hl-pop, mark.hl") && !sideScroll(e.target) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+            const edge = t.clientX < 24 || t.clientX > window.innerWidth - 72; // the phone's own back/forward gesture, and the swipe that brings the rough paper in
+            sw = e.touches.length === 1 && !edge && !e.target.closest("pre, table, .mindmap, input, textarea, select, .hl-pop, .ai-card, mark.hl") && !sideScroll(e.target) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
         }, { passive: true });
         main.addEventListener("touchend", (e) => {
             if (!sw) return;
@@ -2765,10 +2765,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // Kept per page in the local database ("hl:/locked/<page>/"), encrypted with the
     // page's key (AES-GCM), so they can only be read while unlocked. Anchored
     // by the quoted text and a little context either side, so small edits survive.
-    const HL_SKIP = "pre, code, svg, button, input, textarea, select, label, script, style, kbd, .heading-anchor, .nb-bar, .nb-hl, .bk-foot, .bk-ckicker, .locked__answers, .locked__cards, .mindmap, .katex, .hl-tool, .hl-pop";
+    const HL_SKIP = "pre, code, svg, button, input, textarea, select, label, script, style, kbd, .heading-anchor, .nb-bar, .nb-hl, .bk-foot, .bk-ckicker, .locked__answers, .locked__cards, .mindmap, .katex, .hl-tool, .hl-pop, .hl-ai";
     const hlPath = (p) => String(p || location.pathname).replace(/\/?$/, "/");
     const hlKey = (p) => "hl:" + hlPath(p);
-    const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0 }));
+    const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0, c: [1, 2, 3, 4, 5].includes(+h.c) ? +h.c : 0, ai: h.ai ? 1 : 0 }));
     const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
     async function hlRead(p) {
         const raw = load(hlKey(p), null), key = palKey;
@@ -2823,7 +2823,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (p.b < node.data.length) node.splitText(p.b);
             if (p.a > 0) node = node.splitText(p.a);
             const m = document.createElement("mark");
-            m.className = "hl" + (h.note ? " hl--note" : "");
+            m.className = "hl" + (h.note ? " hl--note" : "") + (h.c ? " hl--c" + h.c : "");
             m.dataset.hl = h.id;
             if (h.note) m.title = h.note;
             node.parentNode.insertBefore(m, node);
@@ -2833,6 +2833,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         return first;
     }
     function unwrap(box) {
+        box.querySelectorAll(".hl-ai").forEach((a) => a.remove());
         box.querySelectorAll("mark.hl").forEach((m) => {
             const p = m.parentNode;
             while (m.firstChild) p.insertBefore(m.firstChild, m);
@@ -2847,6 +2848,22 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const tn = textNodes(box);
             const i = locate(tn, h);
             if (i < 0) miss.push(h.id); else wrapRange(tn, i, i + h.q.length, h);
+        });
+        // An AI answer kept from the Ask AI card shows as a coloured block under its paragraph
+        list.forEach((h) => {
+            if (!h.ai || !h.note) return;
+            const m = box.querySelector('mark.hl[data-hl="' + h.id + '"]');
+            const host = m && (m.closest("p, li, blockquote, dd, td, th, h1, h2, h3, h4, h5, h6") || m.closest("summary") && m.closest("details"));
+            if (!host || !box.contains(host)) return;
+            const a = document.createElement("aside");
+            a.className = "hl-ai" + (h.c ? " hl-ai--c" + h.c : "");
+            a.dataset.for = h.id;
+            a.tabIndex = 0;
+            a.setAttribute("role", "button");
+            a.setAttribute("aria-label", "AI note. Press to edit or remove it.");
+            a.textContent = h.note;
+            if (/^(LI|TD|TH)$/.test(host.tagName)) host.appendChild(a);
+            else { let at = host; while (at.nextElementSibling && at.nextElementSibling.classList.contains("hl-ai")) at = at.nextElementSibling; at.insertAdjacentElement("afterend", a); }
         });
         return miss;
     }
@@ -3539,7 +3556,20 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 
         // ── Pointer input ──
         const ERASE_R = 14;
-        let penAt = 0, pan = null;
+        let penAt = 0, pan = null, flingRaf = 0;
+        const stopFling = () => { if (flingRaf) { cancelAnimationFrame(flingRaf); flingRaf = 0; } };
+        // Let go of the screen while moving and it keeps gliding, like normal scrolling
+        const fling = (vy) => {
+            stopFling();
+            let last = performance.now();
+            const step = (now) => {
+                const dt = Math.min(48, now - last); last = now;
+                (scr || window).scrollBy({ top: vy * dt, behavior: "instant" });
+                vy *= Math.pow(0.994, dt); // slows down smoothly
+                flingRaf = Math.abs(vy) > 0.02 && box.isConnected ? requestAnimationFrame(step) : 0;
+            };
+            flingRaf = requestAnimationFrame(step);
+        };
         const toolNow = (e) => ((e.buttons & 32) || e.button === 5 || (e.pointerType === "pen" && (e.buttons & 2)) ? "erase" : prefs.tool);
         const stat = () => `${strokes.length} stroke${strokes.length === 1 ? "" : "s"}${notes.length ? `, ${notes.length} note${notes.length === 1 ? "" : "s"}` : ""}`;
         function point(e) {
@@ -3572,12 +3602,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             strokes = strokes.filter((s) => !ids.has(s.id));
         }
         cv.addEventListener("contextmenu", (e) => e.preventDefault());
+        if (scr) cv.addEventListener("wheel", (e) => { scr.scrollBy({ left: e.deltaX, top: e.deltaY, behavior: "instant" }); e.preventDefault(); }, { passive: false }); // the paper sits under this layer, so the wheel is passed on to it
         cv.addEventListener("pointerdown", (e) => {
             if (!on || cur || pan) return;
             if (e.pointerType === "touch") {
                 // A finger never draws: it scrolls. Not while the pen is near (a resting palm)
-                if (Date.now() - penAt < 600) return;
-                pan = { id: e.pointerId, x: e.clientX, y: e.clientY };
+                if (Date.now() - penAt < 300) return;
+                stopFling();
+                pan = { id: e.pointerId, x: e.clientX, y: e.clientY, s: [[performance.now(), e.clientY]] };
                 try { cv.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
                 return;
             }
@@ -3607,7 +3639,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         });
         cv.addEventListener("pointermove", (e) => {
             if (e.pointerType === "pen") penAt = Date.now();
-            if (pan && pan.id === e.pointerId) { (scr || window).scrollBy(pan.x - e.clientX, pan.y - e.clientY); pan.x = e.clientX; pan.y = e.clientY; return; }
+            if (pan && pan.id === e.pointerId) {
+                (scr || window).scrollBy({ left: pan.x - e.clientX, top: pan.y - e.clientY, behavior: "instant" }); pan.x = e.clientX; pan.y = e.clientY;
+                pan.s.push([performance.now(), e.clientY]); if (pan.s.length > 6) pan.s.shift();
+                return;
+            }
             if (!cur || cur.id !== e.pointerId) return;
             e.preventDefault();
             const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -3646,7 +3682,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             schedule();
         }
         const finish = (e) => {
-            if (pan && pan.id === e.pointerId) { pan = null; return; }
+            if (pan && pan.id === e.pointerId) {
+                const s = pan.s, a = s[0], b = s[s.length - 1];
+                pan = null;
+                if (e.type === "pointerup" && s.length > 1 && performance.now() - b[0] < 80 && b[0] > a[0]) { const v = (a[1] - b[1]) / (b[0] - a[0]); if (Math.abs(v) > 0.25) fling(v); }
+                return;
+            }
             if (!cur || cur.id !== e.pointerId) return;
             const c = cur;
             cur = null;
@@ -3786,16 +3827,46 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         (scr || window).addEventListener("scroll", onScroll, { passive: true });
         const onOther = (e) => { if (on && e.detail !== uid) setOn(false); };
         document.addEventListener("ink-on", onOther);
+        // The S Pen side button, pressed and let go while the pen hovers: one click is the eraser (again for the pen),
+        // two clicks switch the pen on. Held while drawing it still erases (see toolNow), and that is not a click.
+        let bPrev = false, bAt = 0, bUsed = false, bLast = 0, bTaps = 0, bTimer = 0;
+        const barrelTool = (tool) => { if (!on) setOn(true); prefs.tool = tool; if (tool !== "lasso") sel = new Set(); savePrefs(); refresh(); schedule(); say(tool === "erase" ? "Eraser. Click the pen button once more for the pen." : "Pen"); if (navigator.vibrate) navigator.vibrate(10); };
+        const barrelClick = () => {
+            bTaps++;
+            clearTimeout(bTimer);
+            if (bTaps >= 2) { bTaps = 0; barrelTool("pen"); return; }
+            bTimer = setTimeout(() => { bTaps = 0; barrelTool(on && prefs.tool === "erase" ? "pen" : "erase"); }, 380);
+        };
+        const onBarrel = (e) => {
+            if (e.pointerType !== "pen" || !box.isConnected) return;
+            const mine = document.documentElement.classList.contains("rp-open") === !!scr; // the rough paper's pen while it is open, the page's otherwise
+            const now = performance.now();
+            if (now - bLast > 1500) bPrev = false; // the pen went out of range with the button down
+            bLast = now;
+            const barrel = !!(e.buttons & 2), tip = !!(e.buttons & 1);
+            if (barrel && !bPrev) { bAt = now; bUsed = tip; }
+            if (barrel && tip) bUsed = true;
+            if (!barrel && bPrev && mine && !bUsed && now - bAt < 450) barrelClick();
+            bPrev = barrel;
+        };
+        document.addEventListener("pointerdown", onBarrel, true);
+        document.addEventListener("pointermove", onBarrel, true);
+        document.addEventListener("pointerup", onBarrel, true);
         let ro = null;
         if (window.ResizeObserver) { ro = new ResizeObserver(layout); ro.observe(box); if (scr) ro.observe(scr); }
         box.addEventListener("load", layout, true); // images finishing change the layout
         box.addEventListener("toggle", layout, true); // so does opening a <details>
         function cleanup() {
+            stopFling();
             if (raf) cancelAnimationFrame(raf);
             document.removeEventListener("keydown", onKey);
             window.removeEventListener("resize", onResize);
             (scr || window).removeEventListener("scroll", onScroll);
             document.removeEventListener("ink-on", onOther);
+            document.removeEventListener("pointerdown", onBarrel, true);
+            document.removeEventListener("pointermove", onBarrel, true);
+            document.removeEventListener("pointerup", onBarrel, true);
+            clearTimeout(bTimer);
             window.removeEventListener("storage", onStore);
             if (ro) ro.disconnect();
             cv.classList.remove("is-on");
@@ -3911,19 +3982,25 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         tab.addEventListener("pointercancel", () => { pull = null; });
         tab.addEventListener("click", (e) => { if (e.detail === 0) toggle(); }); // keyboard and assistive tech (a real tap is handled above)
         // Finger gestures on a tablet: swipe left from the right edge to bring the paper in, swipe right on it to put it away
-        const edge = document.createElement("div");
-        edge.className = "rp-edge"; edge.setAttribute("aria-hidden", "true");
-        document.body.appendChild(edge);
-        let eg = null;
-        edge.addEventListener("pointerdown", (e) => { eg = e.pointerType === "touch" && !eg ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; }); // a second finger cancels
-        edge.addEventListener("pointermove", (e) => {
-            if (!eg || eg.id !== e.pointerId) return;
-            const dx = e.clientX - eg.x, dy = e.clientY - eg.y;
-            if (dx < -50 && Math.abs(dy) < Math.abs(dx) * 0.7) { eg = null; open(); }
-        });
-        const endEdge = () => { eg = null; };
-        edge.addEventListener("pointerup", endEdge);
-        edge.addEventListener("pointercancel", endEdge);
+        // The right-hand band is watched with touch events (pointer events are cancelled once the browser starts to scroll)
+        let tg = null;
+        const BAND = 72;
+        const sideways = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 2 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true; return false; };
+        document.addEventListener("touchstart", (e) => {
+            const t = e.touches[0], s = window.getSelection();
+            // not while text is selected (its handles are dragged), nor on code, tables or maps that scroll sideways, nor on popups
+            tg = !isOpen && e.touches.length === 1 && t.clientX >= document.documentElement.clientWidth - BAND && (!s || s.isCollapsed) && !e.target.closest(".rp, .rp-tab, .rp__menu, .rp__undo, .ink-ui, .ink-note, .hl-pop, .hl-tool, .ai-card, pre, table, .mindmap, input, textarea") && !sideways(e.target) ? { x: t.clientX, y: t.clientY } : null;
+        }, { passive: true, capture: true });
+        document.addEventListener("touchmove", (e) => {
+            if (!tg) return;
+            if (isOpen || e.touches.length !== 1) { tg = null; return; }
+            const dx = e.touches[0].clientX - tg.x, dy = e.touches[0].clientY - tg.y;
+            if (dx < -45 && Math.abs(dy) < Math.abs(dx) * 0.8) { tg = null; open(); }
+            else if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx)) tg = null; // it is a scroll, not a swipe
+        }, { passive: true, capture: true });
+        const endTg = () => { tg = null; };
+        document.addEventListener("touchend", endTg, true);
+        document.addEventListener("touchcancel", endTg, true);
         let cg = null;
         document.addEventListener("pointerdown", (e) => {
             const tabsScroll = e.target.closest(".rp__tabs"); // the sheet tabs scroll sideways, that must not close the paper
@@ -4061,7 +4138,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const tool = document.createElement("div");
         tool.className = "hl-tool";
         tool.hidden = true;
-        tool.innerHTML = '<button type="button" data-act="hl">Highlight</button><button type="button" data-act="note">Add note</button>';
+        tool.innerHTML = '<button type="button" data-act="hl">Highlight</button><button type="button" data-act="note">Add note</button><button type="button" data-act="ai">Ask AI</button>';
         document.body.appendChild(tool);
         const pop = document.createElement("div");
         pop.className = "hl-pop";
@@ -4099,6 +4176,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const b = e.target.closest("button");
             if (!b || !pending) return;
             const { s, e: end, tn } = pending;
+            if (b.dataset.act === "ai") { const r = window.getSelection().getRangeAt(0).getBoundingClientRect(); askAi({ s, e: end, tn }, { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }, window.getSelection().toString()); hideTool(); return; }
             if (list.length >= 500) { hideTool(); return; }
             const h = { id: (Math.random().toString(36).slice(2) + "000000").slice(0, 8), q: tn.text.slice(s, end), pre: tn.text.slice(Math.max(0, s - 40), s), suf: tn.text.slice(end, end + 40), note: "", at: s, ts: Date.now() };
             list.push(h);
@@ -4110,6 +4188,161 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             drawLists();
             if (b.dataset.act === "note") openPop(h.id);
         });
+
+        // Ask Gemini about the selection. Tap the sentences you like and they are pasted under the paragraph in a colour you pick
+        const AI_KEY = "ai-key", AI_COLOR = "ai-color", AI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
+        const AI_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
+        const lsGet = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
+        const aiKey = () => lsGet(AI_KEY);
+        let aiColor = Math.min(5, Math.max(1, +lsGet(AI_COLOR) || 1));
+        const ai = document.createElement("div");
+        ai.className = "ai-card";
+        ai.hidden = true;
+        ai.setAttribute("role", "dialog");
+        ai.setAttribute("aria-label", "Ask AI");
+        document.body.appendChild(ai);
+        let asking = null, aiCtl = null, aiAns = [], aiPick = new Set();
+        const AI_TASKS = { explain: ["Explain", "Explain this clearly for a learner."], simple: ["Simpler", "Explain it simply, as if I am new to this, with one everyday analogy."], example: ["Example", "Give one short, concrete example."], quiz: ["Quiz me", "Ask me one question about it, then on a new line give the answer."] };
+        const closeAi = () => { if (aiCtl) aiCtl.abort(); aiCtl = null; if (!ai.hidden) { ai.hidden = true; asking = null; aiAns = []; aiPick = new Set(); } };
+        const aiClean = (t) => t.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^\s*\*\s+/gm, "- ").replace(/\s*[\u2014\u2013]\s*/g, ", ").trim();
+        // an answer as paragraphs of sentences, so each sentence can be picked on its own
+        const aiSplit = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.replace(/([.!?])\s+/g, "$1\u0001").split("\u0001"));
+        function aiShell(inner) {
+            ai.innerHTML = `<p class="hl-pop__q">${esc(clip(asking.q, coarse() ? 100 : 160))}</p>${inner}`;
+        }
+        function aiAsk() {
+            aiShell(`<div class="ai-chips">${Object.keys(AI_TASKS).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${AI_TASKS[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your own question</label><textarea id="ai-q" rows="2" maxlength="500" placeholder="Or ask your own question"></textarea><button type="button" class="btn btn-primary" data-act="own">Ask</button></div><div class="ai-out"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-save" hidden><p class="ai-hint">Tap the sentences you want to keep.</p><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="keep">Paste on page</button><button type="button" class="btn" data-act="copy">Copy</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div></div><p class="ai-fine">Answers can be wrong. <button type="button" class="ai-link" data-act="forget">Remove key</button></p>`);
+            aiDraw();
+            reposition();
+        }
+        // The answers so far, each sentence a button; picked ones take the chosen colour
+        function aiDraw() {
+            const out = ai.querySelector(".ai-out");
+            if (!out) return;
+            out.textContent = "";
+            aiAns.forEach((a, i) => {
+                const sec = document.createElement("div");
+                sec.className = "ai-ans";
+                const lab = document.createElement("div");
+                lab.className = "ai-lab";
+                lab.textContent = a.label;
+                sec.appendChild(lab);
+                aiSplit(a.text).forEach((sents, pi) => {
+                    const p = document.createElement("p");
+                    sents.forEach((s, si) => {
+                        const k = i + ":" + pi + ":" + si;
+                        const b = document.createElement("button");
+                        b.type = "button";
+                        b.className = "ai-s ai-c" + aiColor + (aiPick.has(k) ? " is-on" : "");
+                        b.dataset.k = k;
+                        b.setAttribute("aria-pressed", String(aiPick.has(k)));
+                        b.textContent = s;
+                        p.appendChild(b);
+                        p.appendChild(document.createTextNode(" "));
+                    });
+                    sec.appendChild(p);
+                });
+                out.appendChild(sec);
+            });
+            ai.querySelector(".ai-save").hidden = !aiAns.length;
+            const n = aiPick.size;
+            ai.querySelector("[data-act=keep]").textContent = n ? "Paste " + n + (n === 1 ? " sentence" : " sentences") : "Paste on page";
+            ai.querySelectorAll(".ai-dot").forEach((d) => d.setAttribute("aria-checked", String(+d.dataset.c === aiColor)));
+        }
+        // What will be pasted: the picked sentences, or the newest answer when none are picked
+        function aiNote() {
+            if (!aiAns.length) return "";
+            if (!aiPick.size) return aiAns[aiAns.length - 1].text;
+            const paras = [];
+            aiAns.forEach((a, i) => aiSplit(a.text).forEach((sents, pi) => { const got = sents.filter((s, si) => aiPick.has(i + ":" + pi + ":" + si)); if (got.length) paras.push(got.join(" ")); }));
+            return paras.join("\n");
+        }
+        function aiSetup(msg) {
+            aiShell(`<p class="ai-msg">${msg || "Ask AI needs a free Gemini key. Paste it once; it stays on this device."}</p><label class="sr-only" for="ai-k">Gemini API key</label><input id="ai-k" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="savekey">Save key</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div><p class="ai-fine"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key from Google AI Studio</a></p>`);
+            reposition();
+            const i = ai.querySelector("input"); if (i) i.focus({ preventScroll: true });
+        }
+        function reposition() {
+            if (!asking) return;
+            place(ai, asking.rect, true);
+            ai.scrollIntoView({ block: "nearest", behavior: "instant" });
+        }
+        function askAi(sel, rect, shown) {
+            closeAi();
+            // the page text leaves out code words; what was actually selected is what Gemini should see
+            asking = { q: (shown || "").replace(/\s+/g, " ").trim().slice(0, 3000) || sel.tn.text.slice(sel.s, sel.e), sel, rect };
+            ai.hidden = false;
+            if (aiKey()) { aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); } else aiSetup(); // one tap: the first answer starts at once
+        }
+        async function aiRun(task, label) {
+            const key = aiKey(), wait = ai.querySelector(".ai-wait");
+            if (!key) return aiSetup();
+            if (aiCtl) aiCtl.abort();
+            const ctl = aiCtl = new AbortController();
+            const timer = setTimeout(() => ctl.abort(), 40000);
+            ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = true; });
+            wait.textContent = "Thinking...";
+            const prompt = `You are helping someone study. They are reading "${pageTitle()}". Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language in under 150 words. No headings. Do not use dashes as punctuation.`;
+            let msg = "", got = "";
+            try {
+                const r = await fetch(AI_URL, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 700 } }) });
+                const j = await r.json().catch(() => ({}));
+                if (r.status === 400 || r.status === 403) { if (ctl === aiCtl) { try { localStorage.removeItem(AI_KEY); } catch (e) { /* storage blocked */ } aiSetup("That key was not accepted. Paste it again."); } return; }
+                if (r.status === 429) msg = "The free limit was reached. Wait a minute and try again.";
+                else if (!r.ok) msg = "Gemini could not answer (" + r.status + "). Try again soon.";
+                else {
+                    const t = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((x) => x.text || "").join("").trim();
+                    if (t) got = aiClean(t); else msg = j.promptFeedback && j.promptFeedback.blockReason ? "Gemini declined to answer that." : "Gemini sent no answer. Try again.";
+                }
+            } catch (e) {
+                if (ctl !== aiCtl) return; // closed, or replaced by a newer question
+                msg = ctl.signal.aborted ? "That took too long. Try again." : "Could not reach Gemini. Check your connection.";
+            } finally { clearTimeout(timer); }
+            if (ctl !== aiCtl || ai.hidden) return;
+            aiCtl = null;
+            ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = false; });
+            wait.textContent = msg;
+            if (got) { aiAns.push({ label: label || "Answer", text: got }); aiDraw(); }
+            reposition();
+            const last = ai.querySelector(".ai-ans:last-child");
+            if (got && last) last.scrollIntoView({ block: "nearest", behavior: "instant" });
+        }
+        ai.addEventListener("mousedown", (e) => { if (!e.target.closest("input, textarea, a")) e.preventDefault(); });
+        ai.addEventListener("click", (e) => {
+            const b = e.target.closest("button");
+            if (!b || !asking) return;
+            if (b.dataset.k) { aiPick.has(b.dataset.k) ? aiPick.delete(b.dataset.k) : aiPick.add(b.dataset.k); b.classList.toggle("is-on", aiPick.has(b.dataset.k)); b.setAttribute("aria-pressed", String(aiPick.has(b.dataset.k))); const n = aiPick.size; ai.querySelector("[data-act=keep]").textContent = n ? "Paste " + n + (n === 1 ? " sentence" : " sentences") : "Paste on page"; return; }
+            if (b.dataset.c) { aiColor = +b.dataset.c; try { localStorage.setItem(AI_COLOR, String(aiColor)); } catch (x) { /* storage blocked */ } aiDraw(); return; }
+            if (b.dataset.p) return aiRun(AI_TASKS[b.dataset.p][1], AI_TASKS[b.dataset.p][0]);
+            const a = b.dataset.act;
+            if (a === "own") { const v = ai.querySelector("#ai-q").value.trim(); if (v) { ai.querySelector("#ai-q").value = ""; aiRun(v, "You asked: " + clip(v, 40)); } }
+            else if (a === "close") closeAi();
+            else if (a === "savekey") { const v = ai.querySelector("#ai-k").value.trim(); if (!/^[A-Za-z0-9_\-]{20,80}$/.test(v)) return aiSetup("That does not look like an API key."); try { localStorage.setItem(AI_KEY, v); } catch (x) { return aiSetup("This browser would not save the key."); } aiAsk(); }
+            else if (a === "forget") { try { localStorage.removeItem(AI_KEY); } catch (x) { /* storage blocked */ } aiSetup("Key removed. Paste a new one to use Ask AI again."); }
+            else if (a === "copy") copyText(aiNote(), b);
+            else if (a === "keep") {
+                const note = aiNote();
+                if (!note) return;
+                if (list.length >= 500) return window.__toast && window.__toast("Too many highlights on this page.");
+                const { s, e: end, tn } = asking.sel;
+                const h = { id: (Math.random().toString(36).slice(2) + "000000").slice(0, 8), q: tn.text.slice(s, end), pre: tn.text.slice(Math.max(0, s - 40), s), suf: tn.text.slice(end, end + 40), note: note.slice(0, 2000), at: s, ts: Date.now(), c: aiColor, ai: 1 };
+                list.push(h); list.sort((x, y) => x.at - y.at); persist();
+                closeAi();
+                window.getSelection().removeAllRanges();
+                miss = paint(box, list); drawLists();
+                const blk = box.querySelector('.hl-ai[data-for="' + h.id + '"]');
+                if (blk) blk.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                if (window.__toast) window.__toast("Pasted under the paragraph.");
+            }
+        });
+        ai.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") { e.stopPropagation(); closeAi(); }
+            else if (e.key === "Enter" && !e.shiftKey && e.target.id === "ai-q") { e.preventDefault(); ai.querySelector("[data-act=own]").click(); }
+            else if (e.key === "Enter" && e.target.id === "ai-k") { e.preventDefault(); ai.querySelector("[data-act=savekey]").click(); }
+        });
+        const onAiDown = (e) => { if (!ai.hidden && !ai.contains(e.target) && !e.target.closest(".hl-tool")) closeAi(); };
+        document.addEventListener("mousedown", onAiDown);
+        document.addEventListener("touchstart", onAiDown, { passive: true });
 
         // Clicking a highlight: its note, or remove it
         function openPop(id) {
@@ -4142,6 +4375,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) pop.querySelector('[data-act="save"]').click();
         });
         const onBoxClick = (e) => {
+            const ba = e.target.closest(".hl-ai");
+            if (ba && box.contains(ba)) { const s0 = window.getSelection(); if (!s0 || s0.isCollapsed) openPop(ba.dataset.for); return; }
             const m = e.target.closest("mark.hl");
             if (!m || !box.contains(m) || m.closest("a[href], summary")) return; // a link or a question opens as usual
             const sel = window.getSelection();
@@ -4149,9 +4384,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             openPop(m.dataset.hl);
         };
         box.addEventListener("click", onBoxClick);
+        box.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("hl-ai")) { e.preventDefault(); e.target.click(); } });
         const onDown = (e) => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest("mark.hl")) pop.hidden = true; };
         document.addEventListener("mousedown", onDown);
-        const onResize = () => { hideTool(); pop.hidden = true; };
+        const onResize = () => { hideTool(); pop.hidden = true; if (!ai.hidden) reposition(); };
         window.addEventListener("resize", onResize);
         // Highlighting in another tab: pick it up, so neither tab overwrites the other
         const onStore = (e) => {
@@ -5515,7 +5751,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         document.documentElement.classList.remove("mindmap-open");
         document.querySelectorAll(".img-zoom").forEach((o) => o.remove());
         if (window.__studyLocked) window.__studyLocked();
-        document.querySelectorAll(".hl-tool, .hl-pop, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp-edge, .rp__menu, .rp__undo").forEach((o) => o.remove());
+        document.querySelectorAll(".hl-tool, .hl-pop, .ai-card, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp-edge, .rp__menu, .rp__undo").forEach((o) => o.remove());
         document.documentElement.classList.remove("rp-open", "rp-max");
         out.hidden = false; // a scratch page hides the library while it is open
         document.documentElement.classList.remove("ink-on");

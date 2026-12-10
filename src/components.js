@@ -2768,7 +2768,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const HL_SKIP = "pre, code, svg, button, input, textarea, select, label, script, style, kbd, .heading-anchor, .nb-bar, .nb-hl, .bk-foot, .bk-ckicker, .locked__answers, .locked__cards, .mindmap, .katex, .hl-tool, .hl-pop, .hl-ai";
     const hlPath = (p) => String(p || location.pathname).replace(/\/?$/, "/");
     const hlKey = (p) => "hl:" + hlPath(p);
-    const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0, c: [1, 2, 3, 4, 5].includes(+h.c) ? +h.c : 0, ai: h.ai ? 1 : 0 }));
+    const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0, c: [1, 2, 3, 4, 5].includes(+h.c) ? +h.c : 0, ai: h.ai ? 1 : 0, code: h.code ? 1 : 0 }));
     const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
     async function hlRead(p) {
         const raw = load(hlKey(p), null), key = palKey;
@@ -2862,7 +2862,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             a.setAttribute("role", "button");
             a.setAttribute("aria-label", "AI note. Press to edit or remove it.");
             a.textContent = h.note;
-            if (/^(LI|TD|TH)$/.test(host.tagName)) host.appendChild(a);
+            let below = null;
+            if (h.code) { let n = host.nextElementSibling; for (let k = 0; n && k < 4 && !below; k++, n = n.nextElementSibling) if (n.matches("pre") || n.querySelector("pre")) below = n; }
+            if (below) below.insertAdjacentElement("afterend", a);
+            else if (/^(LI|TD|TH)$/.test(host.tagName)) host.appendChild(a);
             else { let at = host; while (at.nextElementSibling && at.nextElementSibling.classList.contains("hl-ai")) at = at.nextElementSibling; at.insertAdjacentElement("afterend", a); }
         });
         return miss;
@@ -4159,10 +4162,22 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const sel = window.getSelection();
             if (!sel || sel.isCollapsed || !sel.rangeCount) return hideTool();
             const r = sel.getRangeAt(0);
-            if (!box.contains(r.commonAncestorContainer)) return hideTool();
+            // Anything on the page can be asked about, even what cannot be highlighted: code, tables, maps, questions, flashcards
+            const elOf = (n) => (n && n.nodeType === 1 ? n : n && n.parentElement);
+            const askOnly = () => {
+                const root = elOf(r.commonAncestorContainer), txt = sel.toString().trim();
+                if (!root || !txt || txt.length > 3000 || root.closest("input, textarea, select, [contenteditable], .ai-card, .hl-pop, .hl-tool, .ink-ui, .ink-note, .rp__menu, .rp__undo, .pal")) return hideTool();
+                const code = elOf(r.startContainer) && elOf(r.startContainer).closest("pre, code") || elOf(r.endContainer) && elOf(r.endContainer).closest("pre, code");
+                pending = { ask: true, text: txt, el: box.contains(root) ? code || root : null };
+                tool.classList.add("is-code");
+                tool.hidden = false;
+                place(tool, r.getBoundingClientRect(), coarse());
+            };
+            if (!box.contains(r.commonAncestorContainer)) return askOnly();
             const tn = textNodes(box);
             const s = offsetOf(tn, r.startContainer, r.startOffset), e = offsetOf(tn, r.endContainer, r.endOffset);
-            if (s < 0 || e <= s) return hideTool();
+            if (s < 0 || e <= s) return askOnly();
+            tool.classList.remove("is-code");
             const q = tn.text.slice(s, e);
             if (!q.trim() || q.length > 3000) return hideTool();
             pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn };
@@ -4175,6 +4190,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         tool.addEventListener("click", (e) => {
             const b = e.target.closest("button");
             if (!b || !pending) return;
+            if (pending.ask) { if (b.dataset.act !== "ai") return; const r0 = window.getSelection().getRangeAt(0).getBoundingClientRect(); askAi(null, { left: r0.left, right: r0.right, top: r0.top, bottom: r0.bottom, width: r0.width }, pending.text, pending.el); hideTool(); return; }
             const { s, e: end, tn } = pending;
             if (b.dataset.act === "ai") { const r = window.getSelection().getRangeAt(0).getBoundingClientRect(); askAi({ s, e: end, tn }, { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }, window.getSelection().toString()); hideTool(); return; }
             if (list.length >= 500) { hideTool(); return; }
@@ -4245,8 +4261,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 out.appendChild(sec);
             });
             ai.querySelector(".ai-save").hidden = !aiAns.length;
-            const n = aiPick.size;
-            ai.querySelector("[data-act=keep]").textContent = n ? "Paste " + n + (n === 1 ? " sentence" : " sentences") : "Paste on page";
+            const n = aiPick.size, can = asking.canPaste;
+            const keep = ai.querySelector("[data-act=keep]");
+            keep.hidden = !can;
+            ai.querySelector(".ai-sw").hidden = !can;
+            ai.querySelector(".ai-hint").textContent = can ? "Tap the sentences you want to keep." : "Tap the sentences you want to copy.";
+            keep.textContent = n ? "Paste " + n + (n === 1 ? " sentence" : " sentences") : "Paste on page";
             ai.querySelectorAll(".ai-dot").forEach((d) => d.setAttribute("aria-checked", String(+d.dataset.c === aiColor)));
         }
         // What will be pasted: the picked sentences, or the newest answer when none are picked
@@ -4267,10 +4287,33 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             place(ai, asking.rect, true);
             ai.scrollIntoView({ block: "nearest", behavior: "instant" });
         }
-        function askAi(sel, rect, shown) {
+        // Where a note about code goes: the lead sentence above the code block (every code block has one), shown under the block
+        function codeAnchor(el) {
+            const pre = el.closest("pre") || el;
+            const isText = (x) => x.matches("p, li, blockquote, dd, h1, h2, h3, h4, h5, h6") && x.textContent.trim();
+            let blk = null;
+            for (let node = pre; node && node !== box && !blk; node = node.parentElement) {
+                for (let sib = node.previousElementSibling; sib && !blk; sib = sib.previousElementSibling) {
+                    if (isText(sib)) blk = sib;
+                    else { const inner = [...sib.querySelectorAll("p, li, blockquote, dd")].filter((x) => x.textContent.trim()).pop(); if (inner) blk = inner; }
+                }
+            }
+            if (!blk || !box.contains(blk)) return null;
+            const rg = document.createRange();
+            rg.selectNodeContents(blk);
+            const tn = textNodes(box);
+            let s = offsetOf(tn, rg.startContainer, rg.startOffset);
+            const e = offsetOf(tn, rg.endContainer, rg.endOffset);
+            if (s < 0 || e <= s || !tn.text.slice(s, e).trim()) return null;
+            if (e - s > 600) s = e - 200; // a long lead paragraph: mark only its last part
+            const q = tn.text.slice(s, e);
+            return { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn };
+        }
+        function askAi(sel, rect, shown, el) {
             closeAi();
             // the page text leaves out code words; what was actually selected is what Gemini should see
-            asking = { q: (shown || "").replace(/\s+/g, " ").trim().slice(0, 3000) || sel.tn.text.slice(sel.s, sel.e), sel, rect };
+            asking = { q: (shown || "").replace(/\s+/g, " ").trim().slice(0, 3000) || (sel ? sel.tn.text.slice(sel.s, sel.e) : ""), sel, el: el || null, rect };
+            asking.canPaste = !!(sel || (el && codeAnchor(el))); // outside the page text there is nowhere to put a note
             ai.hidden = false;
             if (aiKey()) { aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); } else aiSetup(); // one tap: the first answer starts at once
         }
@@ -4282,12 +4325,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const timer = setTimeout(() => ctl.abort(), 40000);
             ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = true; });
             wait.textContent = "Thinking...";
-            const prompt = `You are helping someone study. They are reading "${pageTitle()}". Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language in under 150 words. No headings. Do not use dashes as punctuation.`;
+            const prompt = `You are helping someone study. They are reading "${pageTitle()}".${asking.el && asking.el.closest("pre, code") ? " The selection is from a code block." : ""} Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language in under 150 words. No headings. Do not use dashes as punctuation.`;
             let msg = "", got = "";
             try {
-                const r = await fetch(AI_URL, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 700 } }) });
+                const r = await fetch(AI_URL, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 1000, thinkingConfig: { thinkingBudget: 0 } } }) }); // no hidden thinking: faster, and none of the answer budget is spent on it
                 const j = await r.json().catch(() => ({}));
-                if (r.status === 400 || r.status === 403) { if (ctl === aiCtl) { try { localStorage.removeItem(AI_KEY); } catch (e) { /* storage blocked */ } aiSetup("That key was not accepted. Paste it again."); } return; }
+                const why = JSON.stringify(j.error || {});
+                if ((r.status === 400 || r.status === 401 || r.status === 403) && /API[ _]KEY|PERMISSION_DENIED|UNAUTHENTICATED/i.test(why)) { if (ctl === aiCtl) { try { localStorage.removeItem(AI_KEY); } catch (e) { /* storage blocked */ } aiSetup("That key was not accepted. Paste it again."); } return; } // only a key problem removes the key
                 if (r.status === 429) msg = "The free limit was reached. Wait a minute and try again.";
                 else if (!r.ok) msg = "Gemini could not answer (" + r.status + "). Try again soon.";
                 else {
@@ -4317,15 +4361,19 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const a = b.dataset.act;
             if (a === "own") { const v = ai.querySelector("#ai-q").value.trim(); if (v) { ai.querySelector("#ai-q").value = ""; aiRun(v, "You asked: " + clip(v, 40)); } }
             else if (a === "close") closeAi();
-            else if (a === "savekey") { const v = ai.querySelector("#ai-k").value.trim(); if (!/^[A-Za-z0-9_\-]{20,80}$/.test(v)) return aiSetup("That does not look like an API key."); try { localStorage.setItem(AI_KEY, v); } catch (x) { return aiSetup("This browser would not save the key."); } aiAsk(); }
+            else if (a === "savekey") { const v = ai.querySelector("#ai-k").value.trim().replace(/^[A-Za-z_ ]*[=:]\s*/, "").replace(/^["'`]+|["'`]+$/g, "").trim(); // a pasted "name=key" line or a quoted key still works
+                if (!/^[A-Za-z0-9_.\-]{20,200}$/.test(v)) return aiSetup(v ? "That does not look like an API key. Paste only the key, with no spaces or quotes." : "Paste your key first."); try { localStorage.setItem(AI_KEY, v); } catch (x) { return aiSetup("This browser would not save the key."); } aiAsk(); }
             else if (a === "forget") { try { localStorage.removeItem(AI_KEY); } catch (x) { /* storage blocked */ } aiSetup("Key removed. Paste a new one to use Ask AI again."); }
             else if (a === "copy") copyText(aiNote(), b);
             else if (a === "keep") {
                 const note = aiNote();
                 if (!note) return;
                 if (list.length >= 500) return window.__toast && window.__toast("Too many highlights on this page.");
-                const { s, e: end, tn } = asking.sel;
-                const h = { id: (Math.random().toString(36).slice(2) + "000000").slice(0, 8), q: tn.text.slice(s, end), pre: tn.text.slice(Math.max(0, s - 40), s), suf: tn.text.slice(end, end + 40), note: note.slice(0, 2000), at: s, ts: Date.now(), c: aiColor, ai: 1 };
+                const sel = asking.sel || (asking.el && codeAnchor(asking.el));
+                if (!sel) { copyText(note, b); return window.__toast && window.__toast("Could not find a place for it, so it was copied."); }
+                const { s, e: end, tn } = sel;
+                const viaCode = !asking.sel && !!(asking.el && asking.el.closest("pre, code"));
+                const h = { id: (Math.random().toString(36).slice(2) + "000000").slice(0, 8), q: tn.text.slice(s, end), pre: tn.text.slice(Math.max(0, s - 40), s), suf: tn.text.slice(end, end + 40), note: note.slice(0, 2000), at: s, ts: Date.now(), c: aiColor, ai: 1, code: viaCode ? 1 : 0 };
                 list.push(h); list.sort((x, y) => x.at - y.at); persist();
                 closeAi();
                 window.getSelection().removeAllRanges();

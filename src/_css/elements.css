@@ -3919,11 +3919,12 @@ mark.hl--note { background: oklch(0.9 0.08 240); border-bottom: 2px solid oklch(
 [data-theme="dark"] mark.hl--note { background: oklch(0.42 0.09 245 / 0.6); border-bottom-color: oklch(0.72 0.12 245); }
 mark.hl.is-flash { animation: hl-flash 1.4s ease; }
 @keyframes hl-flash { 0%, 40% { box-shadow: 0 0 0 4px oklch(0.8 0.15 95); } }
-.hl-tool { position: absolute; z-index: 150; display: flex; padding: 3px; border-radius: 10px; background: var(--fg); box-shadow: var(--shadow); }
+.hl-tool { position: absolute; z-index: 1100; display: flex; padding: 3px; border-radius: 10px; background: var(--fg); box-shadow: var(--shadow); }
 .hl-tool[hidden] { display: none; }
+.hl-tool.is-code [data-act="hl"], .hl-tool.is-code [data-act="note"] { display: none; }
 .hl-tool button { height: 32px; padding: 0 0.75rem; border: 0; border-radius: 7px; background: none; color: var(--bg); font: inherit; font-size: 0.82rem; font-weight: 500; cursor: pointer; }
 .hl-tool button:hover { background: color-mix(in oklab, var(--bg) 18%, transparent); }
-.hl-pop { position: absolute; z-index: 150; width: min(340px, calc(100vw - 16px)); padding: 0.75rem; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); box-shadow: var(--shadow); }
+.hl-pop { position: absolute; z-index: 1100; width: min(340px, calc(100vw - 16px)); padding: 0.75rem; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); box-shadow: var(--shadow); }
 .hl-pop[hidden] { display: none; }
 .hl-pop__q { margin: 0 0 0.5rem; padding-left: 0.6rem; border-left: 3px solid oklch(0.8 0.13 95); font-size: 0.82rem; color: var(--fg-muted); }
 .hl-pop textarea { width: 100%; min-height: 70px; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev); color: var(--fg); font: inherit; font-size: 0.88rem; resize: vertical; }
@@ -3931,7 +3932,7 @@ mark.hl.is-flash { animation: hl-flash 1.4s ease; }
 .hl-pop__row { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
 .hl-pop__row .btn { padding: 0.3rem 0.75rem; font-size: 0.8rem; }
 .hl-pop__del { margin-left: auto; }
-.ai-card { position: absolute; z-index: 151; width: min(380px, calc(100vw - 16px)); max-height: 70vh; overflow: auto; padding: 0.75rem; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); box-shadow: var(--shadow); }
+.ai-card { position: absolute; z-index: 1101; width: min(380px, calc(100vw - 16px)); max-height: 70vh; overflow: auto; padding: 0.75rem; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); box-shadow: var(--shadow); }
 .ai-card[hidden] { display: none; }
 .ai-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.5rem; }
 .ai-chips .btn, .ai-own .btn, .ai-card .hl-pop__row .btn { padding: 0.3rem 0.75rem; font-size: 0.8rem; }
@@ -4053,7 +4054,7 @@ html.pal-open { overflow: hidden; }
 .unlock-ring circle + circle { stroke-linecap: round; stroke-dasharray: 50.27; stroke-dashoffset: 50.27; animation: unlock-fill 1.2s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; }
 @keyframes unlock-fill { to { stroke-dashoffset: 3; } }
 
-.st-toast { position: fixed; z-index: 160; left: 50%; bottom: calc(1.25rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.9rem; max-width: calc(100vw - 24px); padding: 0.6rem 0.75rem 0.6rem 1rem; border-radius: 12px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow); font-size: 0.85rem; transform: translateX(-50%); animation: st-in 0.2s ease; transition: opacity 0.2s ease; }
+.st-toast { position: fixed; z-index: 1200; left: 50%; bottom: calc(1.25rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.9rem; max-width: calc(100vw - 24px); padding: 0.6rem 0.75rem 0.6rem 1rem; border-radius: 12px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow); font-size: 0.85rem; transform: translateX(-50%); animation: st-in 0.2s ease; transition: opacity 0.2s ease; }
 .st-toast.is-out { opacity: 0; }
 .st-toast button { flex: none; padding: 0.3rem 0.6rem; border: 0; border-radius: 7px; background: color-mix(in oklab, var(--bg) 20%, transparent); color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 @keyframes st-in { from { opacity: 0; transform: translate(-50%, 8px); } }

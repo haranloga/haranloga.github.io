@@ -181,6 +181,7 @@ function render(file) {
     } catch (e) {
         die("Could not load marked and highlight.js from blargh's install. Use an .html input instead.");
     }
+    try { require(path.join(root, "src", "_partials", "hljs-hcl.js")); } catch (e) { console.warn("Note: Terraform highlighting unavailable: " + e.message); }
     try { require(path.join(root, "src", "_partials", "hljs-terminal.js")); } catch (e) { console.warn("Note: terminal highlighting unavailable: " + e.message); }
     const md = new Marked(markedHighlight({
         langPrefix: "hljs language-",

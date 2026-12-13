@@ -2127,6 +2127,9 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
     const pad = (n) => String(n).padStart(2, "0");
     const doneOf = (book) => new Set(((safe(() => JSON.parse(LS.getItem("book-done:" + book) || "null")) || {}).list || []).filter(okSlug));
     const saveDone = (book, set) => safe(() => LS.setItem("book-done:" + book, JSON.stringify({ list: [...set] })));
+    // Chapters whose flashcards you have finished (a second tick next to "chapter done")
+    const cardsOf = (book) => new Set(((safe(() => JSON.parse(LS.getItem("book-cards:" + book) || "null")) || {}).list || []).filter(okSlug));
+    const saveCards = (book, set) => safe(() => LS.setItem("book-cards:" + book, JSON.stringify({ list: [...set] })));
     const lastOf = (book) => { const v = safe(() => LS.getItem("book-last:" + book)); return okSlug(v) ? v : ""; };
     window.__bookProgress = (book, chapters) => { const d = doneOf(book); return { done: chapters.filter((c) => d.has(c.slug)).length, last: lastOf(book) }; };
 
@@ -2285,7 +2288,7 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         // Reset: done chapters, the last one opened and reading positions
         wrap.querySelector("[data-reset-book]").addEventListener("click", () => {
             if (!window.confirm(`Reset reading progress for "${title}"? Done chapters, the last chapter and where you stopped in each are cleared. Highlights and flashcards stay.`)) return;
-            safe(() => { LS.removeItem("book-done:" + book); LS.removeItem("book-last:" + book); LS.removeItem("book-open:" + book); });
+            safe(() => { LS.removeItem("book-done:" + book); LS.removeItem("book-cards:" + book); LS.removeItem("book-last:" + book); LS.removeItem("book-open:" + book); });
             if (window.__readPosClear) window.__readPosClear("/locked/" + book + "/");
             location.reload();
         });
@@ -2311,7 +2314,8 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         if (!okSlug(book) || i < 0) return null;
         const c = chs[i], prev = chs[i - 1], next = chs[i + 1];
         const url = (x) => "/locked/" + book + "/" + x.slug + "/";
-        const done = doneOf(book);
+        const done = doneOf(book), cardsDone = cardsOf(book);
+        document.documentElement.classList.add("bk-chap");
         safe(() => LS.setItem("book-last:" + book, c.slug));
         visit(book);
         const title = String(b.title || book);
@@ -2330,11 +2334,12 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         const foot = document.createElement("div");
         foot.className = "bk-foot";
         foot.innerHTML = `<label class="bk-done"><input type="checkbox"${done.has(c.slug) ? " checked" : ""}><span><b>Mark chapter done</b><small>Counts towards the book's progress and its library card.</small></span></label>
+<label class="bk-done bk-done--cards"><input type="checkbox" data-cards${cardsDone.has(c.slug) ? " checked" : ""}><span><b>Flashcards finished</b><small>Tick it when you have gone through this chapter's cards. Untick to clear it.</small></span></label>
 <nav class="bk-pager" aria-label="Chapters">${prev ? `<a class="bk-prev" href="${url(prev)}" rel="prev"><small>← Previous <kbd>[</kbd></small><b>${prev.n}. ${esc(prev.title)}</b></a>` : "<span></span>"}${next ? `<a class="bk-next" href="${url(next)}" rel="next"><small>Next <kbd>]</kbd> →</small><b>${next.n}. ${esc(next.title)}</b></a>` : `<a class="bk-next" href="/locked/${book}/"><small>Last chapter</small><b>Back to the book</b></a>`}</nav>`;
         main.appendChild(foot);
 
         const leftOf = (x) => (window.__minutesLeft ? window.__minutesLeft(url(x), x.minutes) : 0);
-        const list = () => { const d = doneOf(book); return `<ul class="bk-chlist">${chs.map((x, xi) => `${chs.some((y) => y.group) && (xi === 0 || (chs[xi - 1].group || "Other") !== (x.group || "Other")) ? `<li class="bk-chlist__g">${esc(x.group || "Other")}</li>` : ""}<li><a href="${url(x)}"${x.slug === c.slug ? ' aria-current="page"' : ""}><span class="bk-chlist__n">${pad(x.n)}</span><span>${esc(x.title)}</span>${d.has(x.slug) ? '<span class="bk-chlist__tick" aria-label="done">✓</span>' : leftOf(x) && x.slug !== c.slug ? `<span class="bk-chlist__left" title="${leftOf(x)} min left">${leftOf(x)}m</span>` : '<span class="bk-chlist__tick"></span>'}</a></li>`).join("")}</ul>`; };
+        const list = () => { const d = doneOf(book), cd = cardsOf(book); return `<ul class="bk-chlist">${chs.map((x, xi) => `${chs.some((y) => y.group) && (xi === 0 || (chs[xi - 1].group || "Other") !== (x.group || "Other")) ? `<li class="bk-chlist__g">${esc(x.group || "Other")}</li>` : ""}<li><a href="${url(x)}"${x.slug === c.slug ? ' aria-current="page"' : ""}><span class="bk-chlist__n">${pad(x.n)}</span><span>${esc(x.title)}</span>${cd.has(x.slug) ? '<i class="bk-chlist__c" title="Flashcards finished" aria-label="flashcards finished">&#9635;</i>' : ""}${d.has(x.slug) ? '<span class="bk-chlist__tick" aria-label="done">✓</span>' : leftOf(x) && x.slug !== c.slug ? `<span class="bk-chlist__left" title="${leftOf(x)} min left">${leftOf(x)}m</span>` : '<span class="bk-chlist__tick"></span>'}</a></li>`).join("")}</ul>`; };
         const head = () => { const n = chs.filter((x) => doneOf(book).has(x.slug)).length; return `<a class="bk-book" href="/locked/${book}/"><span class="lib-mono" style="--hue:${hue}">${esc(initials)}</span><span class="bk-book__t"><b>${esc(title)}</b><small>${n} of ${chs.length} chapters done</small><span class="bk-mini"><span style="width:${chs.length ? Math.round(100 * n / chs.length) : 0}%"></span></span></span></a>`; };
 
         out.classList.remove("prose");
@@ -2371,7 +2376,13 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         };
         mbtn.addEventListener("click", () => openSheet(true));
         scrim.addEventListener("click", () => openSheet(false));
-        foot.querySelector("input").addEventListener("change", (e) => {
+        foot.querySelector("input[data-cards]").addEventListener("change", (e) => {
+            const d = cardsOf(book);
+            if (e.target.checked) d.add(c.slug); else d.delete(c.slug);
+            saveCards(book, d);
+            out.querySelectorAll(".bk-side__list").forEach((x) => { x.innerHTML = list(); });
+        });
+        foot.querySelector("input:not([data-cards])").addEventListener("change", (e) => {
             const d = doneOf(book);
             if (e.target.checked) d.add(c.slug); else d.delete(c.slug);
             saveDone(book, d);
@@ -3283,6 +3294,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const toPageY = (cy) => cy - view.top + sY();
         const toClientY = (py) => py - sY() + view.top;
         const HEAD = "h1[id], h2[id], h3[id], h4[id]";
+        const BLOCK = "p, li, pre, blockquote, table, figure", BLOCK_SKIP = ".hl-ai, .mock-bar, .bk-foot, .bk-pager, .bk-mpager, .nb-bar, .nb-hl, .hl-pins, .ai-card, .bk-ckicker";
         const prefs = Object.assign({ tool: "pen", snap: true, pen: { c: "#ef4444", w: 3 }, hl: { c: "#facc15", w: 18 } }, load("ink-prefs", {}));
         if (!["pen", "hl", "erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen";
         let strokes = [], notes = [], sel = new Set(), undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
@@ -3321,7 +3333,19 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             view = vRect();
             const r = box.getBoundingClientRect();
             boxR = { left: r.left, width: Math.max(1, r.width) };
-            heads = [...box.querySelectorAll(HEAD)].map((el) => ({ id: el.id, top: toPageY(el.getBoundingClientRect().top) })).sort((a, b) => a.top - b.top);
+            heads = [...box.querySelectorAll(HEAD)].map((el) => ({ id: el.id, top: toPageY(el.getBoundingClientRect().top) }));
+            // Strokes hang off the nearest paragraph, list item, code block or table above them (not only a heading), so when the text
+            // reflows (the tablet is turned, or an AI note is pasted below) the writing stays beside the words it was written next to.
+            // The id is the block's position among the page's own content blocks; notes, bars and other added things are not counted.
+            if (!scr) {
+                let bi = 0;
+                box.querySelectorAll(BLOCK).forEach((el) => {
+                    if (el.closest(BLOCK_SKIP)) return;
+                    const id = "b" + bi++, r = el.getBoundingClientRect();
+                    if (r.width || r.height) heads.push({ id, top: toPageY(r.top) });
+                });
+            }
+            heads.sort((a, b) => a.top - b.top);
             const topOfBox = toPageY(r.top);
             heads.unshift({ id: "", top: topOfBox });
             dirty = false;
@@ -4242,9 +4266,20 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 
         // Ask Gemini about the selection. Tap the sentences you like and they are pasted under the paragraph in a colour you pick
         const AI_KEY = "ai-key", AI_COLOR = "ai-color", AI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
+        // Groq is tried first (fast, generous free limits); Gemini answers when Groq is busy, over its limit or down
+        const AI_GROQ = "https://api.groq.com/openai/v1/chat/completions", AI_GROQ_MODELS = "https://api.groq.com/openai/v1/models";
+        // Groq retires and adds models often, so the list is asked for (and kept for 12 hours); these are the ones preferred, best first
+        const GROQ_PREF = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+        const GROQ_EXTRA = (m) => (/gpt-oss/.test(m) ? { reasoning_effort: "low" } : /qwen3/.test(m) ? { reasoning_effort: "none" } : {});
+        const AI_P = { groq: { name: "Groq", store: "ai-key-groq" }, gemini: { name: "Gemini", store: AI_KEY } };
         const AI_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
         const lsGet = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
-        const aiKey = () => lsGet(AI_KEY);
+        const aiKeyOf = (p) => lsGet(AI_P[p].store);
+        const aiAnyKey = () => !!(aiKeyOf("groq") || aiKeyOf("gemini"));
+        // A provider that said "limit reached" is skipped for a while, so the next question does not wait for it again
+        const coolRead = () => { try { const c = JSON.parse(localStorage.getItem("ai-cool") || "{}"); return c && typeof c === "object" ? c : {}; } catch (e) { return {}; } };
+        const cooled = (id) => +coolRead()[id] > Date.now();
+        const coolSet = (id, ms) => { try { const c = coolRead(), n = Date.now(); Object.keys(c).forEach((k) => { if (!(+c[k] > n)) delete c[k]; }); c[id] = n + ms; localStorage.setItem("ai-cool", JSON.stringify(c)); } catch (e) { /* storage blocked */ } };
         let aiColor = Math.min(5, Math.max(1, +lsGet(AI_COLOR) || 1));
         const ai = document.createElement("div");
         ai.className = "ai-card";
@@ -4263,10 +4298,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const aiBlocks = (t) => { const out = []; t.split(/```[^\n]*\n([\s\S]*?)```/g).forEach((seg, k) => { if (k % 2) { if (seg.trim()) out.push({ code: seg.replace(/\n+$/, "") }); } else seg.split("\n").map((l) => l.trim()).filter(Boolean).forEach((l) => out.push({ s: aiSents(l) })); }); return out; };
         const aiKeepLabel = () => { const n = aiPick.size; return n ? "Paste " + n + (n === 1 ? " piece" : " pieces") : "Paste on page"; };
         function aiShell(inner) {
-            ai.innerHTML = `<p class="hl-pop__q">${esc(clip(asking.q, coarse() ? 100 : 160))}</p>${inner}`;
+            ai.innerHTML = `<div class="ai-top"><p class="hl-pop__q">${esc(clip(asking.q, coarse() ? 100 : 160))}</p><button type="button" class="ai-x" data-act="close" aria-label="Close Ask AI" title="Close (Esc)">&times;</button></div>${inner}`;
         }
         function aiAsk() {
-            aiShell(`<div class="ai-chips">${Object.keys(AI_TASKS).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${AI_TASKS[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your own question</label><textarea id="ai-q" rows="2" maxlength="500" placeholder="Or ask your own question"></textarea><button type="button" class="btn btn-primary" data-act="own">Ask</button></div><div class="ai-out"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="keep">Paste on page</button><button type="button" class="btn" data-act="copy">Copy</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div></div><p class="ai-fine">Answers can be wrong. <button type="button" class="ai-link" data-act="forget">Remove key</button></p>`);
+            aiShell(`<div class="ai-chips">${Object.keys(AI_TASKS).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${AI_TASKS[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your own question</label><textarea id="ai-q" rows="2" maxlength="500" placeholder="Or ask your own question"></textarea><button type="button" class="btn btn-primary" data-act="own">Ask</button></div><div class="ai-out"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="keep">Paste on page</button><button type="button" class="btn" data-act="copy">Copy</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div></div><p class="ai-fine">Answers can be wrong. <button type="button" class="ai-link" data-act="keys">Keys</button></p>`);
             aiDraw();
             reposition();
         }
@@ -4280,7 +4315,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 sec.className = "ai-ans";
                 const lab = document.createElement("div");
                 lab.className = "ai-lab";
-                lab.textContent = a.label;
+                lab.textContent = a.label + (a.by ? " \u00b7 " + a.by : "");
                 sec.appendChild(lab);
                 aiBlocks(a.text).forEach((blk, bi) => {
                     if (blk.code != null) {
@@ -4330,7 +4365,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             return out.join("\n");
         }
         function aiSetup(msg) {
-            aiShell(`<p class="ai-msg">${msg || "Ask AI needs a free Gemini key. Paste it once; it stays on this device."}</p><label class="sr-only" for="ai-k">Gemini API key</label><input id="ai-k" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="savekey">Save key</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div><p class="ai-fine"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key from Google AI Studio</a></p>`);
+            const have = ["groq", "gemini"].filter((p) => aiKeyOf(p));
+            const status = have.length ? `<p class="ai-fine">Saved on this device: ${have.map((p) => `<b>${AI_P[p].name}</b> <button type="button" class="ai-link" data-act="forget" data-prov="${p}">remove</button>`).join(", ")}</p>` : "";
+            aiShell(`<p class="ai-msg">${msg || "Ask AI uses a free Groq key first and a free Gemini key as the backup. Paste either one; it stays on this device."}</p>${status}<label class="sr-only" for="ai-k">API key</label><input id="ai-k" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a Groq or Gemini key"><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="savekey">Save key</button>${have.length ? '<button type="button" class="btn" data-act="back">Back</button>' : ""}<button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div><p class="ai-fine"><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a free Groq key</a> &middot; <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a></p>`);
             reposition();
             const i = ai.querySelector("input"); if (i) i.focus({ preventScroll: true });
         }
@@ -4367,38 +4404,90 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             asking = { q: (shown || "").replace(/\s+/g, " ").trim().slice(0, 3000) || (sel ? sel.tn.text.slice(sel.s, sel.e) : ""), sel, el: el || null, rect };
             asking.canPaste = !!(sel || (el && codeAnchor(el))); // outside the page text there is nowhere to put a note
             ai.hidden = false;
-            if (aiKey()) { aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); } else aiSetup(); // one tap: the first answer starts at once
+            if (aiAnyKey()) { aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); } else aiSetup(); // one tap: the first answer starts at once
         }
-        async function aiRun(task, label) {
-            const key = aiKey(), wait = ai.querySelector(".ai-wait");
-            if (!key) return aiSetup();
-            if (aiCtl) aiCtl.abort();
-            const ctl = aiCtl = new AbortController();
-            const timer = setTimeout(() => ctl.abort(), 40000);
-            ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = true; });
-            wait.textContent = "Thinking...";
-            const prompt = `You are helping someone study. They are reading "${pageTitle()}".${asking.el && asking.el.closest("pre, code") ? " The selection is from a code block." : ""} Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. No headings, no bold, and do not use dashes as punctuation.`;
-            let msg = "", got = "";
+        async function groqModels(signal) {
+            try { const c = JSON.parse(localStorage.getItem("ai-groq-models") || "null"); if (c && Array.isArray(c.list) && c.list.length && Date.now() - c.at < 432e5) return c.list; } catch (e) { /* none saved */ }
+            let list = GROQ_PREF.slice(0, 3);
             try {
-                const r = await fetch(AI_URL, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 2000, thinkingConfig: { thinkingBudget: 0 } } }) }); // no hidden thinking: faster, and none of the answer budget is spent on it
+                const r = await fetch(AI_GROQ_MODELS, { signal, headers: { Authorization: "Bearer " + aiKeyOf("groq") } });
+                const j = r.ok ? await r.json() : null;
+                const ids = ((j && j.data) || []).filter((m) => m && m.active !== false && typeof m.id === "string" && !/whisper|orpheus|guard|allam|tts|embed|vision-preview/i.test(m.id)).map((m) => m.id);
+                const pick = GROQ_PREF.filter((m) => ids.includes(m)).concat(ids.filter((m) => !GROQ_PREF.includes(m))).slice(0, 3);
+                if (pick.length) { list = pick; try { localStorage.setItem("ai-groq-models", JSON.stringify({ at: Date.now(), list })); } catch (e) { /* storage blocked */ } }
+            } catch (e) { /* offline or blocked: the preferred ones are tried */ }
+            return list;
+        }
+        // One try with one provider. Throws an error whose kind says what to do next: auth (bad key), limit, slow, net, server, empty, stop
+        async function aiCall(at, prompt, ctl) {
+            const ac = new AbortController(), onAbort = () => ac.abort(), timer = setTimeout(() => ac.abort(), 25000);
+            ctl.signal.addEventListener("abort", onAbort);
+            const fail = (kind, ms) => { const e = new Error(kind); e.kind = kind; e.ms = ms || 0; return e; };
+            try {
+                let r;
+                try {
+                    if (at.p === "groq") r = await fetch(AI_GROQ, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + aiKeyOf("groq") }, body: JSON.stringify(Object.assign({ model: at.m, messages: [{ role: "user", content: prompt }], temperature: 0.4, max_completion_tokens: 1500 }, at.plain ? {} : GROQ_EXTRA(at.m))) });
+                    else r = await fetch(AI_URL, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": aiKeyOf("gemini") }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 2000, thinkingConfig: { thinkingBudget: 0 } } }) }); // no hidden thinking: faster, and none of the answer budget is spent on it
+                } catch (e) { throw fail(ctl.signal.aborted ? "stop" : ac.signal.aborted ? "slow" : "net"); }
                 const j = await r.json().catch(() => ({}));
                 const why = JSON.stringify(j.error || {});
-                if ((r.status === 400 || r.status === 401 || r.status === 403) && /API[ _]KEY|PERMISSION_DENIED|UNAUTHENTICATED/i.test(why)) { if (ctl === aiCtl) { try { localStorage.removeItem(AI_KEY); } catch (e) { /* storage blocked */ } aiSetup("That key was not accepted. Paste it again."); } return; } // only a key problem removes the key
-                if (r.status === 429) msg = "The free limit was reached. Wait a minute and try again.";
-                else if (!r.ok) msg = "Gemini could not answer (" + r.status + "). Try again soon.";
-                else {
-                    const t = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((x) => x.text || "").join("").trim();
-                    if (t) got = aiClean(t); else msg = j.promptFeedback && j.promptFeedback.blockReason ? "Gemini declined to answer that." : "Gemini sent no answer. Try again.";
+                if (r.status === 401 || ((r.status === 400 || r.status === 403) && /API[ _]KEY|PERMISSION_DENIED|UNAUTHENTICATED|invalid_api_key/i.test(why))) throw fail("auth");
+                if (at.p === "groq" && !at.plain && r.status === 400 && /reasoning|unsupported|unknown (field|parameter)/i.test(why)) { at.plain = true; return aiCall(at, prompt, ctl); } // a model that does not take the extra setting: ask plainly
+                if (r.status === 404 || /model_not_found|decommissioned|does not exist/i.test(why)) { try { localStorage.removeItem("ai-groq-models"); } catch (e) { /* storage blocked */ } throw fail("model"); }
+                if (r.status === 429) { const ra = +(r.headers && r.headers.get("retry-after")) || 0; throw fail("limit", /per day|TPD|RPD|daily|quota/i.test(why) ? 3600000 : Math.min(600000, Math.max(30000, ra * 1000))); }
+                if (!r.ok) throw fail("server");
+                let t = "";
+                if (at.p === "groq") t = String((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "").trim();
+                else t = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((x) => x.text || "").join("").trim();
+                if (!t) throw fail(j.promptFeedback && j.promptFeedback.blockReason ? "blocked" : "empty");
+                return t;
+            } finally { clearTimeout(timer); ctl.signal.removeEventListener("abort", onAbort); }
+        }
+        async function aiRun(task, label) {
+            const wait = ai.querySelector(".ai-wait");
+            if (!aiAnyKey()) return aiSetup();
+            if (aiCtl) aiCtl.abort();
+            const ctl = aiCtl = new AbortController();
+            ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = true; });
+            const prompt = `You are helping someone study. They are reading "${pageTitle()}".${asking.el && asking.el.closest("pre, code") ? " The selection is from a code block." : ""} Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. No headings, no bold, and do not use dashes as punctuation.`;
+            const chain = [];
+            wait.textContent = "Thinking...";
+            if (aiKeyOf("groq")) { const ms = await groqModels(ctl.signal); if (ctl !== aiCtl) return; ms.forEach((m) => chain.push({ p: "groq", m, id: "groq:" + m })); }
+            if (aiKeyOf("gemini")) chain.push({ p: "gemini", id: "gemini" });
+            let todo = chain.filter((a) => !cooled(a.id));
+            if (!todo.length) todo = chain; // all were over their limit a moment ago: try anyway, the limit may have reset
+            let got = "", by = "", limitMs = 0, bad = [], tried = 0, lastKind = "";
+            for (let i = 0; i < todo.length && !got; i++) {
+                const at = todo[i];
+                if (bad.includes(at.p)) continue;
+                if (ctl.signal.aborted) return;
+                wait.textContent = tried ? AI_P[todo[i - 1] ? todo[i - 1].p : at.p].name + " is busy, trying " + AI_P[at.p].name + "..." : "Thinking... (" + AI_P[at.p].name + ")";
+                tried++;
+                try { got = aiClean(await aiCall(at, prompt, ctl)); by = AI_P[at.p].name + (at.m ? " " + at.m.split("/").pop() : ""); }
+                catch (e) {
+                    if (ctl !== aiCtl || e.kind === "stop") return; // closed, or replaced by a newer question
+                    lastKind = e.kind;
+                    if (e.kind === "auth") { bad.push(at.p); try { localStorage.removeItem(AI_P[at.p].store); } catch (x) { /* storage blocked */ } }
+                    else if (e.kind === "limit") { coolSet(at.id, e.ms); limitMs = Math.max(limitMs, e.ms); }
+                    else if (e.kind === "server" || e.kind === "slow" || e.kind === "net") coolSet(at.id, 20000);
+                    else if (e.kind === "model") coolSet(at.id, 3600000);
                 }
-            } catch (e) {
-                if (ctl !== aiCtl) return; // closed, or replaced by a newer question
-                msg = ctl.signal.aborted ? "That took too long. Try again." : "Could not reach Gemini. Check your connection.";
-            } finally { clearTimeout(timer); }
+            }
             if (ctl !== aiCtl || ai.hidden) return;
             aiCtl = null;
             ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = false; });
+            let msg = "";
+            if (!got) {
+                if (bad.length && !aiAnyKey()) return aiSetup(bad.map((p) => AI_P[p].name).join(" and ") + " did not accept the key, so it was removed. Paste a new one.");
+                if (lastKind === "limit" || limitMs) msg = "The free limit is used up for now" + (limitMs >= 3600000 ? " (it resets later today)" : ", try again in about " + Math.max(1, Math.round(limitMs / 60000)) + " min") + ".";
+                else if (lastKind === "net") msg = "Could not reach the AI. Check your connection.";
+                else if (lastKind === "slow") msg = "That took too long. Try again.";
+                else if (lastKind === "blocked") msg = "The AI declined to answer that.";
+                else msg = "The AI could not answer. Try again soon.";
+                if (bad.length) msg = AI_P[bad[0]].name + " did not accept its key and it was removed. " + msg;
+            } else if (bad.length) { window.__toast && window.__toast(AI_P[bad[0]].name + " did not accept its key and it was removed. Answered with the backup."); }
             wait.textContent = msg;
-            if (got) { aiAns.push({ label: label || "Answer", text: got }); aiDraw(); }
+            if (got) { aiAns.push({ label: label || "Answer", text: got, by }); aiDraw(); }
             reposition();
             const last = ai.querySelector(".ai-ans:last-child");
             if (got && last) last.scrollIntoView({ block: "nearest", behavior: "instant" });
@@ -4415,8 +4504,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (a === "own") { const v = ai.querySelector("#ai-q").value.trim(); if (v) { ai.querySelector("#ai-q").value = ""; aiRun(v, "You asked: " + clip(v, 40)); } }
             else if (a === "close") closeAi();
             else if (a === "savekey") { const v = ai.querySelector("#ai-k").value.trim().replace(/^[A-Za-z_ ]*[=:]\s*/, "").replace(/^["'`]+|["'`]+$/g, "").trim(); // a pasted "name=key" line or a quoted key still works
-                if (!/^[A-Za-z0-9_.\-]{20,200}$/.test(v)) return aiSetup(v ? "That does not look like an API key. Paste only the key, with no spaces or quotes." : "Paste your key first."); try { localStorage.setItem(AI_KEY, v); } catch (x) { return aiSetup("This browser would not save the key."); } aiAsk(); }
-            else if (a === "forget") { try { localStorage.removeItem(AI_KEY); } catch (x) { /* storage blocked */ } aiSetup("Key removed. Paste a new one to use Ask AI again."); }
+                const prov = /^gsk_/.test(v) ? "groq" : "gemini";
+                if (!(prov === "groq" ? /^gsk_[A-Za-z0-9]{20,120}$/ : /^[A-Za-z0-9_.\-]{20,200}$/).test(v)) return aiSetup(v ? "That does not look like a Groq or Gemini key. Paste only the key, with no spaces or quotes." : "Paste your key first.");
+                try { localStorage.setItem(AI_P[prov].store, v); const c = coolRead(); Object.keys(c).forEach((k) => { if (k.indexOf(prov) === 0) delete c[k]; }); localStorage.setItem("ai-cool", JSON.stringify(c)); } catch (x) { return aiSetup("This browser would not save the key."); }
+                aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); }
+            else if (a === "forget") { const prov = b.dataset.prov === "groq" ? "groq" : "gemini"; try { localStorage.removeItem(AI_P[prov].store); } catch (x) { /* storage blocked */ } aiSetup(aiAnyKey() ? AI_P[prov].name + " key removed." : "Key removed. Paste a new one to use Ask AI again."); }
+            else if (a === "keys") aiSetup();
+            else if (a === "back") { aiAsk(); }
             else if (a === "copy") copyText(aiNote(), b);
             else if (a === "keep") {
                 const note = aiNote();
@@ -4442,9 +4536,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (e.key === "Enter" && !e.shiftKey && e.target.id === "ai-q") { e.preventDefault(); ai.querySelector("[data-act=own]").click(); }
             else if (e.key === "Enter" && e.target.id === "ai-k") { e.preventDefault(); ai.querySelector("[data-act=savekey]").click(); }
         });
-        const onAiDown = (e) => { if (!ai.hidden && !ai.contains(e.target) && !e.target.closest(".hl-tool")) closeAi(); };
-        document.addEventListener("mousedown", onAiDown);
-        document.addEventListener("touchstart", onAiDown, { passive: true });
+        // The card stays until you press the x (or Close, or Esc): a stray tap or a scroll never throws an answer away
+        document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ai.hidden && !e.defaultPrevented) { e.preventDefault(); closeAi(); } });
 
         // Clicking a highlight: its note, or remove it
         function openPop(id) {

@@ -2291,7 +2291,7 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         if (window.__fcAuto) window.__fcAuto();
         // Reset: done chapters, the last one opened and reading positions
         wrap.querySelector("[data-reset-book]").addEventListener("click", () => {
-            if (!window.confirm(`Reset reading progress for "${title}"? Done chapters, the last chapter and where you stopped in each are cleared. Highlights and flashcards stay.`)) return;
+            if (!window.confirm(`Reset reading progress for "${title}"? Done chapters, the "Flashcards finished" ticks, the last chapter and where you stopped in each are cleared. Highlights and your flashcard schedule stay.`)) return;
             safe(() => { LS.removeItem("book-done:" + book); LS.removeItem("book-cards:" + book); LS.removeItem("book-last:" + book); LS.removeItem("book-open:" + book); });
             if (window.__readPosClear) window.__readPosClear("/locked/" + book + "/");
             location.reload();
@@ -3332,12 +3332,17 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 
         // ── Where things are ──
         // Headings are the anchors; their page positions are measured once per layout
-        let heads = [], boxR = { left: 0, width: 1 }, dirty = true;
+        let heads = [], hid = new Map(), boxR = { left: 0, width: 1 }, dirty = true;
+        // An anchor that has no box right now (inside a closed <details>, say): its writing is hidden until it shows again,
+        // and a sticky note on it sits at the top of the nearest thing that is still on screen
+        const shownTop = (el) => { for (let a = el.parentElement; a && a !== box.parentElement; a = a.parentElement) { const q = a.getBoundingClientRect(); if (q.width || q.height) return toPageY(q.top); } return null; };
         const measure = () => {
             view = vRect();
             const r = box.getBoundingClientRect();
             boxR = { left: r.left, width: Math.max(1, r.width) };
-            heads = [...box.querySelectorAll(HEAD)].map((el) => ({ id: el.id, top: toPageY(el.getBoundingClientRect().top) }));
+            hid = new Map();
+            heads = [];
+            box.querySelectorAll(HEAD).forEach((el) => { const q = el.getBoundingClientRect(); if (q.width || q.height) heads.push({ id: el.id, top: toPageY(q.top) }); else hid.set(el.id, shownTop(el)); });
             // Strokes hang off the nearest paragraph, list item, code block or table above them (not only a heading), so when the text
             // reflows (the tablet is turned, or an AI note is pasted below) the writing stays beside the words it was written next to.
             // The id is the block's position among the page's own content blocks; notes, bars and other added things are not counted.
@@ -3346,7 +3351,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 box.querySelectorAll(BLOCK).forEach((el) => {
                     if (el.closest(BLOCK_SKIP)) return;
                     const id = "b" + bi++, r = el.getBoundingClientRect();
-                    if (r.width || r.height) heads.push({ id, top: toPageY(r.top) });
+                    if (r.width || r.height) heads.push({ id, top: toPageY(r.top) }); else hid.set(id, shownTop(el));
                 });
             }
             heads.sort((a, b) => a.top - b.top);
@@ -3354,7 +3359,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             heads.unshift({ id: "", top: topOfBox });
             dirty = false;
         };
-        const headTop = (id) => { if (dirty) measure(); if (!id) return heads[0].top; const h = heads.find((x) => x.id === id); return h ? h.top : heads[0].top; };
+        const headTop = (id) => { if (dirty) measure(); if (!id) return heads[0].top; const h = heads.find((x) => x.id === id); if (h) return h.top; const t = hid.get(id); return t != null ? t : heads[0].top; };
+        const hidden = (id) => { if (dirty) measure(); return !!id && hid.has(id); };
         const headAt = (pageY) => { if (dirty) measure(); let h = heads[0]; for (const x of heads) { if (x.top <= pageY) h = x; else break; } return h; };
         // Page position of a stored point
         const toScreen = (s, q, top) => [boxR.left + q[0] * boxR.width, toClientY(top + q[1])];
@@ -3406,6 +3412,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         }
         // Strokes that touch the screen right now
         const visible = (s) => {
+            if (hidden(s.h)) return false;
             const top = headTop(s.h);
             let y0 = 1e9, y1 = -1e9;
             for (const q of s.pts) { const y = toClientY(top + q[1]); if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -3618,6 +3625,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             return [(e.clientX - boxR.left) / boxR.width, pageY - cur.anchor.top, p];
         }
         function nearStroke(s, x, y, r) {
+            if (hidden(s.h)) return false; // writing that is not on screen is never erased or picked
             const top = headTop(s.h);
             let px = null, py = null;
             for (const q of s.pts) {
@@ -3737,7 +3745,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 leveling = false; refresh();
                 const [a, b, x, y] = c.level, rx0 = Math.min(a, x), rx1 = Math.max(a, x), ry0 = Math.min(b, y), ry1 = Math.max(b, y);
                 if (dirty) measure();
-                const inside = strokes.filter((s) => { const t = headTop(s.h); let sx = 0, sy = 0; s.pts.forEach((q) => { sx += boxR.left + q[0] * boxR.width; sy += toClientY(t + q[1]); }); sx /= s.pts.length; sy /= s.pts.length; return sx >= rx0 && sx <= rx1 && sy >= ry0 && sy <= ry1; });
+                const inside = strokes.filter((s) => { if (hidden(s.h)) return false; const t = headTop(s.h); let sx = 0, sy = 0; s.pts.forEach((q) => { sx += boxR.left + q[0] * boxR.width; sy += toClientY(t + q[1]); }); sx /= s.pts.length; sy /= s.pts.length; return sx >= rx0 && sx <= rx1 && sy >= ry0 && sy <= ry1; });
                 const ch = inside.length ? inkLevel(inside, headTop, headAt, boxR.width) : [];
                 if (ch.length) {
                     const map = new Map(ch.map((m) => [m.from.id, m.to]));
@@ -4283,14 +4291,16 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const aiMem = { groq: "", gemini: "" };
         const aiKeyOf = (p) => aiMem[p] || "";
         async function aiSeal(v) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, new TextEncoder().encode(v)); return JSON.stringify({ v: 1, iv: toB64(iv), ct: toB64(ct) }); }
+        let aiStale = []; // keys sealed under another password (after a password change): they can only be pasted again
         async function aiLoad() {
+            aiStale = [];
             for (const p of ["groq", "gemini"]) {
                 const raw = lsGet(AI_P[p].store); aiMem[p] = "";
                 if (!raw || !palKey) continue;
                 try {
                     if (raw.charAt(0) === "{") { const o = JSON.parse(raw); aiMem[p] = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(o.iv) }, palKey, b64(o.ct))); }
                     else { aiMem[p] = raw; localStorage.setItem(AI_P[p].store, await aiSeal(raw)); } // old plain-text key: lock it up now
-                } catch (e) { aiMem[p] = ""; } // sealed under another password: unusable, paste it again
+                } catch (e) { aiMem[p] = ""; aiStale.push(p); } // sealed under another password: unusable, paste it again
             }
         }
         const aiDrop = (p) => { aiMem[p] = ""; try { localStorage.removeItem(AI_P[p].store); } catch (e) { /* storage blocked */ } };
@@ -4424,7 +4434,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             asking = { q: (shown || "").replace(/\s+/g, " ").trim().slice(0, 3000) || (sel ? sel.tn.text.slice(sel.s, sel.e) : ""), sel, el: el || null, rect };
             asking.canPaste = !!(sel || (el && codeAnchor(el))); // outside the page text there is nowhere to put a note
             ai.hidden = false;
-            if (aiAnyKey()) { aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); } else aiSetup(); // one tap: the first answer starts at once
+            if (aiAnyKey()) { aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); } // one tap: the first answer starts at once
+            else aiSetup(aiStale.length ? "Your saved " + aiStale.map((p) => AI_P[p].name).join(" and ") + " key was locked with an older library password, so it can't be read now. Paste it again." : "");
         }
         async function groqModels(signal) {
             try { const c = JSON.parse(localStorage.getItem("ai-groq-models") || "null"); if (c && Array.isArray(c.list) && c.list.length && Date.now() - c.at < 432e5) return c.list; } catch (e) { /* none saved */ }
@@ -4559,7 +4570,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (e.key === "Enter" && e.target.id === "ai-k") { e.preventDefault(); ai.querySelector("[data-act=savekey]").click(); }
         });
         // The card stays until you press the x (or Close, or Esc): a stray tap or a scroll never throws an answer away
-        document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ai.hidden && !e.defaultPrevented) { e.preventDefault(); closeAi(); } });
+        const onAiEsc = (e) => { if (e.key === "Escape" && !ai.hidden && !e.defaultPrevented) { e.preventDefault(); closeAi(); } };
+        document.addEventListener("keydown", onAiEsc);
 
         // Clicking a highlight: its note, or remove it
         function openPop(id) {
@@ -4614,14 +4626,21 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             hlRead(path).then((l) => { if (!box.isConnected) return; list = l; miss = paint(box, list); drawLists(); });
         };
         window.addEventListener("storage", onStore);
+        // Also run when the library is locked: the decrypted API keys leave memory, and a later unlock starts with fresh listeners
         function cleanup() {
+            lockHooks.delete(cleanup);
             document.removeEventListener("selectionchange", onSel);
             document.removeEventListener("mousedown", onDown);
+            document.removeEventListener("keydown", onAiEsc);
             window.removeEventListener("resize", onResize);
             window.removeEventListener("storage", onStore);
+            closeAi();
+            aiMem.groq = ""; aiMem.gemini = "";
             tool.remove();
             pop.remove();
+            ai.remove();
         }
+        lockHooks.add(cleanup);
         drawLists();
         hlRead(path).then((l) => {
             if (!box.isConnected) return;
@@ -4638,8 +4657,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // The library page is fetched and decrypted with the key already in
     // memory (same password group only). Nothing is stored.
     let palKey = null, palSalt = "", palData = null, pal = null, palPrev = null;
+    const lockHooks = new Set(); // page tools that must forget what they decrypted when the library is locked
     window.__studyUnlocked = (key, salt) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; };
-    window.__studyLocked = () => { palKey = null; palData = null; palSalt = ""; closePal(); };
+    window.__studyLocked = () => { palKey = null; palData = null; palSalt = ""; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
     window.__paletteReady = () => !!palKey;
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
     function libData() {

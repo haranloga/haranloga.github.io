@@ -4453,8 +4453,13 @@ html.rp-open .bk-mpager, body:has(.ink-bar:not([hidden])) .bk-mpager { display: 
     .bk-chap .ink-fab { bottom: calc(4.4rem + env(safe-area-inset-bottom)); }
     .bk-chap .back-to-top { right: 0.9rem; bottom: calc(1rem + env(safe-area-inset-bottom)); }
 }
-/* wide screens: the back-to-top button sits above the Pen button, not on it */
-@media (min-width: 601px) { .bk-chap .back-to-top { bottom: 4.8rem; right: 1.2rem; } }
+/* wide screens: the back-to-top button sits above the Pen button, not on it. The Pen button goes back to the bottom corner
+   on chapters (up to 860 px it was raised for the old full-width pager bar, and then sat under back-to-top on a portrait tablet) */
+@media (min-width: 601px) { .bk-chap .back-to-top { bottom: 4.8rem; right: 1.2rem; } .bk-chap .ink-fab { bottom: calc(1.1rem + env(safe-area-inset-bottom)); } }
+/* "Back to flashcards" on a chapter: bottom left, above the pager, clear of Pen and back-to-top */
+.bk-chap .fc-chip { left: 0.75rem; right: auto; bottom: calc(4.4rem + env(safe-area-inset-bottom)); }
+/* the pager never floats over the open chapter list sheet (phones) */
+body:has(.bk-sheet:not([hidden])) .bk-mpager { display: none; }
 .bk-done--cards { margin-top: 0.6rem; }
 .bk-chlist__c { flex: none; margin-left: 0.25rem; font-style: normal; font-size: 0.78rem; color: var(--accent); }
 @media print { .bk-mpager { display: none !important; } }

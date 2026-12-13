@@ -4274,8 +4274,23 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const AI_P = { groq: { name: "Groq", store: "ai-key-groq" }, gemini: { name: "Gemini", store: AI_KEY } };
         const AI_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
         const lsGet = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
-        const aiKeyOf = (p) => lsGet(AI_P[p].store);
-        const aiAnyKey = () => !!(aiKeyOf("groq") || aiKeyOf("gemini"));
+        // Keys are stored encrypted with the library unlock key (AES-GCM), so what sits in browser storage is unreadable, and a key
+        // only works while the library is unlocked. A copy lives in memory for the open page. An older plain-text key is encrypted on first use.
+        const aiMem = { groq: "", gemini: "" };
+        const aiKeyOf = (p) => aiMem[p] || "";
+        async function aiSeal(v) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, new TextEncoder().encode(v)); return JSON.stringify({ v: 1, iv: toB64(iv), ct: toB64(ct) }); }
+        async function aiLoad() {
+            for (const p of ["groq", "gemini"]) {
+                const raw = lsGet(AI_P[p].store); aiMem[p] = "";
+                if (!raw || !palKey) continue;
+                try {
+                    if (raw.charAt(0) === "{") { const o = JSON.parse(raw); aiMem[p] = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(o.iv) }, palKey, b64(o.ct))); }
+                    else { aiMem[p] = raw; localStorage.setItem(AI_P[p].store, await aiSeal(raw)); } // old plain-text key: lock it up now
+                } catch (e) { aiMem[p] = ""; } // sealed under another password: unusable, paste it again
+            }
+        }
+        const aiDrop = (p) => { aiMem[p] = ""; try { localStorage.removeItem(AI_P[p].store); } catch (e) { /* storage blocked */ } };
+        const aiAnyKey = () => !!(aiMem.groq || aiMem.gemini);
         // A provider that said "limit reached" is skipped for a while, so the next question does not wait for it again
         const coolRead = () => { try { const c = JSON.parse(localStorage.getItem("ai-cool") || "{}"); return c && typeof c === "object" ? c : {}; } catch (e) { return {}; } };
         const cooled = (id) => +coolRead()[id] > Date.now();
@@ -4367,7 +4382,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         function aiSetup(msg) {
             const have = ["groq", "gemini"].filter((p) => aiKeyOf(p));
             const status = have.length ? `<p class="ai-fine">Saved on this device: ${have.map((p) => `<b>${AI_P[p].name}</b> <button type="button" class="ai-link" data-act="forget" data-prov="${p}">remove</button>`).join(", ")}</p>` : "";
-            aiShell(`<p class="ai-msg">${msg || "Ask AI uses a free Groq key first and a free Gemini key as the backup. Paste either one; it stays on this device."}</p>${status}<label class="sr-only" for="ai-k">API key</label><input id="ai-k" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a Groq or Gemini key"><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="savekey">Save key</button>${have.length ? '<button type="button" class="btn" data-act="back">Back</button>' : ""}<button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div><p class="ai-fine"><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a free Groq key</a> &middot; <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a></p>`);
+            aiShell(`<p class="ai-msg">${msg || "Ask AI uses a free Groq key first and a free Gemini key as the backup. Paste either one. It is stored locked with your library password, on this device only."}</p>${status}<label class="sr-only" for="ai-k">API key</label><input id="ai-k" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a Groq or Gemini key"><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="savekey">Save key</button>${have.length ? '<button type="button" class="btn" data-act="back">Back</button>' : ""}<button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div><p class="ai-fine"><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a free Groq key</a> &middot; <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a></p>`);
             reposition();
             const i = ai.querySelector("input"); if (i) i.focus({ preventScroll: true });
         }
@@ -4398,8 +4413,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const q = tn.text.slice(s, e);
             return { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn };
         }
-        function askAi(sel, rect, shown, el) {
+        async function askAi(sel, rect, shown, el) {
             closeAi();
+            await aiLoad();
             // the page text leaves out code words; what was actually selected is what Gemini should see
             asking = { q: (shown || "").replace(/\s+/g, " ").trim().slice(0, 3000) || (sel ? sel.tn.text.slice(sel.s, sel.e) : ""), sel, el: el || null, rect };
             asking.canPaste = !!(sel || (el && codeAnchor(el))); // outside the page text there is nowhere to put a note
@@ -4467,7 +4483,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 catch (e) {
                     if (ctl !== aiCtl || e.kind === "stop") return; // closed, or replaced by a newer question
                     lastKind = e.kind;
-                    if (e.kind === "auth") { bad.push(at.p); try { localStorage.removeItem(AI_P[at.p].store); } catch (x) { /* storage blocked */ } }
+                    if (e.kind === "auth") { bad.push(at.p); aiDrop(at.p); }
                     else if (e.kind === "limit") { coolSet(at.id, e.ms); limitMs = Math.max(limitMs, e.ms); }
                     else if (e.kind === "server" || e.kind === "slow" || e.kind === "net") coolSet(at.id, 20000);
                     else if (e.kind === "model") coolSet(at.id, 3600000);
@@ -4503,12 +4519,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const a = b.dataset.act;
             if (a === "own") { const v = ai.querySelector("#ai-q").value.trim(); if (v) { ai.querySelector("#ai-q").value = ""; aiRun(v, "You asked: " + clip(v, 40)); } }
             else if (a === "close") closeAi();
-            else if (a === "savekey") { const v = ai.querySelector("#ai-k").value.trim().replace(/^[A-Za-z_ ]*[=:]\s*/, "").replace(/^["'`]+|["'`]+$/g, "").trim(); // a pasted "name=key" line or a quoted key still works
+            else if (a === "savekey") { (async () => {
+                const v = ai.querySelector("#ai-k").value.trim().replace(/^[A-Za-z_ ]*[=:]\s*/, "").replace(/^["'`]+|["'`]+$/g, "").trim(); // a pasted "name=key" line or a quoted key still works
                 const prov = /^gsk_/.test(v) ? "groq" : "gemini";
                 if (!(prov === "groq" ? /^gsk_[A-Za-z0-9]{20,120}$/ : /^[A-Za-z0-9_.\-]{20,200}$/).test(v)) return aiSetup(v ? "That does not look like a Groq or Gemini key. Paste only the key, with no spaces or quotes." : "Paste your key first.");
-                try { localStorage.setItem(AI_P[prov].store, v); const c = coolRead(); Object.keys(c).forEach((k) => { if (k.indexOf(prov) === 0) delete c[k]; }); localStorage.setItem("ai-cool", JSON.stringify(c)); } catch (x) { return aiSetup("This browser would not save the key."); }
-                aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); }
-            else if (a === "forget") { const prov = b.dataset.prov === "groq" ? "groq" : "gemini"; try { localStorage.removeItem(AI_P[prov].store); } catch (x) { /* storage blocked */ } aiSetup(aiAnyKey() ? AI_P[prov].name + " key removed." : "Key removed. Paste a new one to use Ask AI again."); }
+                if (!palKey) return aiSetup("Unlock the library first: the key is stored locked with it.");
+                try { localStorage.setItem(AI_P[prov].store, await aiSeal(v)); aiMem[prov] = v; const c = coolRead(); Object.keys(c).forEach((k) => { if (k.indexOf(prov) === 0) delete c[k]; }); localStorage.setItem("ai-cool", JSON.stringify(c)); } catch (x) { return aiSetup("This browser would not save the key."); }
+                aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); })(); }
+            else if (a === "forget") { const prov = b.dataset.prov === "groq" ? "groq" : "gemini"; aiDrop(prov); aiSetup(aiAnyKey() ? AI_P[prov].name + " key removed." : "Key removed. Paste a new one to use Ask AI again."); }
             else if (a === "keys") aiSetup();
             else if (a === "back") { aiAsk(); }
             else if (a === "copy") copyText(aiNote(), b);

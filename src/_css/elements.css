@@ -4443,9 +4443,13 @@ html.sc-mock .bk-main [data-mock-hide] { display: none; }
 .locked.is-chapter { padding-bottom: 5rem; }
 html.rp-open .bk-mpager, body:has(.ink-bar:not([hidden])) .bk-mpager { display: none; }
 @media (max-width: 600px) {
-    .bk-mpager { left: 0.6rem; right: 0.6rem; transform: none; justify-content: space-between; }
+    .bk-mpager { left: 0.6rem; right: 4.6rem; transform: none; justify-content: space-between; } /* the round back-to-top button keeps the right corner */
+    .bk-mpager a, .bk-mpager .is-off { min-width: 64px; padding: 0 0.7rem; }
     .bk-chap .ink-fab { bottom: calc(4.4rem + env(safe-area-inset-bottom)); }
+    .bk-chap .back-to-top { right: 0.9rem; bottom: calc(1rem + env(safe-area-inset-bottom)); }
 }
+/* wide screens: the back-to-top button sits above the Pen button, not on it */
+@media (min-width: 601px) { .bk-chap .back-to-top { bottom: 4.8rem; right: 1.2rem; } }
 .bk-done--cards { margin-top: 0.6rem; }
 .bk-chlist__c { flex: none; margin-left: 0.25rem; font-style: normal; font-size: 0.78rem; color: var(--accent); }
 @media print { .bk-mpager { display: none !important; } }

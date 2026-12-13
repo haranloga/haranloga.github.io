@@ -1246,8 +1246,51 @@ const LS = (() => {
         return r;
     };
 
+    // ── For sync: every entry with the time of its last change, and a way to take in changes from another device ──
+    const watchers = new Set();
+    const changed = (k) => watchers.forEach((f) => { try { f(k); } catch (e) { /* a watcher failed */ } });
+    // [key, value or null when deleted, time]. Null in a tab that cannot save (sync must not run there).
+    async function entries() {
+        await start();
+        if (volatile) return null;
+        if (mode === "sqlite") return [...cache].filter(([k]) => DATA.test(k)).map(([k, v]) => [k, v == null ? null : v, stamp.get(k) || 1]);
+        const out = [], seen = new Set();
+        raw.keys().forEach((k) => { if (DATA.test(k)) { const v = raw.get(k), e = jr(k); if (v != null) { out.push([k, v, e ? e.t : 1]); seen.add(k); } } });
+        raw.keys().forEach((n) => { if (n.startsWith("dbq:")) { const k = n.slice(4), e = jr(k); if (e && DATA.test(k) && !seen.has(k)) out.push([k, null, e.t]); } });
+        return out;
+    }
+    // rows: [key, value or null, time, the time this tab had when sync read it]. A row is skipped when the entry
+    // changed here since (the next sync takes it up), so an edit made while syncing is never overwritten.
+    async function apply(rows) {
+        await start();
+        if (volatile) return rows.map((r) => r[0]);
+        const skipped = [];
+        for (const [k, v0, t, was] of rows) {
+            if (!DATA.test(k) || !Number.isFinite(t)) continue;
+            const v = v0 == null ? null : String(v0);
+            clock = Math.max(clock, t);
+            if (mode === "sqlite") {
+                if ((stamp.get(k) || (cache.has(k) ? 1 : 0)) !== was) { skipped.push(k); continue; }
+                cache.set(k, v); stamp.set(k, t);
+                dirty.set(k, { k, v, t });
+                jw(k, { t, v });
+                announce(k, v, t);
+            } else {
+                const e = jr(k), cur = raw.get(k) != null || e ? (e ? e.t : 1) : 0;
+                if (cur !== was) { skipped.push(k); continue; }
+                if (v == null) raw.del(k); else if (!raw.set(k, v)) throw Object.assign(new Error("This device's storage is full."), { code: "FULL" });
+                jw(k, { t, l: 1 });
+            }
+            fire(k, v);
+        }
+        if (mode === "sqlite" && dirty.size) schedule(0);
+        return skipped;
+    }
+
     return {
         ready: start,
+        entries, apply,
+        watch: (f) => { watchers.add(f); return () => watchers.delete(f); },
         status,
         exportFile,
         exportJson, importJson, jsonCopy,
@@ -1268,7 +1311,7 @@ const LS = (() => {
             v = String(v);
             if (!DATA.test(k)) return localStorage.setItem(k, v);
             if (volatile) { cache.set(k, v); return; }
-            if (mode !== "sqlite") { localStorage.setItem(k, v); jw(k, { t: now(), l: 1 }); return; }
+            if (mode !== "sqlite") { localStorage.setItem(k, v); jw(k, { t: now(), l: 1 }); changed(k); return; }
             if (cache.get(k) === v) return;
             const t = now();
             cache.set(k, v); stamp.set(k, t);
@@ -1276,11 +1319,12 @@ const LS = (() => {
             jw(k, { t, v });
             announce(k, v, t);
             schedule(250);
+            changed(k);
         },
         removeItem(k) {
             if (!DATA.test(k)) return localStorage.removeItem(k);
             if (volatile) { cache.set(k, null); return; }
-            if (mode !== "sqlite") { localStorage.removeItem(k); jw(k, { t: now(), l: 1 }); return; }
+            if (mode !== "sqlite") { localStorage.removeItem(k); jw(k, { t: now(), l: 1 }); changed(k); return; }
             if (!cache.has(k) || cache.get(k) === null) return;
             const t = now();
             cache.set(k, null); stamp.set(k, t);
@@ -1288,6 +1332,7 @@ const LS = (() => {
             jw(k, { t, v: null });
             announce(k, null, t);
             schedule(250);
+            changed(k);
         },
         keys() {
             if (mode !== "sqlite" && !volatile) return raw.keys().filter((k) => DATA.test(k));
@@ -1347,8 +1392,64 @@ const LS = (() => {
 <p class="ldb__p">${LS.backupLast() ? "Last copy downloaded " + esc(new Date(LS.backupLast()).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "." : "No copy downloaded from this device yet."}</p>
 <p class="ldb__msg" role="status"></p>
 ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ldb__list">${bk}</ul>` : ""}
-<p class="kb-help__note">Highlights and notes are encrypted with your password. Reading progress, flashcards and settings are not. A copy keeps both. The file for another device also keeps your study time; restoring it adds to what is here and removes nothing. Clearing this site's data in the browser removes them, so download a copy now and then.</p>`;
+<p class="kb-help__note">Highlights and notes are encrypted with your password. Reading progress, flashcards and settings are not. A copy keeps both. The file for another device also keeps your study time; restoring it adds to what is here and removes nothing. Clearing this site's data in the browser removes them, so download a copy now and then.</p>
+<section class="ldb__sync" data-sync aria-labelledby="ldb-sync-h"></section>`;
+            drawSync().catch(() => {});
         }
+        // ── Sync across devices (window.__sync, next to the search index) ──
+        const SYNC_ERR = {
+            TOKEN: "GitHub no longer accepts the token. It may have expired. Your notes are safe here: paste a new token to carry on.",
+            OFFLINE: "You're offline. Your notes are safe here, and it syncs again when you're back online.",
+            NET: "GitHub couldn't be reached. Your notes are safe here, and it tries again later.",
+            DOWN: "GitHub is having problems. Your notes are safe here, and it tries again later.",
+            RATE: "GitHub asked to wait a while. It tries again later.",
+            WRONGKEY: "The copy on GitHub was saved under another password, so it can't be opened here. Nothing was changed on either side.",
+            VOLATILE: "This tab can't save right now, so it didn't sync. Reload the page.",
+        };
+        const syncMsg = (e) => (e && (SYNC_ERR[e.code] || e.msg || e.message)) || "Sync didn't finish.";
+        let syncForm = false;
+        async function drawSync() {
+            const box = body.querySelector("[data-sync]");
+            if (!box || !window.__sync) return;
+            const st = await window.__sync.state();
+            const head = `<p class="kb-help__sub" id="ldb-sync-h">Sync across devices</p>`;
+            if (!st.unlocked) { box.innerHTML = head + `<p class="ldb__p">Unlock the library to set up or run sync.</p>`; return; }
+            const form = `<div class="ldb__form"><ol class="ldb__steps"><li>On GitHub, make a new <b>private</b> repository, for example notes-sync. Leave it empty.</li><li>Make a <b>fine-grained</b> token (Settings, Developer settings, Personal access tokens, Fine-grained tokens). Repository access: <b>Only select repositories</b>, pick that one. Permissions: <b>Contents: Read and write</b>, nothing else. Pick an expiry date.</li><li>Paste both here. This device keeps the token encrypted with your password.</li></ol>
+<label class="ldb__field">Repository <input type="text" data-sy-repo placeholder="owner/notes-sync" autocomplete="off" spellcheck="false" autocapitalize="off"${st.repo ? ` value="${esc(st.repo)}"` : ""}></label>
+<label class="ldb__field">Token <input type="password" data-sy-token placeholder="github_pat_..." autocomplete="off" spellcheck="false" autocapitalize="off"></label>
+<div class="ldb__acts"><button type="button" class="lib-tool lib-tool--on" data-sy="connect">Connect and sync</button>${st.ready || st.on ? `<button type="button" class="lib-tool" data-sy="cancel">Cancel</button>` : ""}</div></div>`;
+            const note = `<p class="kb-help__note">Each device keeps its own full copy. GitHub only gets encrypted files with plain names (s0.bin to sf.bin), so it never sees a title, a page name or a note. When two devices changed the same page, both sets of highlights, ink and cards are kept. Something you deleted on one device while the same page changed on another can come back; delete it again.</p>`;
+            if (!st.on || syncForm) {
+                box.innerHTML = head + (syncForm ? form : `<p class="ldb__p">Keep your highlights, ink, cards, progress and settings the same on your tablet, phone and computer, through a private GitHub repository of yours.</p><div class="ldb__acts"><button type="button" class="lib-tool" data-sy="setup">Set up sync</button></div>`) + note;
+                return;
+            }
+            if (!st.ready) { syncForm = true; box.innerHTML = head + `<p class="ldb__p is-bad">The sync settings were saved under an older password. Paste the token again.</p>` + form + note; return; }
+            const last = st.last ? "Last synced " + new Date(st.last).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + "." : "Not synced yet.";
+            box.innerHTML = head + `<p class="ldb__p">Syncing with the private repository <b>${esc(st.repo)}</b>. ${esc(st.running ? "Syncing now..." : last)}</p>${st.err ? `<p class="ldb__p is-bad">${esc(syncMsg(st.err))}</p>` : ""}
+<div class="ldb__acts"><button type="button" class="lib-tool" data-sy="now"${st.running ? " disabled" : ""}>Sync now</button><button type="button" class="lib-tool" data-sy="token">Change token</button>${st.err && st.err.code === "WRONGKEY" ? `<button type="button" class="lib-tool" data-sy="replace">Replace the GitHub copy</button>` : ""}<button type="button" class="lib-tool" data-sy="forget">Stop syncing here</button></div>` + note;
+        }
+        const syDone = (r) => r && (r.down || r.up) ? `Synced: ${r.down} change${r.down === 1 ? "" : "s"} brought in${r.joined ? ", " + r.joined + " joined" : ""}, ${r.up} file${r.up === 1 ? "" : "s"} sent.` : "Synced. Everything was already the same.";
+        body.addEventListener("click", (e) => {
+            const b = e.target.closest("[data-sy]");
+            if (!b || !window.__sync) return;
+            const a = b.dataset.sy;
+            if (a === "setup" || a === "token") { syncForm = true; drawSync(); return; }
+            if (a === "cancel") { syncForm = false; drawSync(); return; }
+            if (a === "connect") {
+                const repo = body.querySelector("[data-sy-repo]").value, token = body.querySelector("[data-sy-token]").value;
+                run(async () => { try { const r = await window.__sync.connect(token, repo); syncForm = false; say(syDone(r)); } catch (x) { say(syncMsg(x), true); } await drawSync(); });
+                return;
+            }
+            if (a === "now") run(async () => { try { say(syDone(await window.__sync.now())); } catch (x) { say(syncMsg(x), true); } await drawSync(); });
+            if (a === "replace") {
+                if (!window.confirm("Replace the copy on GitHub with this device's notes? Changes that only another device made since its last sync are lost, so sync your other devices first if you can. Notes on this device are not changed.")) return;
+                run(async () => { try { say(syDone(await window.__sync.replace())); } catch (x) { say(syncMsg(x), true); } await drawSync(); });
+            }
+            if (a === "forget") {
+                if (!window.confirm("Stop syncing on this device? Your notes stay here, and the copy on GitHub stays as it is.")) return;
+                window.__sync.forget(); syncForm = false; say("Sync is off on this device. Your notes are still here."); drawSync();
+            }
+        });
 
         const run = async (fn, okMsg) => {
             if (busy) return;
@@ -4932,7 +5033,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             S.persisted().then((ok) => (ok ? true : S.persist())).catch(() => {});
         } catch (e) { /* storage blocked */ }
     };
-    window.__studyUnlocked = (key, salt) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; keepSafe(); };
+    window.__studyUnlocked = (key, salt) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; keepSafe(); if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
     window.__studyLocked = () => { palKey = null; palData = null; palSalt = ""; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
     window.__paletteReady = () => !!palKey;
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -4947,11 +5048,396 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const plain = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(p.iv) }, key, b64(p.ct)));
             const j = plain.match(/<script type="application\/json" data-library>([\s\S]*?)<\/script>/);
             const d = j && JSON.parse(j[1]);
+            if (d) Object.defineProperty(d, "_iv", { value: p.iv }); // changes on every rebuild: tells a search index that is out of date
             return d && Array.isArray(d.notebooks) ? d : null;
         })().catch(() => null).then((d) => { if (!d && palSalt === salt) palData = null; return d; });
         return palData;
     }
-    const KIND = { act: "Go to", here: "This page", nb: "Notebook", book: "Book", ch: "Chapter", sec: "Section" };
+    // ── Search everything: the text of every book and notebook, searched on this device ──
+    // The index is a list of sections [url, title, where, text]. It comes from /locked/search-index.bin, which
+    // scripts/protect.cjs writes with the library (gzip, then AES-GCM with the library key, so it is as private as the pages),
+    // or, when that file is missing or older than the library, it is built here once by opening every page, and kept in
+    // Cache Storage ("search-v1"), encrypted the same way. Either is used only while it matches the library (its "lib" is the
+    // library payload's iv, which changes on every rebuild), so results are never from an older version.
+    // Searching is a plain scan of the lower-cased text: about 4 ms for 17 MB on a laptop, so no word index is needed.
+    const S_CACHE = "search-v1", S_KEY = "/locked/__search-index";
+    let sIdx = null, sBuild = null;
+    const gz = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
+    const streamBytes = async (bytes, T) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new T("gzip"))).arrayBuffer());
+    const toB64s = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+    async function sOpen(p, key, salt, lib) {
+        if (!p || p.s !== salt || !p.iv || !p.ct) return null;
+        if (p.z && !gz) return null;
+        let bytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(p.iv) }, key, b64(p.ct)));
+        if (p.z) bytes = await streamBytes(bytes, DecompressionStream);
+        const j = JSON.parse(new TextDecoder().decode(bytes));
+        if (!j || j.lib !== lib || !Array.isArray(j.docs)) return null;
+        return j;
+    }
+    const sPrep = (j, from) => ({ from, built: j.built || "", docs: j.docs.filter((d) => Array.isArray(d) && typeof d[0] === "string" && d[0].indexOf("/locked/") === 0).map((d) => ({ u: d[0], t: String(d[1] || ""), w: String(d[2] || ""), x: String(d[3] || ""), l: (String(d[1] || "") + "\n" + String(d[3] || "")).toLowerCase() })) });
+    // The index for the library as it is now, or null when it has to be built
+    async function searchIndex() {
+        if (sIdx) return sIdx;
+        const key = palKey, salt = palSalt, lib = await libData();
+        if (!lib || !key) return null;
+        const now = () => palKey === key;
+        try {
+            const r = await fetch("/locked/search-index.bin", { credentials: "same-origin", cache: "no-cache" });
+            if (r.ok) { const j = await sOpen(await r.json(), key, salt, lib._iv); if (j && now()) return (sIdx = sPrep(j, "site")); }
+        } catch (e) { /* not there yet, or offline with no copy */ }
+        try {
+            const c = await caches.open(S_CACHE), hit = await c.match(S_KEY);
+            if (hit) { const j = await sOpen(await hit.json(), key, salt, lib._iv); if (j && now()) return (sIdx = sPrep(j, "device")); }
+        } catch (e) { /* no Cache Storage, or a copy from another password */ }
+        return null;
+    }
+    // Sections of one decrypted page: split at each h1 to h3, scripts, styles and pictures left out
+    function sSections(html, url, where) {
+        const doc = new DOMParser().parseFromString("<body>" + html + "</body>", "text/html");
+        doc.querySelectorAll("script, style, svg, img, video, .heading-anchor, template").forEach((x) => x.remove());
+        const out = [];
+        let cur = { u: url, t: where, x: [] }, hi = 0;
+        const used = new Set();
+        // The ids the page gives its headings when it opens (h1 to h4 counted), so a result lands on its section
+        const idFor = (h) => { let id = h.id || h.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "section-" + hi; while (used.has(id)) id += "-" + hi; used.add(id); hi++; return id; };
+        const push = () => { const x = cur.x.join(" ").replace(/\s+/g, " ").trim(); if (x || cur.t !== where) out.push([cur.u, cur.t, where, x.slice(0, 40000)]); };
+        const walk = (node) => {
+            for (const n of node.childNodes) {
+                if (n.nodeType === 3) { cur.x.push(n.nodeValue); continue; }
+                if (n.nodeType !== 1) continue;
+                if (n.tagName === "H4") idFor(n);
+                if (/^H[1-3]$/.test(n.tagName)) { push(); cur = { u: url + "#" + encodeURIComponent(idFor(n)), t: n.textContent.replace(/\s+/g, " ").trim() || where, x: [] }; continue; }
+                walk(n);
+                if (/^(P|LI|PRE|TR|DIV|BLOCKQUOTE|DT|DD|H4|H5|H6|TD|TH)$/.test(n.tagName)) cur.x.push(" ");
+            }
+        };
+        walk(doc.body);
+        push();
+        return out;
+    }
+    // Opens every page once (the encrypted copies, decrypted here) and keeps the result encrypted on this device
+    function buildSearch(onStep) {
+        if (sBuild) return sBuild;
+        const key = palKey, salt = palSalt;
+        sBuild = (async () => {
+            const lib = await libData();
+            if (!lib || !key) throw new Error("Unlock the library first.");
+            const pages = [];
+            lib.notebooks.forEach((n) => {
+                if (!n || !okSlug(n.slug)) return;
+                const title = String(n.title || n.slug);
+                if (n.kind === "book") pages.push(["/locked/" + n.slug + "/", title]);
+                if (n.kind === "book") (Array.isArray(n.chapters) ? n.chapters : []).forEach((c) => { if (c && okSlug(c.slug)) pages.push(["/locked/" + n.slug + "/" + c.slug + "/", title + " › " + String(c.title || c.slug)]); });
+                else pages.push(["/locked/" + n.slug + "/", title]);
+            });
+            const docs = [];
+            let done = 0, failed = 0, at = 0;
+            const one = async () => {
+                while (at < pages.length) {
+                    const [u, w] = pages[at++];
+                    let html = null;
+                    try {
+                        const r = await fetch(u, { credentials: "same-origin", headers: { "X-Search-Build": "1" } }); // the service worker does not keep these copies
+                        const m = (await r.text()).match(/data-locked-payload>([^<]*)</), p = m && JSON.parse(m[1]);
+                        if (p && p.s === salt) html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(p.iv) }, key, b64(p.ct)));
+                    } catch (e) { html = null; }
+                    if (palKey !== key) throw new Error("The library was locked.");
+                    if (html) sSections(html, u, w).forEach((d) => docs.push(d)); else failed++;
+                    done++;
+                    if (onStep) onStep(done, pages.length);
+                }
+            };
+            await Promise.all([one(), one(), one()]);
+            if (failed && failed === pages.length) throw new Error(navigator.onLine === false ? "You are offline, so the books could not be opened." : "The books could not be opened.");
+            const j = { v: 1, lib: lib._iv, built: new Date().toISOString(), docs };
+            try {
+                let bytes = new TextEncoder().encode(JSON.stringify(j));
+                if (gz) bytes = await streamBytes(bytes, CompressionStream);
+                const iv = crypto.getRandomValues(new Uint8Array(12));
+                const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes));
+                const c = await caches.open(S_CACHE);
+                await c.put(S_KEY, new Response(JSON.stringify({ v: 1, s: salt, iv: toB64s(iv), ct: toB64s(ct), z: gz ? "gzip" : "" }), { headers: { "Content-Type": "application/json" } }));
+            } catch (e) { /* kept for this visit only */ }
+            sIdx = sPrep(j, "device");
+            return { idx: sIdx, failed };
+        })().finally(() => { sBuild = null; });
+        return sBuild;
+    }
+    lockHooks.add(() => { sIdx = null; });
+    // Best sections for the words typed: every word must appear; a word in the title counts most
+    function searchText(idx, q, max) {
+        const toks = q.toLowerCase().split(/\s+/).filter((x) => x.length > 1 || /\d/.test(x));
+        if (!toks.length || !idx) return [];
+        const phrase = toks.length > 1 ? toks.join(" ") : "";
+        const hits = [];
+        for (const d of idx.docs) {
+            let ok = true;
+            for (const x of toks) if (d.l.indexOf(x) < 0) { ok = false; break; }
+            if (!ok) continue;
+            const t = d.t.toLowerCase();
+            let s = 0;
+            for (const x of toks) { if (t.indexOf(x) >= 0) s += 10; let n = 0, i = d.l.indexOf(x); while (i >= 0 && n < 20) { n++; i = d.l.indexOf(x, i + x.length); } s += n; }
+            if (phrase && d.l.indexOf(phrase) >= 0) s += 15;
+            hits.push({ d, s });
+        }
+        hits.sort((a, b) => b.s - a.s);
+        return hits.slice(0, max || 30).map((h) => ({ d: h.d, toks }));
+    }
+    window.__searchText = async (q, max) => { const idx = await searchIndex(); return idx ? searchText(idx, q, max).map((h) => ({ url: h.d.u, title: h.d.t, where: h.d.w })) : null; };
+    window.__searchBuild = (onStep) => buildSearch(onStep).then((r) => ({ sections: r.idx.docs.length, failed: r.failed }));
+    // ── Sync across devices: your notes, encrypted here, in a private GitHub repository of yours ──
+    // Everything in the local database (highlights, notes, ink, cards, progress, settings) is split into 16 files
+    // (s0.bin ... sf.bin) by a hash of each entry's name. Each file is gzipped JSON { v, items: { name: [value, time] } },
+    // encrypted with the library key (AES-GCM), so GitHub only ever holds ciphertext under meaningless names: no titles,
+    // page names or counts. Only files that changed are uploaded. Each upload names the version it replaces (sha), so
+    // two devices never overwrite each other: the second one downloads, merges and tries again.
+    // Merging, per entry: what changed on one side since the last sync wins; when both changed, lists of items with
+    // ids (highlights, strokes, sticky notes, cards) are joined, and a kept value beats a deletion, so nothing is lost.
+    // The token (a fine-grained token for that one repository, Contents read and write) is stored encrypted with the
+    // library key, like the Ask AI keys, and only works while the library is unlocked.
+    const SY = { cfg: "sync-cfg", base: "sync-base", sha: "sync-sha", last: "sync-last", err: "sync-err" };
+    const SY_N = 16, SY_API = "https://api.github.com";
+    const syJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+    const syW = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+    const syShard = (k) => { let h = 2166136261; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % SY_N; };
+    const syFile = (i) => "s" + i.toString(16) + ".bin";
+    const syErr = (code, msg) => Object.assign(new Error(msg), { code });
+    let syMem = null, syRun = null, syTimer = 0, syAgain = false;
+    lockHooks.add(() => { syMem = null; clearTimeout(syTimer); syTimer = 0; });
+    async function sySeal(text) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, new TextEncoder().encode(text)));
+        return { v: 1, s: palSalt, iv: toB64s(iv), ct: toB64s(ct) };
+    }
+    async function syOpen(o, key) {
+        return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(o.iv) }, key || palKey, b64(o.ct)));
+    }
+    // The saved settings, decrypted: { token, repo }; null when sync is not set up or the key is another password's
+    async function syCfg() {
+        if (syMem && syMem.key === palKey) return syMem.cfg;
+        const o = syJ(SY.cfg, null);
+        if (!o || !o.iv || !palKey) return null;
+        try { const c = JSON.parse(await syOpen(o)); if (c && typeof c.token === "string" && /^[\w.-]+\/[\w.-]+$/.test(c.repo || "")) { syMem = { key: palKey, cfg: c }; return c; } }
+        catch (e) { /* saved under an older password */ }
+        return null;
+    }
+    // One GitHub call. Errors carry a code the Data dialog explains
+    async function gh(cfg, method, path, body, accept) {
+        let r;
+        try {
+            r = await fetch(SY_API + path, { method, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+                headers: Object.assign({ Authorization: "Bearer " + cfg.token, Accept: accept || "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, body ? { "Content-Type": "application/json" } : {}),
+                body: body ? JSON.stringify(body) : undefined });
+        } catch (e) { throw syErr(navigator.onLine === false ? "OFFLINE" : "NET", "GitHub could not be reached."); }
+        if (r.status === 401) throw syErr("TOKEN", "GitHub did not accept the token.");
+        if (r.status === 403 || r.status === 429) {
+            let m = ""; try { m = (await r.json()).message || ""; } catch (e) { /* no body */ }
+            if (/rate limit/i.test(m) || r.status === 429) throw syErr("RATE", "GitHub asks to wait a while.");
+            throw syErr("PERM", "The token can't do this.");
+        }
+        if (r.status >= 500) throw syErr("DOWN", "GitHub is having problems.");
+        return r;
+    }
+    // Checks a token and repository before they are saved: must be a fine-grained token, the repo must be private
+    async function syCheck(token, repo) {
+        token = String(token || "").trim(); repo = String(repo || "").trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/+$/, "");
+        if (/^(ghp|gho|ghu|ghs)_/.test(token)) throw syErr("CLASSIC", "That is a classic token, which can reach every repository you have. Make a fine-grained token for just this one repository instead.");
+        if (!/^github_pat_\w{20,}$/.test(token)) throw syErr("SHAPE", "That doesn't look like a fine-grained GitHub token (it starts with github_pat_).");
+        if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw syErr("REPO", "Write the repository as owner/name, for example haran/notes-sync.");
+        const cfg = { token, repo };
+        const r = await gh(cfg, "GET", "/repos/" + repo);
+        if (r.status === 404) throw syErr("NOREPO", "That repository wasn't found, or the token can't see it.");
+        const j = await r.json();
+        if (j.private !== true || j.visibility === "public") throw syErr("PUBLIC", "That repository is public. Sync only uses a private repository, so make it private or pick another.");
+        if (j.permissions && j.permissions.push === false) throw syErr("PERM", "The token can read this repository but not write to it. Give it Contents: Read and write.");
+        return cfg;
+    }
+    // The 16 files' current versions on GitHub: { "s0.bin": sha, ... }; {} for an empty repository
+    async function syList(cfg) {
+        const r = await gh(cfg, "GET", "/repos/" + cfg.repo + "/contents/");
+        if (r.status === 404) return {};
+        if (!r.ok) throw syErr("NET", "GitHub answered " + r.status + ".");
+        const out = {};
+        (await r.json()).forEach((f) => { if (f && f.type === "file" && /^s[0-9a-f]\.bin$/.test(f.name)) out[f.name] = f.sha; });
+        return out;
+    }
+    // One file, decrypted: { name: [value, time] }
+    async function syGet(cfg, name) {
+        const r = await gh(cfg, "GET", "/repos/" + cfg.repo + "/contents/" + name, null, "application/vnd.github.raw+json");
+        if (r.status === 404) return { items: {}, sha: null };
+        if (!r.ok) throw syErr("NET", "GitHub answered " + r.status + ".");
+        const text = await r.text();
+        let o = null, plain = null;
+        try { o = JSON.parse(text); } catch (e) { o = null; }
+        if (!o || o.v !== 1 || !o.iv || !o.ct) throw syErr("BADFILE", "A file in the sync repository is not a notes file.");
+        if (o.s !== palSalt) throw syErr("WRONGKEY", "The copy on GitHub was saved under another password.");
+        try {
+            let bytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(o.iv) }, palKey, b64(o.ct)));
+            if (o.z) { if (!gz) throw syErr("OLD", "This browser can't unpack the sync files."); bytes = await streamBytes(bytes, DecompressionStream); }
+            plain = JSON.parse(new TextDecoder().decode(bytes));
+        } catch (e) { if (e.code) throw e; throw syErr("WRONGKEY", "The copy on GitHub can't be opened with this password."); }
+        const items = plain && plain.items && typeof plain.items === "object" ? plain.items : {};
+        Object.keys(items).forEach((k) => { const it = items[k]; if (!Array.isArray(it) || !Number.isFinite(it[1]) || (it[0] !== null && typeof it[0] !== "string")) delete items[k]; });
+        return { items };
+    }
+    async function syPut(cfg, name, items, sha) {
+        let bytes = new TextEncoder().encode(JSON.stringify({ v: 1, items }));
+        if (gz) bytes = await streamBytes(bytes, CompressionStream);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, bytes));
+        const file = JSON.stringify({ v: 1, s: palSalt, iv: toB64s(iv), ct: toB64s(ct), z: gz ? "gzip" : "" });
+        if (file.length > 40 * 1048576) throw syErr("BIG", "Your notes are too large to sync in one file.");
+        const r = await gh(cfg, "PUT", "/repos/" + cfg.repo + "/contents/" + name, Object.assign({ message: "update", content: toB64s(new TextEncoder().encode(file)) }, sha ? { sha } : {}));
+        if (r.status === 409 || r.status === 422) return null; // someone else changed it first: download, merge, try again
+        if (!r.ok) throw syErr("NET", "GitHub answered " + r.status + ".");
+        return (await r.json()).content.sha;
+    }
+    // Two versions of one entry that both changed: join what can be joined
+    const isObj = (x) => x && typeof x === "object" && !Array.isArray(x);
+    const tOf = (x) => (isObj(x) ? (Number.isFinite(x.t) ? x.t : Number.isFinite(x.ts) ? x.ts : null) : null);
+    function joinVal(a, b) { // b is the newer side; wins where they can't be joined
+        if (Array.isArray(a) && Array.isArray(b)) {
+            const idd = (l) => l.length && l.every((x) => isObj(x) && (typeof x.id === "string" || typeof x.id === "number"));
+            if (idd(a) && idd(b)) {
+                const out = b.map((x) => x), at = new Map(out.map((x, i) => [String(x.id), i]));
+                a.forEach((x) => {
+                    const i = at.get(String(x.id));
+                    if (i === undefined) { at.set(String(x.id), out.length); out.push(x); }
+                    else { const ta = tOf(x), tb = tOf(out[i]); if (ta !== null && tb !== null && ta > tb) out[i] = x; }
+                });
+                return out;
+            }
+            if ((a.length && idd(a)) || (b.length && idd(b))) return b.length ? b : a;
+            const seen = new Set(b.map((x) => JSON.stringify(x)));
+            return b.concat(a.filter((x) => !seen.has(JSON.stringify(x))));
+        }
+        if (isObj(a) && isObj(b)) {
+            const ta = tOf(a), tb = tOf(b);
+            if (ta !== null && tb !== null && !("iv" in a)) return ta > tb ? a : b; // one record with its own time: the later one
+            const out = {};
+            Object.keys(a).forEach((k) => { out[k] = a[k]; });
+            Object.keys(b).forEach((k) => { out[k] = k in a ? joinVal(a[k], b[k]) : b[k]; });
+            return out;
+        }
+        return b;
+    }
+    async function joinEntry(lv, lt, rv, rt) {
+        const newer = lt >= rt ? lv : rv, older = lt >= rt ? rv : lv;
+        let A, B;
+        try { A = JSON.parse(older); B = JSON.parse(newer); } catch (e) { return newer; }
+        const sealed = (o) => isObj(o) && o.v === 1 && typeof o.iv === "string" && typeof o.ct === "string" && Object.keys(o).length <= 4;
+        if (sealed(A) && sealed(B)) {
+            let pa, pb;
+            try { pa = JSON.parse(await syOpen(A)); pb = JSON.parse(await syOpen(B)); } catch (e) { return newer; } // another key: keep the newer
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, new TextEncoder().encode(JSON.stringify(joinVal(pa, pb)))));
+            return JSON.stringify({ v: 1, iv: toB64s(iv), ct: toB64s(ct) });
+        }
+        if (sealed(A) || sealed(B)) return newer;
+        return JSON.stringify(joinVal(A, B));
+    }
+    // One run. replace: write this device's notes over a copy that can't be opened (after a password change)
+    async function syncOnce(opts) {
+        const replace = !!(opts && opts.replace);
+        const cfg = await syCfg();
+        if (!cfg) throw syErr("OFF", "Sync is not set up on this device.");
+        const key = palKey;
+        const local = await LS.entries();
+        if (!local) throw syErr("VOLATILE", "This tab can't save right now, so it doesn't sync. Reload the page.");
+        const L = new Map(local.map((e) => [e[0], e]));
+        let base = replace ? {} : syJ(SY.base, {}), shas = replace ? {} : syJ(SY.sha, {});
+        const list = await syList(cfg);
+        const stats = { up: 0, down: 0, joined: 0 };
+        for (let i = 0; i < SY_N; i++) {
+            const name = syFile(i);
+            for (let tries = 0; ; tries++) {
+                if (palKey !== key) throw syErr("LOCKED", "The library was locked.");
+                if (tries > 4) throw syErr("BUSY", "Another device kept changing the same notes. It tries again later.");
+                const mine = [...L.values()].filter((e) => syShard(e[0]) === i);
+                const localChange = mine.some((e) => base[e[0]] !== e[2]) || Object.keys(base).some((k) => syShard(k) === i && !L.has(k));
+                const remoteSha = tries ? (await syList(cfg))[name] || null : list[name] || null;
+                if (!replace && remoteSha === (shas[i] || null) && !localChange) break;
+                const R = replace || !remoteSha ? {} : (await syGet(cfg, name)).items;
+                const keys = new Set([...mine.map((e) => e[0]), ...Object.keys(R), ...Object.keys(base).filter((k) => syShard(k) === i)]);
+                const F = {}, applyRows = [];
+                for (const k of keys) {
+                    const le = L.get(k), lv = le ? le[1] : null, lt = le ? le[2] : 0;
+                    const re = R[k], rv = re ? re[0] : null, rt = re ? re[1] : 0;
+                    const b = base[k];
+                    const lc = replace ? true : b === undefined ? !!le : lt !== b;
+                    const rc = replace ? false : b === undefined ? !!re : rt !== b;
+                    if (!le && !re) continue;
+                    let fv, ft;
+                    if (!rc) { if (!le) continue; fv = lv; ft = lt; }
+                    else if (!lc) { fv = re ? rv : null; ft = re ? rt : Date.now(); }
+                    else if (lt === rt && lv === rv) { fv = lv; ft = lt; }
+                    else if (lv == null && rv == null) { fv = null; ft = Math.max(lt, rt); }
+                    else if (lv == null || rv == null) { fv = lv == null ? rv : lv; ft = Math.max(lt, rt) + 1; stats.joined++; } // kept beats deleted
+                    else { fv = await joinEntry(lv, lt, rv, rt); ft = Math.max(lt, rt) + 1; stats.joined++; }
+                    if (fv == null && ft < Date.now() - 90 * 864e5) { delete base[k]; if (lv != null) applyRows.push([k, null, ft, lt]); continue; } // old deletions are dropped
+                    F[k] = [fv, ft];
+                    if (!le ? fv != null : (lt !== ft || lv !== fv)) applyRows.push([k, fv, ft, lt]);
+                }
+                const same = Object.keys(F).length === Object.keys(R).length && Object.keys(F).every((k) => R[k] && R[k][0] === F[k][0] && R[k][1] === F[k][1]);
+                let sha = remoteSha;
+                if (!same || !remoteSha && Object.keys(F).length) {
+                    sha = await syPut(cfg, name, F, remoteSha);
+                    if (sha === null) continue; // changed meanwhile
+                    stats.up++;
+                }
+                // Local changes after GitHub has them, so a failed upload never leaves this device ahead of what it can explain
+                const skipped = new Set(applyRows.length ? await LS.apply(applyRows) : []);
+                stats.down += applyRows.length - skipped.size;
+                Object.keys(F).forEach((k) => { if (!skipped.has(k)) base[k] = F[k][1]; });
+                Object.keys(base).forEach((k) => { if (syShard(k) === i && !(k in F)) delete base[k]; });
+                if (sha) shas[i] = sha; else delete shas[i];
+                syW(SY.base, base); syW(SY.sha, shas);
+                if (skipped.size) syAgain = true;
+                break;
+            }
+        }
+        syW(SY.last, Date.now());
+        try { localStorage.removeItem(SY.err); } catch (e) { /* blocked */ }
+        return stats;
+    }
+    // Runs one sync at a time across tabs; failures are remembered for the Data dialog, local data is never touched by them
+    function syncNow(opts) {
+        if (syRun) { syAgain = true; return syRun; }
+        const go = () => syncOnce(opts).then((r) => r, (e) => { if (e.code !== "OFF" && e.code !== "LOCKED") syW(SY.err, { code: e.code || "NET", msg: e.message, at: Date.now() }); throw e; });
+        syRun = (navigator.locks ? navigator.locks.request("locked-sync", go) : go()).finally(() => {
+            syRun = null;
+            if (syAgain) { syAgain = false; syLater(5000); }
+        });
+        return syRun;
+    }
+    // After a change: wait for the writing to settle, then sync (and once more when the page is put away)
+    function syLater(ms) {
+        if (!palKey || !localStorage.getItem(SY.cfg)) return;
+        clearTimeout(syTimer);
+        syTimer = setTimeout(() => { syTimer = 0; syncNow().catch(() => { /* shown in the Data dialog */ }); }, ms);
+    }
+    LS.watch(() => syLater(45000));
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && syTimer) { clearTimeout(syTimer); syTimer = 0; syncNow().catch(() => {}); } else if (document.visibilityState === "visible") syLater(3000); });
+    window.addEventListener("online", () => syLater(2000));
+    window.__sync = {
+        state: async () => {
+            const on = !!localStorage.getItem(SY.cfg), cfg = on ? await syCfg() : null;
+            return { on, ready: !!cfg, repo: cfg ? cfg.repo : "", last: +syJ(SY.last, 0) || 0, err: syJ(SY.err, null), running: !!syRun, unlocked: !!palKey };
+        },
+        connect: async (token, repo) => {
+            if (!palKey) throw syErr("LOCKED", "Unlock the library first.");
+            const cfg = await syCheck(token, repo);
+            const prev = await syCfg();
+            if (!prev || prev.repo !== cfg.repo) { localStorage.removeItem(SY.base); localStorage.removeItem(SY.sha); } // another repository: start the comparison fresh
+            if (!syW(SY.cfg, await sySeal(JSON.stringify(cfg)))) throw syErr("FULL", "This browser would not save the settings.");
+            syMem = { key: palKey, cfg };
+            return syncNow();
+        },
+        now: () => syncNow(),
+        replace: () => syncNow({ replace: true }),
+        forget: () => { [SY.cfg, SY.base, SY.sha, SY.last, SY.err].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; clearTimeout(syTimer); syTimer = 0; },
+    };
+    const KIND = { act: "Go to", here: "This page", nb: "Notebook", book: "Book", ch: "Chapter", sec: "Section", txt: "In a book", note: "My notes" };
     const headText = (h) => [...h.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim();
     function entries(lib) {
         const E = [];
@@ -5006,11 +5492,34 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         palPrev = document.activeElement;
         pal = document.createElement("div");
         pal.className = "pal";
-        pal.innerHTML = `<div class="pal__scrim"></div><div class="pal__box" role="dialog" aria-modal="true" aria-label="Jump to"><div class="pal__in">${SEARCH}<input type="text" placeholder="Jump to a notebook, chapter or section" aria-label="Jump to" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div><div class="pal__list" id="pal-list" role="listbox" aria-label="Results"></div><p class="pal__foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>${mac ? "⌘" : "Ctrl"}</kbd><kbd>K</kbd> close</span><span class="pal__note"></span></p></div>`;
+        pal.innerHTML = `<div class="pal__scrim"></div><div class="pal__box" role="dialog" aria-modal="true" aria-label="Jump to"><div class="pal__in">${SEARCH}<input type="text" placeholder="Jump to a page, or search every book and your notes" aria-label="Jump to or search" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div><div class="pal__list" id="pal-list" role="listbox" aria-label="Results"></div><p class="pal__foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>${mac ? "⌘" : "Ctrl"}</kbd><kbd>K</kbd> close</span><span class="pal__note"></span></p></div>`;
         document.body.appendChild(pal);
         document.documentElement.classList.add("pal-open");
         const me = pal, input = pal.querySelector("input"), listEl = pal.querySelector(".pal__list");
-        let E = entries(null), hits = [], act = 0;
+        let E = entries(null), hits = [], act = 0, idx = null, notes = null, building = false, buildMsg = "";
+        // Full text: the books' sections and your own notes, once each has loaded
+        const fullText = (q) => {
+            if (q.trim().length < 2) return [];
+            const out = [];
+            if (idx) searchText(idx, q, 25).forEach(({ d, toks }) => out.push({ k: "txt", t: d.t, sub: d.w, href: d.u, snip: snippet(d.x, toks), toks }));
+            else if (lib0) out.push({ k: "act", t: building ? buildMsg || "Building the search index..." : "Search inside every book", sub: building ? "" : "Opens each page once on this device (it needs the internet this time), then works offline", keep: true, run: building ? null : startBuild });
+            if (notes) {
+                const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
+                notes.map((it) => { const hay = (it.text + " " + it.note + " " + it.page).toLowerCase(); if (!toks.every((x) => hay.includes(x))) return null; let sc = 0; toks.forEach((x) => { sc += hay.split(x).length - 1; }); return { it, sc }; })
+                    .filter(Boolean).sort((a, b) => b.sc - a.sc).slice(0, 12)
+                    .forEach(({ it }) => out.push({ k: "note", t: it.kind, sub: it.page, href: it.href || "", snip: snippet(it.text + (it.note ? " \u00b7 " + it.note : ""), toks), toks }));
+            }
+            return out;
+        };
+        let lib0 = null;
+        const startBuild = () => {
+            if (building) return;
+            building = true; buildMsg = "Opening the books...";
+            draw();
+            buildSearch((n, of) => { buildMsg = "Building the search index: " + n + " of " + of + " pages"; if (pal === me) draw(); })
+                .then((r) => { idx = r.idx; building = false; if (pal === me) { me.querySelector(".pal__note").textContent = r.failed ? r.failed + " page(s) could not be opened" : ""; draw(); } })
+                .catch((e) => { building = false; buildMsg = ""; if (pal === me) { me.querySelector(".pal__note").textContent = (e && e.message) || "The index could not be built."; draw(); } });
+        };
         const mark = () => {
             listEl.querySelectorAll(".pal__it").forEach((a) => a.setAttribute("aria-selected", String(+a.dataset.i === act)));
             input.setAttribute("aria-activedescendant", hits.length ? "pal-" + act : "");
@@ -5018,21 +5527,24 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (a) a.scrollIntoView({ block: "nearest" });
         };
         const draw = () => {
-            hits = rank(E, input.value);
+            const q = input.value, more = fullText(q);
+            hits = more.length ? rank(E, q).slice(0, 12).concat(more) : rank(E, q);
             act = Math.min(act, Math.max(0, hits.length - 1));
             let lastG = "";
-            const groupOf = (k) => (k === "act" ? "Go to" : k === "here" ? "On this page" : "Notebooks and books");
+            const groupOf = (k) => (k === "act" ? "Go to" : k === "here" ? "On this page" : k === "txt" ? "Inside the books" : k === "note" ? "Your notes" : "Notebooks and books");
             listEl.innerHTML = hits.length ? hits.map((e, i) => {
                 const g = groupOf(e.k);
-                const head = !input.value.trim() && g !== lastG ? `<p class="pal__sec">${g}</p>` : "";
+                const head = (!input.value.trim() || e.k === "txt" || e.k === "note") && g !== lastG ? `<p class="pal__sec">${g}</p>` : "";
                 lastG = g;
-                return `${head}<a role="option" id="pal-${i}" class="pal__it" href="${esc(e.href || "#")}" data-i="${i}" aria-selected="false"><span class="pal__k" data-k="${e.k}">${KIND[e.k]}</span><span class="pal__t">${esc(e.t)}</span>${e.sub ? `<span class="pal__s">${esc(e.sub)}</span>` : ""}</a>`;
+                return `${head}<a role="option" id="pal-${i}" class="pal__it${e.snip ? " pal__it--txt" : ""}" href="${esc(e.href || "#")}" data-i="${i}" aria-selected="false"><span class="pal__k" data-k="${e.k}">${KIND[e.k]}</span><span class="pal__t">${esc(e.t)}</span>${e.sub ? `<span class="pal__s">${esc(e.sub)}</span>` : ""}${e.snip ? `<span class="pal__x">${markHtml(e.snip, e.toks)}</span>` : ""}</a>`;
             }).join("") : '<p class="pal__none">Nothing found.</p>';
             mark();
         };
         const go = (i) => {
             const e = hits[i];
             if (!e) return;
+            if (e.keep) { if (e.run) e.run(); return; }
+            if (!e.run && !e.href) return;
             closePal();
             if (e.run) e.run();
             else if (e.href.charAt(0) === "#") { location.hash = e.href; }
@@ -5053,8 +5565,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         input.focus();
         const lib = await libData();
         if (pal !== me) return;
-        if (lib) { E = entries(lib); draw(); }
+        if (lib) { lib0 = lib; E = entries(lib); draw(); }
         else me.querySelector(".pal__note").textContent = navigator.onLine === false ? "Offline: this page only" : "";
+        gatherNotes().then((n) => { notes = n; if (pal === me) draw(); }).catch(() => {});
+        if (lib) searchIndex().then((x) => { idx = x; if (pal === me) draw(); }).catch(() => {});
     };
     window.addEventListener("keydown", (e) => {
         if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "k" && e.key !== "K")) return;

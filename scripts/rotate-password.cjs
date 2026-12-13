@@ -27,6 +27,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const zlib = require("zlib");
 
 const root = path.resolve(__dirname, "..");
 const lockedDir = path.join(root, "src", "locked");
@@ -119,6 +120,25 @@ const salt = crypto.randomBytes(16); // one salt: the whole group still opens wi
 const key = deriveKey(newPw, salt);
 const updated = found.map((f) => ({ file: f.file, html: f.html.replace(PAYLOAD_RE, (_, a, _b, c) => a + JSON.stringify(encrypt(f.plain, key, salt)) + c) }));
 
+// The search index (src/locked/search-index.bin, gzipped JSON) names the library payload it belongs to ("lib", that
+// payload's iv). Re-encrypt it with the new key and point it at the new library, so search keeps working at once.
+const SEARCH = path.join(lockedDir, "search-index.bin");
+let search = null;
+const libFile = path.join(lockedDir, "index.html");
+const libNew = updated.find((u) => u.file === libFile);
+if (fs.existsSync(SEARCH)) {
+    try {
+        const p = JSON.parse(fs.readFileSync(SEARCH, "utf8"));
+        const k = keys.get(p.s);
+        if (k && p.z === "gzip" && libNew) {
+            const j = JSON.parse(zlib.gunzipSync(decrypt(p, k)).toString("utf8"));
+            j.lib = JSON.parse(libNew.html.match(PAYLOAD_RE)[2]).iv;
+            search = JSON.stringify(Object.assign(encrypt(zlib.gzipSync(Buffer.from(JSON.stringify(j), "utf8"), { level: 9 }), key, salt), { z: "gzip" }));
+        }
+    } catch (e) { search = null; }
+    if (!search) console.log("Note: search-index.bin could not be carried over, so it is removed. Browsers build their own until protect.cjs --library runs again.");
+}
+
 const list = updated.map((u) => "  /" + path.relative(path.join(root, "src"), path.dirname(u.file)).replace(/\\/g, "/") + "/").join("\n");
 console.log(`${found.length} page(s) open with ${rel}:\n${list}`);
 if (flag("dry-run")) { console.log("--dry-run: nothing written."); process.exit(0); }
@@ -132,6 +152,8 @@ fs.mkdirSync(path.dirname(backup), { recursive: true });
 fs.writeFileSync(backup, oldPw + "\n", { mode: 0o600 });
 fs.writeFileSync(pending, newPw + "\n", { mode: 0o600 });
 for (const u of updated) fs.writeFileSync(u.file, u.html);
+if (search) fs.writeFileSync(SEARCH, search);
+else if (fs.existsSync(SEARCH)) fs.unlinkSync(SEARCH); // encrypted under the old password: never leave it behind
 fs.renameSync(pending, pwFile);
 const log = readLog();
 log[rel] = new Date().toISOString();

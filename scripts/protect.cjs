@@ -59,6 +59,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const zlib = require("zlib");
 const { execSync } = require("child_process");
 
 const root = path.resolve(__dirname, "..");
@@ -596,6 +597,58 @@ function buildCheatsheet(entries, key, salt) {
     console.log(`Cheat sheet: ${nc} command(s), ${ns} snippet(s), ${nt} to-do(s) -> /locked/${CHEAT_SLUG}/`);
 }
 
+// ── Search index: the text of every listed page, for "Search everything" ──
+// One file, src/locked/search-index.bin: the sections of every notebook and chapter as [url, title, where, text],
+// gzipped and then encrypted with the library key (as private as the pages). "lib" is the library payload's iv: the
+// browser uses the index only while it matches the library it opened, so a stale index is never searched.
+const SEARCH_FILE = path.join(lockedDir, "search-index.bin");
+function sectionsOf(html, url, where) {
+    const clean = html.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ").replace(/<svg\b[\s\S]*?<\/svg>/gi, " ").replace(/<(img|video|template)\b[\s\S]*?>/gi, " ");
+    // Headings get the ids the browser gives them (h1 to h4 counted, the same rule as pageStats)
+    const used = new Set(), cuts = [];
+    let i = 0;
+    for (const h of clean.matchAll(/<h([1-4])\b([^>]*)>([\s\S]*?)<\/h\1>/gi)) {
+        const text = plain(h[3]), own = (h[2].match(/\bid="([^"]+)"/) || [])[1];
+        let id = own ? decode(own) : idOf(text, i);
+        while (used.has(id)) id += "-" + i;
+        used.add(id);
+        i++;
+        if (+h[1] <= 3) cuts.push({ at: h.index, end: h.index + h[0].length, id, text });
+    }
+    const out = [];
+    const add = (u, t, from, to) => { const x = plain(clean.slice(from, to)); if (x || t !== where) out.push([u, t || where, where, x.slice(0, 40000)]); };
+    add(url, where, 0, cuts.length ? cuts[0].at : clean.length);
+    cuts.forEach((c, k) => add(url + "#" + encodeURIComponent(c.id), c.text, c.end, k + 1 < cuts.length ? cuts[k + 1].at : clean.length));
+    return out;
+}
+function encryptBytes(bytes, key, salt) {
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const ct = Buffer.concat([c.update(bytes), c.final(), c.getAuthTag()]);
+    const p = { v: 1, i: ROUNDS, s: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), z: "gzip" };
+    const dc = crypto.createDecipheriv("aes-256-gcm", key, iv);
+    dc.setAuthTag(ct.subarray(ct.length - 16));
+    if (!Buffer.concat([dc.update(ct.subarray(0, ct.length - 16)), dc.final()]).equals(bytes)) die("Self-test failed for the search index. Nothing was written.");
+    return p;
+}
+function buildSearch(notebooks, key, salt, libIv) {
+    const docs = [];
+    const open = (rel) => { const f = path.join(lockedDir, rel, "index.html"); const p = fs.existsSync(f) ? readPayload(f) : null; try { return p && p.s === salt.toString("base64") ? decrypt(p, key) : null; } catch (e) { return null; } };
+    for (const n of notebooks) {
+        const home = open(n.slug);
+        if (home) sectionsOf(home.replace(/<script type="application\/json" data-(book|notebook)>[\s\S]*?<\/script>/, ""), "/locked/" + n.slug + "/", n.title).forEach((d) => docs.push(d));
+        for (const c of n.kind === "book" ? n.chapters || [] : []) {
+            const ch = open(path.join(n.slug, c.slug));
+            if (ch) sectionsOf(ch.replace(/<script type="application\/json" data-chapter>[\s\S]*?<\/script>/, ""), "/locked/" + n.slug + "/" + c.slug + "/", n.title + " \u203a " + c.title).forEach((d) => docs.push(d));
+        }
+    }
+    const json = Buffer.from(JSON.stringify({ v: 1, lib: libIv, built: new Date().toISOString(), docs }), "utf8");
+    const p = encryptBytes(zlib.gzipSync(json, { level: 9 }), key, salt);
+    fs.writeFileSync(SEARCH_FILE, JSON.stringify(p));
+    const size = fs.statSync(SEARCH_FILE).size;
+    console.log(`Search index: ${docs.length} section(s), ${(json.length / 1048576).toFixed(1)} MB of text, ${(size / 1048576).toFixed(1)} MB on disk -> /locked/search-index.bin`);
+}
+
 function buildLibrary(key, salt) {
     const s64 = salt.toString("base64");
     const notebooks = [];
@@ -613,6 +666,7 @@ function buildLibrary(key, salt) {
     const data = { v: 1, built: new Date().toISOString(), notebooks };
     const html = `<script type="application/json" data-library>${jsonTag(data)}</script>\n<p data-library-fallback>Loading the library...</p>`;
     const payload = encrypt(html, key, salt);
+    buildSearch(notebooks, key, salt, JSON.parse(payload).iv);
     fs.mkdirSync(lockedDir, { recursive: true });
     fs.writeFileSync(path.join(lockedDir, "meta.json"), JSON.stringify({ title: "Library - Araharan Loganayagam", description: "A password-protected page." }, null, 4) + "\n");
     fs.writeFileSync(LIBRARY_FILE, pageHtml({ depth: 1, urlPath: "/locked/", pageTitle: "Library", pageHint: "", payload, wide: true }));

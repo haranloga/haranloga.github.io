@@ -22,6 +22,7 @@ self.addEventListener("fetch", (e) => {
     if (req.method !== "GET") return;
     const url = new URL(req.url);
     if (url.origin !== self.location.origin) return;
+    if (req.headers.get("X-Search-Build")) return; // building the search index opens every page: no copy kept for that
     if (url.pathname.startsWith("/locked/") && (req.mode === "navigate" || req.destination === "document" || req.destination === "")) e.respondWith(page(req, url));
     else if (isAsset(url.pathname)) e.respondWith(asset(req, e));
 });

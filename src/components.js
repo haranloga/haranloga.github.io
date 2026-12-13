@@ -3007,18 +3007,14 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
 <div class="bk-hls" hidden></div>
 <p class="bk-reset"><button type="button" class="cs-linkbtn" data-reset-book>Reset reading progress</button></p>`;
         wrap.querySelector("code.language-markmap").textContent = mapText;
-        // Practice books (NeetCode): the intro's "How to use ..." and "Topics" parts
-        // and the Topics count are left out, and the book map goes to the bottom
+        // Practice books (NeetCode): the whole intro (the summary line, "How to use ...",
+        // "Topics" and the tracker) and the Topics count are left out, and the book map
+        // goes to the bottom. The Sections list and the map still lead to every problem
         const practice = /^neetcode/.test(book);
         if (practice) {
-            const drop = /^\s*(how to use\b|topics?\s*(covered|list|:)?\s*$|problem tracker\s*$)/i;
-            [...overview.querySelectorAll("h2, h3, h4")].forEach((h) => {
-                if (!overview.contains(h) || !drop.test(h.textContent)) return;
-                const lvl = +h.tagName[1];
-                let n = h.nextElementSibling;
-                while (n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl)) { const x = n.nextElementSibling; n.remove(); n = x; }
-                h.remove();
-            });
+            overview.replaceChildren();
+            const lede = wrap.querySelector(".bk-lede");
+            if (lede) lede.remove();
             const tp = [...wrap.querySelectorAll(".bk-stats > div")].find((d) => /^Topics$/.test((d.querySelector("span") || {}).textContent || ""));
             if (tp) tp.remove();
             const reset = wrap.querySelector(".bk-reset"), mh = wrap.querySelector(".bk-map") && wrap.querySelector(".bk-map").previousElementSibling;

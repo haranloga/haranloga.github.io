@@ -3810,7 +3810,18 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const bar = document.createElement("div");
         bar.className = "hl-ai__bar";
         bar.innerHTML = `<button type="button" data-n="all">Copy all</button><button type="button" data-n="edit">Edit</button><button type="button" data-n="swap">${h.v === "c" ? "Show below the text" : "Make it a comment"}</button><button type="button" data-n="del" class="hl-ai__del">Delete</button>`;
+        bar.hidden = true; // Copy all, Edit, switch and Delete wait behind the ⋯ button
         el.appendChild(bar);
+        const more = document.createElement("button");
+        more.type = "button";
+        more.className = "hl-ai__more";
+        more.dataset.n = "more";
+        more.title = "Note options";
+        more.setAttribute("aria-label", "Note options");
+        more.setAttribute("aria-expanded", "false");
+        more.textContent = "\u22ef";
+        el.insertBefore(more, el.firstChild);
+        el.classList.remove("is-open");
         return el;
     }
     // The text one Copy button gives: its part, or (Copy all) the heading and every part
@@ -3861,7 +3872,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         return miss;
     }
     // A list of highlights; href(h) says where each one opens
-    window.__highlightList = (list, href, miss) => `<ul class="hl-list">${list.map((h) => `<li${miss && miss.includes(h.id) ? ' class="is-miss" title="The text changed, so this one is not marked on the page."' : ""}><a href="${esc(href(h))}" data-hl-go="${h.id}"><span class="hl-list__q">${esc(clip(h.q, 160))}</span>${h.note ? `<span class="hl-list__n">${esc(clip(h.ai ? mdPlain(h.note) : h.note, 240))}</span>` : ""}</a></li>`).join("")}</ul>`;
+    window.__highlightList = (list, href, miss) => `<ul class="hl-list">${list.map((h) => `<li${miss && miss.includes(h.id) ? ' class="is-miss" title="The text changed, so this one is not marked on the page."' : ""}><a href="${esc(href(h))}" data-hl-go="${h.id}"><span class="hl-list__q">${esc(clip(h.q, 160))}</span>${h.note ? `<span class="hl-list__n">${esc(clip(h.ai ? mdPlain(h.note).replace(/```[\w+-]*/g, "").replace(/\s+/g, " ").trim() : h.note, 240))}</span>` : ""}</a></li>`).join("")}</ul>`;
 
     // ── Pen ink: write and draw over a page ──
     // For a stylus (S Pen, Apple Pencil), a mouse, or a touch screen with the pen
@@ -7180,6 +7191,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const h = list.find((x) => x.id === id);
             const n = btn.dataset.n;
             if (n === "close") return closeNote(true);
+            if (n === "more") { // open or fold this note's buttons
+                const host = btn.closest(".hl-ai, .hl-cpop__in"), bar = host && host.querySelector(".hl-ai__bar");
+                if (!bar) return;
+                const on = bar.hidden;
+                bar.hidden = !on; host.classList.toggle("is-open", on); btn.setAttribute("aria-expanded", on ? "true" : "false");
+                return;
+            }
             if (!h) return closeNote();
             if (n === "cp") { const t = aiPartCopy(btn); if (t) copyIcon(t, btn); }
             else if (n === "all") copyText(aiAllCopy(h), btn);

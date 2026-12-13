@@ -10,12 +10,65 @@
   "background_color": "#18181b",
   "theme_color": "#18181b",
   "icons": [
-    { "src": "/img/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/img/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/img/app-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/img/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/app-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Cheat sheet", "url": "/locked/cheatsheet/", "icons": [{ "src": "/img/app-192.png", "sizes": "192x192" }] },
-    { "name": "Exam mode", "url": "/locked/cheatsheet/#exam", "icons": [{ "src": "/img/app-192.png", "sizes": "192x192" }] }
+    {
+      "name": "Search",
+      "url": "/locked/#search",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Cheat sheet",
+      "url": "/locked/cheatsheet/",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Exam mode",
+      "url": "/locked/cheatsheet/#exam",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ],
+  "launch_handler": {
+    "client_mode": [
+      "navigate-existing",
+      "auto"
+    ]
+  },
+  "display_override": [
+    "standalone",
+    "minimal-ui"
   ]
 }

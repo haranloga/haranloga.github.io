@@ -1134,7 +1134,9 @@ const LS = (() => {
             };
             const fall = (w) => { if (mode === "pending") { stopWorker(); settle("local", w); } };
             if (!(window.isSecureContext && window.Worker && navigator.locks && window.BroadcastChannel && navigator.storage && navigator.storage.getDirectory && /^\/locked\//.test(location.pathname))) return settle("local", "unsupported");
-            to = setTimeout(() => fall("slow"), raw.get(USED) ? 12000 : 5000);
+            // A page opened ahead of time (prerendered) may have to wait for the visible page to hand over: no deadline until it shows
+            const arm = () => { to = setTimeout(() => fall("slow"), raw.get(USED) ? 12000 : 5000); };
+            if (document.prerendering) document.addEventListener("prerenderingchange", arm, { once: true }); else arm();
             chan = new BroadcastChannel("locked-db");
             chan.onmessage = (e) => onMsg(e.data || {}, fall);
             // True while this tab runs the database
@@ -1246,6 +1248,16 @@ const LS = (() => {
         return r;
     };
 
+    // A page opened ahead of time (prerendered, so the next chapter shows at once) must not change anything until
+    // it is actually shown: "last opened", reading position and the like would otherwise move for a page never read.
+    // Its writes wait here and are made when it shows; if it is thrown away, they go with it.
+    const held = new Map();
+    const holding = (k, v) => {
+        if (!document.prerendering) return false;
+        if (!held.size) document.addEventListener("prerenderingchange", () => { const all = [...held]; held.clear(); all.forEach(([a, b]) => { try { if (b === null) api.removeItem(a); else api.setItem(a, b); } catch (e) { /* storage full */ } }); }, { once: true });
+        held.set(k, v);
+        return true;
+    };
     // ── For sync: every entry with the time of its last change, and a way to take in changes from another device ──
     const watchers = new Set();
     const changed = (k) => watchers.forEach((f) => { try { f(k); } catch (e) { /* a watcher failed */ } });
@@ -1287,7 +1299,7 @@ const LS = (() => {
         return skipped;
     }
 
-    return {
+    const api = {
         ready: start,
         entries, apply,
         watch: (f) => { watchers.add(f); return () => watchers.delete(f); },
@@ -1303,12 +1315,14 @@ const LS = (() => {
         restore: (name) => swap("restore", { name }),
         protect: async () => { try { return await navigator.storage.persist(); } catch (e) { return false; } },
         getItem(k) {
+            if (held.has(k)) return held.get(k);
             if ((mode !== "sqlite" && !volatile) || !DATA.test(k)) return localStorage.getItem(k);
             const v = cache.get(k);
             return v == null ? null : v;
         },
         setItem(k, v) {
             v = String(v);
+            if (holding(k, v)) return;
             if (!DATA.test(k)) return localStorage.setItem(k, v);
             if (volatile) { cache.set(k, v); return; }
             if (mode !== "sqlite") { localStorage.setItem(k, v); jw(k, { t: now(), l: 1 }); changed(k); return; }
@@ -1322,6 +1336,7 @@ const LS = (() => {
             changed(k);
         },
         removeItem(k) {
+            if (holding(k, null)) return;
             if (!DATA.test(k)) return localStorage.removeItem(k);
             if (volatile) { cache.set(k, null); return; }
             if (mode !== "sqlite") { localStorage.removeItem(k); jw(k, { t: now(), l: 1 }); changed(k); return; }
@@ -1339,6 +1354,7 @@ const LS = (() => {
             return [...cache].filter(([k, v]) => v !== null && DATA.test(k)).map(([k]) => k);
         },
     };
+    return api;
 })();
 
 // ── Data and backup: where the notes live, and a file copy you can keep ──
@@ -1388,6 +1404,7 @@ const LS = (() => {
 <dl class="ldb__dl">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>
 <div class="ldb__acts">${db ? `<button type="button" class="lib-tool" data-act="export">Download a copy</button>` : ""}${s.volatile ? "" : `<button type="button" class="lib-tool" data-act="json" title="One file with your notes, ink, ticks, flashcards, study time and settings. Restore it on any device">Download for another device</button><button type="button" class="lib-tool" data-act="import">Restore from a file...</button>`}${s.persisted === false ? `<button type="button" class="lib-tool" data-act="protect">Keep this data safe</button>` : ""}</div>
 <input type="file" accept=".sqlite3,.sqlite,.db,.json,application/json,application/vnd.sqlite3,application/x-sqlite3" hidden data-file>
+${window.__lockIdle ? `<label class="ldb__rem">Lock the library when I'm away for <select data-idle aria-label="Lock when away">${[[0, "never"], [5, "5 minutes"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"]].map(([v, t]) => `<option value="${v}"${window.__lockIdle.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
 <label class="ldb__rem">Remind me to download a copy <select data-rem aria-label="Backup reminder">${[[7, "every week"], [14, "every 2 weeks"], [30, "every month"], [0, "never"]].map(([v, t]) => `<option value="${v}"${LS.backupEvery() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
 <p class="ldb__p">${LS.backupLast() ? "Last copy downloaded " + esc(new Date(LS.backupLast()).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "." : "No copy downloaded from this device yet."}</p>
 <p class="ldb__msg" role="status"></p>
@@ -1473,6 +1490,8 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             }
         });
         body.addEventListener("change", (e) => {
+            const idle = e.target.closest("[data-idle]");
+            if (idle && window.__lockIdle) { window.__lockIdle.set(+idle.value); say(+idle.value ? "The library locks itself after " + idle.options[idle.selectedIndex].text + " with no touch, key or scroll." : "The library stays unlocked until you lock it or the time you picked at unlock runs out."); return; }
             const rem = e.target.closest("[data-rem]");
             if (rem) { LS.backupSet(+rem.value); say(+rem.value ? "You will be reminded " + rem.options[rem.selectedIndex].text + "." : "Reminders are off."); return; }
             const f = e.target.closest("[data-file]");
@@ -1516,6 +1535,73 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         sync();
     };
     if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+
+// App shell for the locked library: page changes that slide the right way, a tab bar on phones, and locking after
+// you have been away. Pages still load one by one (each is its own encrypted file), but the next chapter is opened
+// ahead of time (speculation rules in header.html) and the change is a view transition, so it feels like one app.
+(function () {
+    if (!document.querySelector || !/^\/locked\//.test(location.pathname)) return;
+    const ss = (fn) => { try { return fn(); } catch (e) { return null; } };
+    // Which way the chapter moves: next slides in from the right, previous from the left
+    window.addEventListener("pageswap", (e) => {
+        if (!e.viewTransition || !e.activation || !e.activation.entry) return;
+        const to = e.activation.entry.url, href = (sel) => { const a = document.querySelector(sel); return a ? a.href : null; };
+        const dir = e.activation.navigationType === "traverse" ? "" : to === href("a[rel~=next]") ? "next" : to === href("a[rel~=prev]") ? "prev" : "";
+        ss(() => (dir ? sessionStorage.setItem("vt-dir", dir) : sessionStorage.removeItem("vt-dir")));
+        if (dir) ss(() => e.viewTransition.types.add(dir));
+    });
+    window.addEventListener("pagereveal", (e) => {
+        const dir = ss(() => sessionStorage.getItem("vt-dir"));
+        ss(() => sessionStorage.removeItem("vt-dir"));
+        if (e.viewTransition && (dir === "next" || dir === "prev")) ss(() => e.viewTransition.types.add(dir));
+    });
+    // Phones: Library, Search, Flashcards (with how many are due) and My notes, always one tap away
+    const I = {
+        lib: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4zM16.5 5.5l3.5 1-3 12.5-3.5-1z"/></svg>',
+        find: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>',
+        cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="13" height="13" rx="2"/><path d="M7.5 4h11a2 2 0 0 1 2 2v11"/></svg>',
+        notes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h4"/></svg>',
+    };
+    window.__appTabs = () => {
+        document.querySelectorAll(".app-tabs").forEach((x) => x.remove());
+        const home = location.pathname === "/locked/";
+        const book = (location.pathname.match(/^\/locked\/([a-z0-9-]+)\//) || [])[1] || "";
+        const hasCards = !!document.querySelector(".locked__cards");
+        const due = hasCards && book && window.__cardsDue ? window.__cardsDue(book) : 0;
+        const nav = document.createElement("nav");
+        nav.className = "app-tabs";
+        nav.setAttribute("aria-label", "Library tabs");
+        nav.innerHTML = `<a class="app-tabs__b${home ? " is-here" : ""}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>${hasCards ? `<button type="button" class="app-tabs__b" data-t="cards">${I.cards}<span>Cards</span>${due ? `<b class="app-tabs__n" aria-label="${due} due">${due > 99 ? "99+" : due}</b>` : ""}</button>` : `<a class="app-tabs__b" href="/locked/cheatsheet/">${I.cards}<span>Cheat sheet</span></a>`}<button type="button" class="app-tabs__b" data-t="notes">${I.notes}<span>My notes</span></button>`;
+        nav.addEventListener("click", (e) => {
+            const b = e.target.closest("[data-t]");
+            if (!b) return;
+            if (b.dataset.t === "find" && window.__openPalette) window.__openPalette();
+            else if (b.dataset.t === "cards") { const c = document.querySelector(".locked__cards"); if (c) c.click(); }
+            else if (b.dataset.t === "notes" && window.__openNotesSearch) window.__openNotesSearch();
+        });
+        document.body.appendChild(nav);
+        document.body.classList.add("has-tabs");
+        // The installed app's Search shortcut opens /locked/#search
+        if (location.hash === "#search" && window.__openPalette) { ss(() => history.replaceState(null, "", location.pathname + location.search)); setTimeout(() => window.__openPalette(), 50); }
+    };
+    // Lock after you have been away: no touch, key or scroll in any tab of the library for the time you pick
+    const IDLE = "lock-idle", SEEN = "lock-active";
+    const mins = () => Math.max(0, +ss(() => localStorage.getItem(IDLE)) || 0);
+    let mark = 0;
+    const active = () => { const now = Date.now(); if (now - mark > 15000) { mark = now; ss(() => localStorage.setItem(SEEN, String(now))); } };
+    ["pointerdown", "keydown", "wheel", "touchstart"].forEach((t) => document.addEventListener(t, active, { passive: true, capture: true }));
+    window.addEventListener("scroll", active, { passive: true });
+    const check = () => {
+        const m = mins();
+        if (!m || document.prerendering || !window.__lockedLockNow || !document.querySelector("[data-locked-content]:not([hidden]) > *")) return;
+        const last = Math.max(mark, +ss(() => localStorage.getItem(SEEN)) || 0);
+        if (last && Date.now() - last > m * 60000) { window.__lockedLockNow(); if (window.__toast) window.__toast("Locked after " + m + " minutes away"); }
+    };
+    if (!document.prerendering) active(); else document.addEventListener("prerenderingchange", active, { once: true });
+    setInterval(check, 30000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+    window.__lockIdle = { get: mins, set: (m) => { ss(() => localStorage.setItem(IDLE, String(Math.max(0, +m || 0)))); active(); } };
 })();
 
 // Library dashboard (/locked/, built by scripts/protect.cjs): the notebooks
@@ -2604,7 +2690,8 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         main.addEventListener("touchstart", (e) => {
             const t = e.touches[0];
             const edge = t.clientX < 24 || t.clientX > window.innerWidth - 72; // the phone's own back/forward gesture, and the swipe that brings the rough paper in
-            sw = e.touches.length === 1 && !edge && !e.target.closest("pre, table, .mindmap, input, textarea, select, .hl-pop, .ai-card, mark.hl") && !sideScroll(e.target) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+            const pen = t.touchType === "stylus" || document.documentElement.classList.contains("ink-on"); // the S Pen writes, it does not turn pages
+            sw = e.touches.length === 1 && !edge && !pen && !e.target.closest("pre, table, .mindmap, input, textarea, select, .hl-pop, .ai-card, mark.hl") && !sideScroll(e.target) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
         }, { passive: true });
         main.addEventListener("touchend", (e) => {
             if (!sw) return;
@@ -4089,8 +4176,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ui.querySelector('[data-i="pagecard"]').hidden = !!opt.path && opt.cardBook === undefined;
             say(on ? (sel.size ? sel.size + " selected. Drag to move, pick a colour to recolour." : leveling ? "Drag a box round the writing to level it" : prefs.tool === "note" ? "Tap the page to put a sticky note there" : prefs.tool === "lasso" && !sel.size ? "Circle ink to select it" : stat()) : "");
         }
+        const mainPen = !scr && !opt.path; // the chapter's own pen: its on/off carries to the next page in this tab
         function setOn(v) {
             on = v;
+            if (mainPen) try { if (v) sessionStorage.setItem("ink-pen", "1"); else sessionStorage.removeItem("ink-pen"); } catch (e) { /* storage blocked */ }
             if (!v) { leveling = false; sel = new Set(); }
             bar.hidden = !v;
             fab.hidden = v;
@@ -4199,6 +4288,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         fit();
         reload();
         refresh();
+        // Pen mode was on when you left the last page: still on here (once the page is shown, not while it opens ahead of time)
+        if (mainPen && (() => { try { return sessionStorage.getItem("ink-pen") === "1"; } catch (e) { return false; } })()) {
+            const back = () => { if (box.isConnected && !on && !document.documentElement.classList.contains("rp-open")) setOn(true); };
+            if (document.prerendering) document.addEventListener("prerenderingchange", () => setTimeout(back, 60), { once: true }); else setTimeout(back, 60);
+        }
         return { cleanup, toggle: () => setOn(!on), setOn, isOn: () => on, count: () => strokes.length, layout };
     };
     // ── Rough paper: sheets of blank paper that belong to a page ──
@@ -5402,6 +5496,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     }
     // Runs one sync at a time across tabs; failures are remembered for the Data dialog, local data is never touched by them
     function syncNow(opts) {
+        if (document.prerendering) return new Promise((res, rej) => document.addEventListener("prerenderingchange", () => syncNow(opts).then(res, rej), { once: true }));
         if (syRun) { syAgain = true; return syRun; }
         const go = () => syncOnce(opts).then((r) => r, (e) => { if (e.code !== "OFF" && e.code !== "LOCKED") syW(SY.err, { code: e.code || "NET", msg: e.message, at: Date.now() }); throw e; });
         syRun = (navigator.locks ? navigator.locks.request("locked-sync", go) : go()).finally(() => {
@@ -6725,6 +6820,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         enhance();
         if (window.__fcAuto) window.__fcAuto();
         if (window.__fcResumeChip) window.__fcResumeChip();
+        if (window.__appTabs) window.__appTabs();
     }
 
     // Unlock with a remembered key, if there is one. A key that no longer
@@ -6791,7 +6887,8 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         document.documentElement.classList.remove("mindmap-open");
         document.querySelectorAll(".img-zoom").forEach((o) => o.remove());
         if (window.__studyLocked) window.__studyLocked();
-        document.querySelectorAll(".hl-tool, .hl-pop, .hl-pins, .ai-card, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp-edge, .rp__menu, .rp__undo").forEach((o) => o.remove());
+        document.querySelectorAll(".hl-tool, .hl-pop, .hl-pins, .ai-card, .st-toast, .fc, .kb-help, .bk-swipe, .ink-ui, .ink-cv, .ink-notes, .scr, .rp, .rp-tab, .rp-edge, .rp__menu, .rp__undo, .app-tabs").forEach((o) => o.remove());
+        document.body.classList.remove("has-tabs");
         document.documentElement.classList.remove("rp-open", "rp-max");
         out.hidden = false; // a scratch page hides the library while it is open
         document.documentElement.classList.remove("ink-on");
@@ -6879,7 +6976,8 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     const left = (c) => (Number.isFinite(c.left) ? c.left : Math.max(0, (c.end - Date.now()) / 1000));
 
     // Starts by itself once a day when you open a library page (unless you turned that off)
-    if (location.pathname.indexOf("/locked/") === 0 && get(K.auto, true) && get(K.autoDay, "") !== day()) { put(K.autoDay, day()); setRun(true); }
+    const autoStart = () => { if (location.pathname.indexOf("/locked/") === 0 && get(K.auto, true) && get(K.autoDay, "") !== day()) { put(K.autoDay, day()); setRun(true); } };
+    if (document.prerendering) document.addEventListener("prerenderingchange", autoStart, { once: true }); else autoStart(); // a page opened ahead of time starts nothing until it shows
 
     const chip = document.createElement("button");
     chip.type = "button"; chip.className = "sc-chip"; chip.setAttribute("aria-haspopup", "dialog"); chip.setAttribute("aria-expanded", "false");
@@ -7032,6 +7130,7 @@ ${h.length ? `<ul class="sc-hist">${h.map((x) => `<li><a href="${/^\/[^/]/.test(
 
     // ── One tick a second: count the time, run the countdown ──
     const tick = () => {
+        if (document.prerendering) return; // opened ahead of time: the page you are reading keeps the count
         const now = Date.now(), last = +safe(() => localStorage.getItem(K.last), 0) || now;
         const d = Math.min(5, Math.max(0, (now - last) / 1000));
         safe(() => localStorage.setItem(K.last, String(now)));

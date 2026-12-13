@@ -221,6 +221,7 @@ const OPS = {
     dump: () => dump(),
     put: (a) => put(a.rows),
     export: (a) => pool.exportFile(a && a.name ? a.name : DB),
+    snap: () => ({ name: readOnly ? null : backup("pre-import", userVersion(db)) }), // a copy before a .json file is merged in
     import: async (a) => { inspect(a.bytes); return replaceWith(a.bytes, "pre-import"); },
     restore: async (a) => {
         const b = backupsList().find((x) => x.name === a.name);

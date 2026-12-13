@@ -959,7 +959,7 @@ document.addEventListener("DOMContentLoaded", () => {
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
     const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|rough:|scratch-list$|fc-settings$)/;
-    const OPS = new Set(["dump", "put", "info", "export", "import", "restore"]);
+    const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
         get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -1199,6 +1199,45 @@ const LS = (() => {
     }
     const backupSet = (days) => { try { localStorage.setItem("backup-every", String(days)); } catch (e) { /* blocked */ } };
     const backupSnooze = (days) => { try { localStorage.setItem("backup-snooze", String(Date.now() + days * 864e5)); } catch (e) { /* blocked */ } };
+    // A one-file copy that works on any device, with or without the database: every saved entry, plus the study clock's
+    // history and a few display choices that are kept outside the database. Keys, unlock records and the journal are never in it.
+    const DEVICE = ["sc-log", "sc-hist", "sc-auto", "pins-full", "pins-open", "ai-color", "theme", "backup-every"];
+    const stampName = (ext) => { const d = new Date(), pad = (n) => String(n).padStart(2, "0"); return "locked-notes-" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + ext; };
+    async function jsonCopy() {
+        await start();
+        if (mode === "sqlite") await flushAll();
+        const data = {}, device = {};
+        LS.keys().forEach((k) => { const v = LS.getItem(k); if (v != null) data[k] = v; });
+        DEVICE.forEach((k) => { const v = raw.get(k); if (v != null) device[k] = v; });
+        return { kind: "locked-notes", v: 1, at: new Date().toISOString(), data, device };
+    }
+    async function exportJson() {
+        const o = await jsonCopy();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], { type: "application/json" }));
+        a.download = stampName(".json");
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        try { localStorage.setItem("backup-last", String(Date.now())); localStorage.removeItem("backup-snooze"); } catch (e) { /* blocked */ }
+        return Object.keys(o.data).length;
+    }
+    // Adds what the file holds; entries the file does not have are kept. Where the database runs, a copy is taken first
+    async function importJson(text) {
+        let o = null;
+        try { o = JSON.parse(text); } catch (e) { /* not JSON */ }
+        if (!o || o.kind !== "locked-notes" || !o.data || typeof o.data !== "object") throw Object.assign(new Error("That is not a notes backup file."), { code: "NOTDB" });
+        await start();
+        if (volatile) throw Object.assign(new Error("Changes can't be saved in this tab right now. Reload the page and try again."), { code: "VOLATILE" });
+        if (mode === "sqlite") { try { await rpc("snap", {}, 20000); } catch (e) { /* an older worker: the merge below removes nothing */ } }
+        let n = 0;
+        try { Object.keys(o.data).forEach((k) => { const v = o.data[k]; if (DATA.test(k) && typeof v === "string" && v.length < 8e6) { LS.setItem(k, v); n++; } }); }
+        catch (e) { throw Object.assign(new Error(`This browser's storage is full, so only ${n} item${n === 1 ? " was" : "s were"} restored.`), { code: "FULL" }); }
+        const dev = o.device && typeof o.device === "object" ? o.device : {};
+        DEVICE.forEach((k) => { if (typeof dev[k] === "string" && dev[k].length < 2e6) raw.set(k, dev[k]); });
+        if (mode === "sqlite" && !(await flushAll())) throw Object.assign(new Error("Some entries are not saved yet. Keep this page open a moment, then reload."), { code: "PENDING" });
+        if (chan) chan.postMessage({ c: "reload" });
+        return n;
+    }
     const swap = async (op, a) => {
         await needDb();
         if (!(await flushAll())) throw Object.assign(new Error("Some recent changes are not saved yet. Try again in a moment."), { code: "PENDING" });
@@ -1211,6 +1250,7 @@ const LS = (() => {
         ready: start,
         status,
         exportFile,
+        exportJson, importJson, jsonCopy,
         backupDue, backupEvery, backupSet, backupSnooze, backupLast: () => bkNum("backup-last"),
         flushAll,
         importFile: async (file) => {
@@ -1281,9 +1321,10 @@ const LS = (() => {
         const say = (msg, bad) => { const m = body.querySelector(".ldb__msg"); if (m) { m.textContent = msg; m.classList.toggle("is-bad", !!bad); } };
         let busy = false;
 
+        const s0 = { db: false };
         async function draw() {
             const s = await LS.status();
-            const db = s.mode === "sqlite";
+            const db = s0.db = s.mode === "sqlite";
             const rows = [];
             if (db) {
                 rows.push(["Stored in", esc(`A SQLite database on this device (version ${s.version}${s.readOnly ? (s.migrateError ? ", read only: the update to a newer version failed, so your data was left as it was" : ", read only: this page is older than the data") : ""}).`)]);
@@ -1300,20 +1341,20 @@ const LS = (() => {
             const bk = (s.backups || []).map((b) => `<li><span><b>${esc(KIND[b.kind] || b.kind)}</b><small>${esc(when(b.at))} &middot; ${size(b.size)}</small></span><span class="ldb__row-acts">${b.kind === "corrupt" ? "" : `<button type="button" class="lib-tool" data-restore="${esc(b.name)}">Restore</button>`}<button type="button" class="lib-tool" data-dl="${esc(b.name)}">Download</button></span></li>`).join("");
             body.innerHTML = `${s.recovered ? `<p class="ldb__p is-bad">The database file was damaged, so ${s.recovered.from ? "the copy from " + esc(when(s.recovered.from)) + " was brought back" : "a new one was started"}.</p>` : ""}
 <dl class="ldb__dl">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>
-<div class="ldb__acts">${db ? `<button type="button" class="lib-tool" data-act="export">Download a copy</button><button type="button" class="lib-tool" data-act="import">Restore from a file...</button>` : ""}${s.persisted === false ? `<button type="button" class="lib-tool" data-act="protect">Keep this data safe</button>` : ""}</div>
-<input type="file" accept=".sqlite3,.sqlite,.db,application/vnd.sqlite3,application/x-sqlite3" hidden data-file>
+<div class="ldb__acts">${db ? `<button type="button" class="lib-tool" data-act="export">Download a copy</button>` : ""}${s.volatile ? "" : `<button type="button" class="lib-tool" data-act="json" title="One file with your notes, ink, ticks, flashcards, study time and settings. Restore it on any device">Download for another device</button><button type="button" class="lib-tool" data-act="import">Restore from a file...</button>`}${s.persisted === false ? `<button type="button" class="lib-tool" data-act="protect">Keep this data safe</button>` : ""}</div>
+<input type="file" accept=".sqlite3,.sqlite,.db,.json,application/json,application/vnd.sqlite3,application/x-sqlite3" hidden data-file>
 <label class="ldb__rem">Remind me to download a copy <select data-rem aria-label="Backup reminder">${[[7, "every week"], [14, "every 2 weeks"], [30, "every month"], [0, "never"]].map(([v, t]) => `<option value="${v}"${LS.backupEvery() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
 <p class="ldb__p">${LS.backupLast() ? "Last copy downloaded " + esc(new Date(LS.backupLast()).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "." : "No copy downloaded from this device yet."}</p>
 <p class="ldb__msg" role="status"></p>
 ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ldb__list">${bk}</ul>` : ""}
-<p class="kb-help__note">Highlights and notes are encrypted with your password. Reading progress, flashcards and settings are not. A copy keeps both. Clearing this site's data in the browser removes them, so download a copy now and then.</p>`;
+<p class="kb-help__note">Highlights and notes are encrypted with your password. Reading progress, flashcards and settings are not. A copy keeps both. The file for another device also keeps your study time; restoring it adds to what is here and removes nothing. Clearing this site's data in the browser removes them, so download a copy now and then.</p>`;
         }
 
         const run = async (fn, okMsg) => {
             if (busy) return;
             busy = true;
             say("Working...");
-            try { await fn(); say(okMsg || ""); }
+            try { await fn(); const m = body.querySelector(".ldb__msg"); if (okMsg || (m && m.textContent === "Working...")) say(okMsg || ""); } // a message the step wrote itself stays
             catch (e) { say((e && e.message) || "Something went wrong.", true); }
             busy = false;
         };
@@ -1321,6 +1362,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             const b = e.target.closest("button");
             if (!b) return;
             if (b.dataset.act === "export") run(() => LS.exportFile(), "Copy downloaded. Keep the file somewhere safe.");
+            else if (b.dataset.act === "json") run(async () => { const n = await LS.exportJson(); await draw(); say(`Downloaded ${n} saved item${n === 1 ? "" : "s"}. Restore the file on the other device from this dialog.`); });
             else if (b.dataset.dl) run(() => LS.exportFile(b.dataset.dl), "Downloaded.");
             else if (b.dataset.act === "import") body.querySelector("[data-file]").click();
             else if (b.dataset.act === "protect") run(async () => { const ok = await LS.protect(); await draw(); say(ok ? "Done. This data is now kept safe." : "The browser did not allow it. Installing the app often helps.", !ok); });
@@ -1336,11 +1378,43 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             if (!f || !f.files[0]) return;
             const file = f.files[0];
             f.value = "";
+            if (/\.json$/i.test(file.name) || file.type === "application/json") {
+                if (file.size > 64 * 1024 * 1024) { say("That file is too large.", true); return; }
+                if (!window.confirm(`Add everything in "${file.name}" to this device? Items with the same name are replaced by the file's copy, and everything else here is kept.`)) return;
+                run(async () => { const n = await LS.importJson(await file.text()); say(`Restored ${n} item${n === 1 ? "" : "s"}. Reloading...`); setTimeout(() => location.reload(), 900); });
+                return;
+            }
+            if (!s0.db) { say("A .sqlite3 copy needs the database, which this browser can't run. Use a .json copy instead.", true); return; }
             if (!window.confirm(`Replace everything on this device with "${file.name}"? A copy of what you have now is kept first.`)) return;
             run(async () => { await LS.importFile(file); say("Restored. Reloading..."); setTimeout(() => location.reload(), 600); });
         });
         draw().catch(() => { body.innerHTML = '<p class="ldb__p is-bad">Could not read the database status.</p>'; });
     };
+})();
+
+// Landscape two-pane view: on a tablet held sideways (or any window at least 1000px wide in landscape), Ask AI and the
+// flashcards open as a pane on the right instead of over the page, so the chapter stays readable on the left.
+// Only classes on <html> change; the layout is in elements.css ("Landscape two-pane view"). Not while the rough paper is open
+(function () {
+    if (!window.matchMedia || !window.MutationObserver) return;
+    const mq = window.matchMedia("(orientation: landscape) and (min-width: 1000px)");
+    const root = document.documentElement;
+    let raf = 0;
+    const sync = () => {
+        raf = 0;
+        const ai = !!document.querySelector(".ai-card:not([hidden])"), fc = !!document.querySelector(".fc");
+        const on = mq.matches && (ai || fc) && !root.classList.contains("rp-open");
+        if (root.classList.contains("pane-on") !== on) { root.classList.toggle("pane-on", on); window.dispatchEvent(new Event("resize")); } // the ink layer and pins measure again
+        root.classList.toggle("pane-ai", on && ai);
+    };
+    const later = () => { if (!raf) raf = requestAnimationFrame(sync); };
+    const start = () => {
+        new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+        new MutationObserver(later).observe(root, { attributes: true, attributeFilter: ["class"] });
+        if (mq.addEventListener) mq.addEventListener("change", later); else if (mq.addListener) mq.addListener(later);
+        sync();
+    };
+    if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
 })();
 
 // Library dashboard (/locked/, built by scripts/protect.cjs): the notebooks
@@ -3398,11 +3472,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         ui.className = "ink-ui" + (scr ? " ink-ui--panel" : "");
         ui.innerHTML = `<button type="button" class="ink-fab" data-i="toggle" aria-pressed="false" aria-label="Pen mode" title="Write and draw on this page">${PEN_ICON()}<span>Pen</span></button>
 <div class="ink-bar" role="toolbar" aria-label="Pen tools" hidden>
-<div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). The S Pen button or eraser end also erases">${ERASE_ICON()}</button><button type="button" data-tool="lasso" aria-label="Select" title="Select (L). Circle strokes to move, recolour, delete or turn into a card">${LASSO_ICON()}</button><button type="button" data-tool="note" aria-label="Sticky note" title="Sticky note (T). Tap the page to add one">${NOTE_ICON()}</button></div>
+<div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). Holding the S Pen button while writing, or the eraser end, also erases">${ERASE_ICON()}</button><button type="button" data-tool="lasso" aria-label="Select" title="Select (L). Circle strokes to move, recolour, delete or turn into a card">${LASSO_ICON()}</button><button type="button" data-tool="note" aria-label="Sticky note" title="Sticky note (T). Tap the page to add one">${NOTE_ICON()}</button></div>
 <div class="ink-grp ink-selgrp" role="group" aria-label="Selection" hidden><button type="button" data-i="seldel">Delete</button><button type="button" data-i="selcard" title="Turn the selected drawing into a flashcard">Card</button><button type="button" data-i="selnone">Deselect</button></div>
 <div class="ink-grp ink-colors" role="group" aria-label="Colour">${INK_COLORS.concat(["#facc15"]).map((c) => `<button type="button" class="ink-sw" data-c="${c}" style="--sw:${c}" aria-label="Colour ${c}"></button>`).join("")}<label class="ink-sw ink-sw--custom" title="Pick any colour"><input type="color" aria-label="Custom colour" value="#ef4444"></label></div>
 <label class="ink-grp ink-size" title="Thickness"><span class="ink-dot" aria-hidden="true"></span><input type="range" min="1" max="24" step="0.5" value="3" aria-label="Thickness"></label>
-<div class="ink-grp"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button></div>
+<div class="ink-grp"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button><button type="button" data-i="pentest" title="Check whether the S Pen side button reaches this page. When it does, a click while the pen hovers turns Pen mode on or off">Pen button</button></div>
 <div class="ink-grp"><button type="button" data-i="pagecard" title="Turn what you drew on screen into a flashcard">Card</button></div>
 <div class="ink-grp"><button type="button" data-i="undo" aria-label="Undo" title="Undo (Ctrl+Z)">&#8630;</button><button type="button" data-i="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button><button type="button" data-i="clear" aria-label="Clear this page's ink" title="Clear this page's ink">Clear</button></div>
 <button type="button" class="ink-done" data-i="toggle" aria-label="Done">Done</button>
@@ -3514,7 +3588,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 drawStroke(s);
                 if (mv) ctx.restore();
             });
-            if (cur && cur.s) drawStroke(cur.s);
+            if (cur && cur.s) drawStroke(cur.pred && !cur.snapped ? Object.assign({}, cur.s, { pts: cur.s.pts.concat(cur.pred) }) : cur.s);
             if (sel.size) { const bb = selBox(); if (bb) { const mx = cur && cur.move ? cur.dx : 0, my = cur && cur.move ? cur.dy : 0; ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.lineWidth = 1.5; ctx.strokeRect(bb[0] + mx, bb[1] + my, bb[2] - bb[0], bb[3] - bb[1]); ctx.restore(); } }
             if (cur && cur.lasso && cur.lasso.length > 1) { ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.fillStyle = "rgba(120,160,255,.10)"; ctx.lineWidth = 1.5; ctx.beginPath(); cur.lasso.forEach((q, k) => (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
             placeNotes();
@@ -3788,6 +3862,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 cur.raw.push(q);
             });
             cur.s.pts = cur.raw.slice(-4000);
+            // Where the pen is about to be: drawn ahead for this frame only (never saved), so the line keeps up with the tip
+            cur.pred = null;
+            if (e.pointerType === "pen" && e.getPredictedEvents) {
+                const last = cur.raw[cur.raw.length - 1];
+                const ps = e.getPredictedEvents().slice(0, 2).map((ev) => point(ev)).filter((q) => Math.hypot((q[0] - last[0]) * boxR.width, q[1] - last[1]) < 30);
+                if (ps.length) cur.pred = ps;
+            }
             // Holding the pen still turns the stroke into a clean shape
             if (prefs.snap && cur.raw.length >= 5 && Math.hypot(e.clientX - cur.holdAt[0], e.clientY - cur.holdAt[1]) > 3) {
                 cur.holdAt = [e.clientX, e.clientY];
@@ -3931,6 +4012,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (b.dataset.i === "pagecard") inkCard(strokes.filter(visible));
             else if (b.dataset.i === "toggle") setOn(!on);
             else if (b.dataset.i === "snap") { prefs.snap = !prefs.snap; savePrefs(); refresh(); }
+            else if (b.dataset.i === "pentest") penTest();
             else if (b.dataset.i === "level") { leveling = !leveling; refresh(); say(leveling ? "Drag a box round the writing to level it" : stat()); }
             else if (b.dataset.i === "undo") doUndo();
             else if (b.dataset.i === "redo") doRedo();
@@ -3957,15 +4039,16 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         (scr || window).addEventListener("scroll", onScroll, { passive: true });
         const onOther = (e) => { if (on && e.detail !== uid) setOn(false); };
         document.addEventListener("ink-on", onOther);
-        // The S Pen side button, pressed and let go while the pen hovers: one click is the eraser (again for the pen),
-        // two clicks switch the pen on. Held while drawing it still erases (see toolNow), and that is not a click.
-        let bPrev = false, bAt = 0, bUsed = false, bLast = 0, bTaps = 0, bTimer = 0;
-        const barrelTool = (tool) => { if (!on) setOn(true); prefs.tool = tool; if (tool !== "lasso") sel = new Set(); savePrefs(); refresh(); schedule(); say(tool === "erase" ? "Eraser. Click the pen button once more for the pen." : "Pen"); if (navigator.vibrate) navigator.vibrate(10); };
+        // The S Pen side button, pressed and let go while the pen hovers: each click turns Pen mode on, or off again.
+        // Held while the tip touches it erases (see toolNow), and that is not a click. Samsung often keeps the button
+        // for Air command, so the browser may never see it: the Pen button test in the toolbar tells you which.
+        let bPrev = false, bAt = 0, bUsed = false, bLast = 0, bTest = 0;
         const barrelClick = () => {
-            bTaps++;
-            clearTimeout(bTimer);
-            if (bTaps >= 2) { bTaps = 0; barrelTool("pen"); return; }
-            bTimer = setTimeout(() => { bTaps = 0; barrelTool(on && prefs.tool === "erase" ? "pen" : "erase"); }, 380);
+            if (bTest) { clearTimeout(bTest); bTest = 0; say("Your pen button works here. Click it while the pen hovers to turn Pen mode on or off."); return; }
+            setOn(!on);
+            if (on) { if (["erase", "lasso", "note"].includes(prefs.tool)) { prefs.tool = "pen"; sel = new Set(); savePrefs(); refresh(); } say("Pen on. Click the pen button again to turn it off."); }
+            else if (window.__toast) window.__toast("Pen off");
+            if (navigator.vibrate) navigator.vibrate(10);
         };
         const onBarrel = (e) => {
             if (e.pointerType !== "pen" || !box.isConnected) return;
@@ -3973,11 +4056,19 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const now = performance.now();
             if (now - bLast > 1500) bPrev = false; // the pen went out of range with the button down
             bLast = now;
-            const barrel = !!(e.buttons & 2), tip = !!(e.buttons & 1);
-            if (barrel && !bPrev) { bAt = now; bUsed = tip; }
+            const barrel = !!(e.buttons & 2) || (e.type === "pointerdown" && e.button === 2), tip = !!(e.buttons & 1);
+            if (barrel && !bPrev) { bAt = now; bUsed = tip; window.__penButtonSeen = Date.now(); }
             if (barrel && tip) bUsed = true;
-            if (!barrel && bPrev && mine && !bUsed && now - bAt < 450) barrelClick();
+            if (!barrel && bPrev && mine && !bUsed && now - bAt < 600) barrelClick();
             bPrev = barrel;
+        };
+        const penTest = () => {
+            clearTimeout(bTest);
+            say("Hover the S Pen just above the screen, without touching it, and click its side button.");
+            bTest = setTimeout(() => {
+                bTest = 0;
+                say("The browser never saw the pen button. On Galaxy tablets Samsung can keep it for Air command, so Chrome gets nothing. If Air command opened, you can try turning it off in the tablet's S Pen settings and test again. Otherwise use the Pen button on screen.");
+            }, 10000);
         };
         document.addEventListener("pointerdown", onBarrel, true);
         document.addEventListener("pointermove", onBarrel, true);
@@ -3996,7 +4087,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             document.removeEventListener("pointerdown", onBarrel, true);
             document.removeEventListener("pointermove", onBarrel, true);
             document.removeEventListener("pointerup", onBarrel, true);
-            clearTimeout(bTimer);
+            clearTimeout(bTest);
             window.removeEventListener("storage", onStore);
             if (ro) ro.disconnect();
             cv.classList.remove("is-on");
@@ -4401,7 +4492,29 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         document.body.appendChild(ai);
         let asking = null, aiCtl = null, aiAns = [], aiPick = new Set();
         const AI_TASKS = { explain: ["Explain", "Explain this clearly for a learner. Give the idea first, then a short concrete example, and numbered steps if it is a process."], simple: ["Simpler", "Explain it simply, as if I am new to this, using one everyday analogy and a tiny example."], example: ["Example", "Show a worked example and walk through it step by step, with a few lines of code if it is code."], quiz: ["Quiz me", "Ask me one question about it, then on a new line give the answer."] };
-        const closeAi = () => { if (aiCtl) aiCtl.abort(); aiCtl = null; if (!ai.hidden) { ai.hidden = true; asking = null; aiAns = []; aiPick = new Set(); } };
+        const closeAi = () => { if (aiCtl) aiCtl.abort(); aiCtl = null; aiLive = null; const lv = ai.querySelector(".ai-live"); if (lv) lv.remove(); if (!ai.hidden) { ai.hidden = true; asking = null; aiAns = []; aiPick = new Set(); } };
+        // The answer as it streams in: drawn formatted under the earlier ones, at most once a frame; its parts can be tapped once it is complete
+        let aiLive = null, liveRaf = 0;
+        const liveDraw = () => {
+            liveRaf = 0;
+            const out = ai.querySelector(".ai-out");
+            if (!out) return;
+            let el = out.querySelector(".ai-live");
+            if (!aiLive) { if (el) el.remove(); return; }
+            if (!el) {
+                el = document.createElement("div");
+                el.className = "ai-ans ai-live";
+                el.setAttribute("aria-busy", "true");
+                const lab = document.createElement("div"); lab.className = "ai-lab"; el.appendChild(lab);
+                const body = document.createElement("div"); body.className = "ai-live__t"; el.appendChild(body);
+                out.appendChild(el);
+            }
+            el.firstChild.textContent = aiLive.label + " \u00b7 " + aiLive.by;
+            el.lastChild.textContent = "";
+            mdRender(el.lastChild, aiClean(aiLive.text));
+            if (!coarse() || ai.scrollHeight - ai.scrollTop - ai.clientHeight < 160) el.scrollIntoView({ block: "nearest", behavior: "instant" }); // follow the end unless you scrolled up to read
+        };
+        const liveSoon = () => { if (!liveRaf) liveRaf = requestAnimationFrame(liveDraw); };
         // The answer keeps its Markdown (bold, lists, tables, code are drawn as such); outside code, dashes used as punctuation become commas
         const aiClean = (t) => t.split(/(```[\s\S]*?```)/g).map((seg, k) => (k % 2 ? seg : seg.replace(/^(\s*)\*\s+/gm, "$1- ").replace(/(\S)\s*[\u2014\u2013]\s*/g, "$1, "))).join("").trim();
         // A line as sentences. A split never falls inside **bold**, *italic* or `code`, so each sentence's marks pair up
@@ -4471,6 +4584,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ai.querySelector(".ai-hint").textContent = can ? "Tap the parts you want to keep." : "Tap the parts you want to copy.";
             keep.textContent = aiKeepLabel();
             ai.querySelectorAll(".ai-dot").forEach((d) => d.setAttribute("aria-checked", String(+d.dataset.c === aiColor)));
+            if (aiLive) liveDraw();
         }
         // What will be pasted: the picked parts in order, or the newest answer when none are picked. Code keeps its fences
         function aiNote() {
@@ -4541,23 +4655,72 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             } catch (e) { /* offline or blocked: the preferred ones are tried */ }
             return list;
         }
-        // One try with one provider. Throws an error whose kind says what to do next: auth (bad key), limit, slow, net, server, empty, stop
-        async function aiCall(at, prompt, ctl) {
-            const ac = new AbortController(), onAbort = () => ac.abort(), timer = setTimeout(() => ac.abort(), 25000);
+        // One try with one provider. Throws an error whose kind says what to do next: auth (bad key), limit, slow, net, server, empty, stop.
+        // The answer streams in: onPart gets the text so far as each piece arrives. A stream that breaks after a good part of the
+        // answer came throws "cut" with that text, so it can still be shown
+        async function aiCall(at, prompt, ctl, onPart) {
+            const ac = new AbortController(), onAbort = () => ac.abort();
+            let timer = setTimeout(() => ac.abort(), 25000); // until the first piece; then 30 s without a piece is too slow
             ctl.signal.addEventListener("abort", onAbort);
             const fail = (kind, ms) => { const e = new Error(kind); e.kind = kind; e.ms = ms || 0; return e; };
             try {
                 let r;
                 try {
-                    if (at.p === "groq") r = await fetch(AI_GROQ, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + aiKeyOf("groq") }, body: JSON.stringify(Object.assign({ model: at.m, messages: [{ role: "user", content: prompt }], temperature: 0.4, max_completion_tokens: 1500 }, at.plain ? {} : GROQ_EXTRA(at.m))) });
-                    else r = await fetch(AI_URL, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": aiKeyOf("gemini") }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 2000, thinkingConfig: { thinkingBudget: 0 } } }) }); // no hidden thinking: faster, and none of the answer budget is spent on it
+                    if (at.p === "groq") r = await fetch(AI_GROQ, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + aiKeyOf("groq") }, body: JSON.stringify(Object.assign({ model: at.m, messages: [{ role: "user", content: prompt }], temperature: 0.4, max_completion_tokens: 1500, stream: !at.whole }, at.plain ? {} : GROQ_EXTRA(at.m))) });
+                    else r = await fetch(at.whole ? AI_URL : AI_URL.replace(":generateContent", ":streamGenerateContent?alt=sse"), { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": aiKeyOf("gemini") }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 2000, thinkingConfig: { thinkingBudget: 0 } } }) }); // no hidden thinking: faster, and none of the answer budget is spent on it
                 } catch (e) { throw fail(ctl.signal.aborted ? "stop" : ac.signal.aborted ? "slow" : "net"); }
+                const type = (r.headers && r.headers.get && r.headers.get("content-type")) || "";
+                if (r.ok && /event-stream/i.test(type) && r.body && r.body.getReader) {
+                    // Server-sent events: "data: {json}" lines, one piece of the answer each
+                    const rd = r.body.getReader(), dec = new TextDecoder();
+                    let buf = "", t = "", blocked = false, err = null;
+                    const take = (line) => {
+                        if (!/^data:/.test(line)) return;
+                        const d = line.slice(5).trim();
+                        if (!d || d === "[DONE]") return;
+                        let j = null;
+                        try { j = JSON.parse(d); } catch (e) { return; }
+                        if (j.error) { err = j.error; return; }
+                        if (at.p === "groq") t += String((j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || "");
+                        else {
+                            t += ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((x) => x.text || "").join("");
+                            if (j.promptFeedback && j.promptFeedback.blockReason) blocked = true;
+                        }
+                    };
+                    try {
+                        for (;;) {
+                            const { done, value } = await rd.read();
+                            if (done) break;
+                            clearTimeout(timer); timer = setTimeout(() => ac.abort(), 30000);
+                            buf += dec.decode(value, { stream: true });
+                            const lines = buf.split(/\r?\n/);
+                            buf = lines.pop();
+                            const was = t;
+                            lines.forEach(take);
+                            if (err) break;
+                            if (t !== was && onPart) onPart(t);
+                        }
+                        take(buf);
+                    } catch (e) {
+                        if (ctl.signal.aborted) throw fail("stop");
+                        if (t.trim().length >= 40) { const c = fail("cut"); c.text = t.trim(); throw c; }
+                        throw fail(ac.signal.aborted ? "slow" : "net");
+                    }
+                    if (err) {
+                        const why = JSON.stringify(err);
+                        if (t.trim().length >= 40) { const c = fail("cut"); c.text = t.trim(); throw c; }
+                        throw fail(/rate|limit|quota|429/i.test(why) ? "limit" : "server", /per day|TPD|RPD|daily|quota/i.test(why) ? 3600000 : 30000);
+                    }
+                    if (!t.trim()) throw fail(blocked ? "blocked" : "empty");
+                    return t.trim();
+                }
                 const j = await r.json().catch(() => ({}));
                 const why = JSON.stringify(j.error || {});
                 if (r.status === 401 || ((r.status === 400 || r.status === 403) && /API[ _]KEY|PERMISSION_DENIED|UNAUTHENTICATED|invalid_api_key/i.test(why))) throw fail("auth");
-                if (at.p === "groq" && !at.plain && r.status === 400 && /reasoning|unsupported|unknown (field|parameter)/i.test(why)) { at.plain = true; return aiCall(at, prompt, ctl); } // a model that does not take the extra setting: ask plainly
+                if (at.p === "groq" && !at.plain && r.status === 400 && /reasoning|unsupported|unknown (field|parameter)/i.test(why)) { at.plain = true; return aiCall(at, prompt, ctl, onPart); } // a model that does not take the extra setting: ask plainly
+                if (at.p === "groq" && !at.whole && r.status === 400 && /stream/i.test(why)) { at.whole = true; return aiCall(at, prompt, ctl, onPart); } // a model that cannot stream: ask for the whole answer
                 if (r.status === 404 || /model_not_found|decommissioned|does not exist/i.test(why)) { try { localStorage.removeItem("ai-groq-models"); } catch (e) { /* storage blocked */ } throw fail("model"); }
-                if (r.status === 429) { const ra = +(r.headers && r.headers.get("retry-after")) || 0; throw fail("limit", /per day|TPD|RPD|daily|quota/i.test(why) ? 3600000 : Math.min(600000, Math.max(30000, ra * 1000))); }
+                if (r.status === 429) { const ra = +(r.headers && r.headers.get && r.headers.get("retry-after")) || 0; throw fail("limit", /per day|TPD|RPD|daily|quota/i.test(why) ? 3600000 : Math.min(600000, Math.max(30000, ra * 1000))); }
                 if (!r.ok) throw fail("server");
                 let t = "";
                 if (at.p === "groq") t = String((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "").trim();
@@ -4579,16 +4742,21 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (aiKeyOf("gemini")) chain.push({ p: "gemini", id: "gemini" });
             let todo = chain.filter((a) => !cooled(a.id));
             if (!todo.length) todo = chain; // all were over their limit a moment ago: try anyway, the limit may have reset
-            let got = "", by = "", limitMs = 0, bad = [], tried = 0, lastKind = "";
+            let got = "", by = "", limitMs = 0, bad = [], tried = 0, lastKind = "", cut = false;
+            aiLive = null;
             for (let i = 0; i < todo.length && !got; i++) {
                 const at = todo[i];
                 if (bad.includes(at.p)) continue;
                 if (ctl.signal.aborted) return;
                 wait.textContent = tried ? AI_P[todo[i - 1] ? todo[i - 1].p : at.p].name + " is busy, trying " + AI_P[at.p].name + "..." : "Thinking... (" + AI_P[at.p].name + ")";
                 tried++;
-                try { got = aiClean(await aiCall(at, prompt, ctl)); by = AI_P[at.p].name + (at.m ? " " + at.m.split("/").pop() : ""); }
+                const name = AI_P[at.p].name + (at.m ? " " + at.m.split("/").pop() : "");
+                const onPart = (t) => { if (ctl !== aiCtl || ai.hidden) return; aiLive = { label: label || "Answer", text: t, by: name }; wait.textContent = "Writing... (" + AI_P[at.p].name + ")"; liveSoon(); };
+                try { got = aiClean(await aiCall(at, prompt, ctl, onPart)); by = name; }
                 catch (e) {
                     if (ctl !== aiCtl || e.kind === "stop") return; // closed, or replaced by a newer question
+                    if (e.kind === "cut" && e.text) { got = aiClean(e.text); by = name; cut = true; break; } // the connection broke late: keep what came
+                    if (aiLive) { aiLive = null; liveSoon(); } // a half answer from a provider that failed is dropped; the next one starts fresh
                     lastKind = e.kind;
                     if (e.kind === "auth") { bad.push(at.p); aiDrop(at.p); }
                     else if (e.kind === "limit") { coolSet(at.id, e.ms); limitMs = Math.max(limitMs, e.ms); }
@@ -4598,6 +4766,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             }
             if (ctl !== aiCtl || ai.hidden) return;
             aiCtl = null;
+            aiLive = null;
             ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = false; });
             let msg = "";
             if (!got) {
@@ -4609,6 +4778,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 else msg = "The AI could not answer. Try again soon.";
                 if (bad.length) msg = AI_P[bad[0]].name + " did not accept its key and it was removed. " + msg;
             } else if (bad.length) { window.__toast && window.__toast(AI_P[bad[0]].name + " did not accept its key and it was removed. Answered with the backup."); }
+            if (cut) msg = "The connection broke before the answer finished, so this is what arrived.";
             wait.textContent = msg;
             if (got) { aiAns.push({ label: label || "Answer", text: got, by }); aiDraw(); }
             reposition();
@@ -4750,7 +4920,19 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // memory (same password group only). Nothing is stored.
     let palKey = null, palSalt = "", palData = null, pal = null, palPrev = null;
     const lockHooks = new Set(); // page tools that must forget what they decrypted when the library is locked
-    window.__studyUnlocked = (key, salt) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; };
+    // Once a day, on unlock, ask the browser to keep this site's data even when the device runs low on space.
+    // Chrome answers without a prompt (it says yes for an installed app or a site used often); the Data dialog shows the result
+    const keepSafe = () => {
+        try {
+            const S = navigator.storage;
+            if (!S || !S.persist || !S.persisted) return;
+            const day = new Date().toDateString();
+            if (localStorage.getItem("persist-ask") === day) return;
+            localStorage.setItem("persist-ask", day);
+            S.persisted().then((ok) => (ok ? true : S.persist())).catch(() => {});
+        } catch (e) { /* storage blocked */ }
+    };
+    window.__studyUnlocked = (key, salt) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; keepSafe(); };
     window.__studyLocked = () => { palKey = null; palData = null; palSalt = ""; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
     window.__paletteReady = () => !!palKey;
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -5556,9 +5738,10 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         el.querySelector(".fc__x").addEventListener("click", () => close());
         el.querySelector(".pal__scrim").addEventListener("click", () => close());
         const onKey = (e) => {
+            const t = e.target;
+            if (t && t.closest && t.closest(".ai-card, .hl-pop, .hl-tool")) return; // keys meant for Ask AI or a note beside the two-pane flashcards
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return close(); }
             if (e.ctrlKey || e.metaKey || e.altKey) return;
-            const t = e.target;
             if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
             const live2 = tab === "study" && run && i < deck.length;
             if (live2 && !shown && (e.key === " " || e.key === "Enter")) { e.preventDefault(); e.stopPropagation(); act("show"); }

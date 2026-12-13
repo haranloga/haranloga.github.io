@@ -1,0 +1,54 @@
+name: Check
+
+# The same checks as the deploy, without publishing anything: runs on every
+# push to a branch other than main and on every pull request, so a broken
+# change shows up before it goes live. Lighthouse runs only on the deploy.
+
+on:
+  push:
+    branches-ignore:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      # A syntax error in one of these stops every script on the site
+      - name: Check scripts parse
+        run: |
+          node --check src/components.js
+          node --check src/sw.js
+          node --check src/vendor/sqlite/db-worker.js
+          # Regex lookbehind breaks the whole script on older Safari
+          if grep -n '(?<[=!]' src/components.js; then echo "Regex lookbehind found in src/components.js"; exit 1; fi
+
+      - name: Check code blocks
+        run: node scripts/check-code-blocks.cjs
+
+      # The same version as deploy.yml
+      - name: Install blargh
+        run: npm install -g @mariozechner/blargh@$(sed -n 's/.*@mariozechner\/blargh@\([0-9.]*\).*/\1/p' .github/workflows/deploy.yml)
+
+      - name: Build site
+        run: blargh --in src --out html
+
+      - name: Check links
+        run: node scripts/check-links.cjs

@@ -4481,3 +4481,28 @@ mark.hl.hl--ai, [data-theme="dark"] mark.hl.hl--ai { padding: 0; border: 0; back
 .ai-code.ai-table { padding: 0.35rem; font-family: inherit; white-space: normal; cursor: pointer; }
 .ai-out .ai-k-li { position: relative; padding-left: 1.5em; }
 .ai-mark { position: absolute; left: 0; top: 0.1em; color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
+
+/* Landscape two-pane view (tablets and wide windows): while Ask AI or flashcards are open, they sit on the right
+   and the chapter stays readable and scrollable on the left. html.pane-on is set by the two-pane block in components.js */
+:root { --pane-w: min(44vw, 680px); }
+@media (orientation: landscape) and (min-width: 1000px) {
+    html.pane-on body { margin-right: var(--pane-w); }
+    html.pane-on.fc-open { overflow: auto; }
+    html.pane-on .ai-card:not([hidden]) { position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0; left: auto !important; z-index: 1101; width: var(--pane-w) !important; max-height: none; padding: calc(0.9rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom)); border-width: 0 0 0 1px; border-radius: 0; box-shadow: -10px 0 30px rgba(0, 0, 0, 0.18); overscroll-behavior: contain; }
+    html.pane-on .fc { left: auto; right: 0; width: var(--pane-w); padding: 0; place-items: stretch; }
+    html.pane-on .fc > .pal__scrim { display: none; }
+    html.pane-on .fc__box { width: 100%; height: 100%; border-width: 0 0 0 1px; border-radius: 0; box-shadow: -10px 0 30px rgba(0, 0, 0, 0.18); animation: none; }
+    html.pane-on.pane-ai .fc { visibility: hidden; } /* Ask AI on top of open flashcards: one pane at a time */
+    html.pane-on .ink-ui:not(.ink-ui--panel) { right: var(--pane-w); }
+    html.pane-on .ink-fab, html.pane-on .back-to-top, html.pane-on .fc-chip { right: calc(var(--pane-w) + 1rem); }
+    html.pane-on .bk-mpager { left: calc((100vw - var(--pane-w)) / 2); }
+    html.pane-on .hl-pins { left: calc((100vw - var(--pane-w)) / 2); width: min(680px, calc(100vw - var(--pane-w) - 16px)); }
+    html.pane-on .rp-tab { display: none; }
+}
+@media (orientation: landscape) and (min-width: 1000px) and (prefers-reduced-motion: no-preference) { html body { transition: margin-right 0.2s ease; } }
+
+/* Ask AI: the answer while it streams in */
+.ai-live__t > :last-child::after { content: ""; display: inline-block; width: 0.5em; height: 1em; margin-left: 0.15em; vertical-align: -0.12em; background: var(--accent); opacity: 0.7; animation: ai-caret 1s steps(2) infinite; }
+.ai-live__t > ul:last-child::after, .ai-live__t > ol:last-child::after, .ai-live__t > .md-tw:last-child::after, .ai-live__t > pre:last-child::after { display: none; }
+@keyframes ai-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ai-live__t > :last-child::after { animation: none; } }

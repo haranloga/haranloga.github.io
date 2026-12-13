@@ -4715,7 +4715,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const { prompt } = ctx(task, extra);
             const e = addEntry(title);
             if (mode === "code" && !wide()) setView("ai");
-            if (wide() && !aiOpen) setAi(true);
+            if (wide() && !aiOpen) setAi(true, true); // opened for this answer; it still starts folded next time
             running(true);
             let raf = 0, live = "";
             const draw = () => { raf = 0; const b = e.querySelector(".ce-msg__b"); if (!live) return; mdRender(b, live); b.classList.add("is-live"); };
@@ -4754,7 +4754,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (ctl !== lineCtl) return;
             lineCtl = null;
             if (r.stop) { putHints(hints().filter((x) => x.id !== id)); return; }
-            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide()) setAi(true); return noKey(addEntry(task.label), r.bad); }
+            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide()) setAi(true, true); return noKey(addEntry(task.label), r.bad); }
             upd({ text: r.text || r.msg || "No answer.", by: r.by || "", busy: 0 });
         };
         const onHintClick = (e) => {

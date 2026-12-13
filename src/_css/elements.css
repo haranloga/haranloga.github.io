@@ -4824,7 +4824,7 @@ html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .c
 .ce-tp { color: var(--ce-prop); } .ce-ts { color: var(--ce-str); } .ce-tm { color: var(--ce-com); font-style: italic; } .ce-to { color: var(--ce-op); }
 .ce-tv { color: var(--ce-self); } .ce-td { color: var(--ce-type); }
 .ce.is-write .ce-ed { visibility: hidden; }
-.ce.is-write .ce-main::before { content: "Write mode: a plain box for S Pen handwriting. Tap Write again for suggestions and line hints."; z-index: 2; position: absolute; z-index: 1; right: 0.6rem; bottom: 0.5rem; max-width: 70%; padding: 0.25rem 0.6rem; border-radius: var(--radius-pill); background: rgba(110, 168, 255, 0.16); color: #cfe0ff; font-size: 0.7rem; pointer-events: none; }
+.ce.is-write .ce-main::before { content: "Write mode: a plain box for S Pen handwriting. Tap Write again for suggestions and line hints."; position: absolute; z-index: 2; right: 0.6rem; bottom: 0.5rem; max-width: 70%; padding: 0.25rem 0.6rem; border-radius: var(--radius-pill); background: rgba(110, 168, 255, 0.16); color: #cfe0ff; font-size: 0.7rem; pointer-events: none; }
 /* CodeMirror inside */
 .ce .cm-editor { height: 100%; background: var(--ce-bg); color: var(--ce-fg); }
 .ce .cm-editor.cm-focused { outline: none; }

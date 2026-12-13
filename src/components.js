@@ -2154,6 +2154,9 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         const done = doneOf(book), last = lastOf(book);
         const url = (c, id) => "/locked/" + book + "/" + c.slug + "/" + (id ? "#" + encodeURIComponent(id) : "");
         const nDone = chs.filter((c) => done.has(c.slug)).length;
+        // Chapters whose "Flashcards finished" box is ticked (only ones still in the book)
+        const cardsDone = cardsOf(book);
+        const nCards = chs.filter((c) => cardsDone.has(c.slug)).length;
         const pct = chs.length ? Math.round(100 * nDone / chs.length) : 0;
         const next = chs.find((c) => c.slug === last && !done.has(c.slug)) || chs.find((c) => !done.has(c.slug)) || chs[0];
         const mins = chs.reduce((a, c) => a + c.minutes, 0);
@@ -2177,7 +2180,7 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         const left = (c) => (window.__minutesLeft && !done.has(c.slug) ? window.__minutesLeft("/locked/" + book + "/" + c.slug + "/", c.minutes) : 0);
         const state = (c) => done.has(c.slug) ? ["done", "✓ Done"] : c.slug === last ? ["reading", "● Reading"] : left(c) ? ["started", left(c) + " min left"] : ["", "Not started"];
         const minsOf = (c) => (left(c) ? left(c) + " min left" : c.minutes + " min");
-        const tocHtml = (list) => `<ol class="bk-toc">${list.map((c) => { const [s, l] = state(c); return `<li${c.slug === last ? " data-current" : ""}><a href="${url(c)}"><span class="bk-toc__n">${pad(c.n)}</span><span class="bk-toc__t"><b>${esc(c.title)}</b>${c.sub ? `<small>${esc(c.sub)}</small>` : ""}</span><span class="bk-toc__m">${minsOf(c)}</span><span class="bk-pill" data-s="${s}">${l}</span></a></li>`; }).join("")}</ol>`;
+        const tocHtml = (list) => `<ol class="bk-toc">${list.map((c) => { const [s, l] = state(c); return `<li${c.slug === last ? " data-current" : ""}><a href="${url(c)}"><span class="bk-toc__n">${pad(c.n)}</span><span class="bk-toc__t"><b>${esc(c.title)}${cardsDone.has(c.slug) ? '<i class="bk-toc__c" title="Flashcards finished" aria-label="flashcards finished">&#9635;</i>' : ""}</b>${c.sub ? `<small>${esc(c.sub)}</small>` : ""}</span><span class="bk-toc__m">${minsOf(c)}</span><span class="bk-pill" data-s="${s}">${l}</span></a></li>`; }).join("")}</ol>`;
         // Sections: one card per group (for example IAM) that opens to its chapters
         const openKey = "book-open:" + book;
         const openSet = new Set((() => { try { const v = JSON.parse(LS.getItem(openKey) || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch (e) { return []; } })());
@@ -2186,12 +2189,13 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
             return names.map((g, gi) => {
                 const list = chs.filter((c) => gname(c) === g);
                 const dn = list.filter((c) => done.has(c.slug)).length;
+                const cn = list.filter((c) => cardsDone.has(c.slug)).length;
                 const gm = list.reduce((a, c) => a + c.minutes, 0);
                 const hot = list.some((c) => c.slug === last);
                 const open = openSet.has(g);
                 const words = String(g).match(/[A-Za-z0-9]+/g) || ["?"];
                 const ini = (words.length === 1 ? words[0].slice(0, 3) : words.slice(0, 2).map((w) => w[0]).join("")).toUpperCase();
-                return `<section class="bk-group${open ? " is-open" : ""}" data-group="${esc(g)}"><button type="button" class="bk-group__h" aria-expanded="${open}" aria-controls="bk-g${gi}"><span class="bk-group__ic">${esc(ini)}</span><span class="bk-group__t"><b>${esc(g)}</b><small>${list.length} chapter${list.length === 1 ? "" : "s"} · ${gm >= 60 ? Math.round(gm / 6) / 10 + " h" : gm + " min"} · ${dn} of ${list.length} done${hot ? " · reading" : ""}</small><span class="bk-mini"><span style="width:${Math.round(100 * dn / list.length)}%"></span></span></span><span class="bk-group__chev" aria-hidden="true">▾</span></button><div class="bk-group__b" id="bk-g${gi}"${open ? "" : " hidden"}><div class="bk-group__tools"><button type="button" class="lib-tool" data-cards-group>Flashcards for ${esc(g)}</button></div>${tocHtml(list)}</div></section>`;
+                return `<section class="bk-group${open ? " is-open" : ""}" data-group="${esc(g)}"><button type="button" class="bk-group__h" aria-expanded="${open}" aria-controls="bk-g${gi}"><span class="bk-group__ic">${esc(ini)}</span><span class="bk-group__t"><b>${esc(g)}</b><small>${list.length} chapter${list.length === 1 ? "" : "s"} · ${gm >= 60 ? Math.round(gm / 6) / 10 + " h" : gm + " min"} · ${dn} of ${list.length} done${cn ? ` · ${cn} of ${list.length} flashcards finished` : ""}${hot ? " · reading" : ""}</small><span class="bk-mini"><span style="width:${Math.round(100 * dn / list.length)}%"></span></span></span><span class="bk-group__chev" aria-hidden="true">▾</span></button><div class="bk-group__b" id="bk-g${gi}"${open ? "" : " hidden"}><div class="bk-group__tools"><button type="button" class="lib-tool" data-cards-group>Flashcards for ${esc(g)}</button></div>${tocHtml(list)}</div></section>`;
             }).join("");
         };
         const wrap = document.createElement("div");
@@ -2201,7 +2205,7 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
 <div class="bk-ring" title="${nDone} of ${chs.length} chapters done"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="bk-ring__bg" cx="50" cy="50" r="44"/><circle class="bk-ring__fg" cx="50" cy="50" r="44" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - pct / 100)}"/></svg><span><strong>${pct}%</strong><small>${nDone} of ${chs.length}</small></span></div></section>
 ${next ? `<a class="bk-continue" href="${url(next)}"><span class="bk-num">${next.n}</span><span><small>${nDone === chs.length ? "Read again" : nDone || last ? "Continue reading" : "Start reading"}</small><b>${esc(next.title)}</b></span><span class="bk-go">${minsOf(next)} →</span></a>` : ""}
 <div class="bk-actions"><a class="lib-tool" href="/locked/cheatsheet/#exam=${book}">Exam mode</a><a class="lib-tool" href="/locked/cheatsheet/#from=${book}">Commands</a><button type="button" class="lib-tool" data-cards-book>Flashcards</button><button type="button" class="lib-tool" data-offline-book>Save for offline</button></div>
-<div class="bk-stats"><div><b>${chs.length}</b><span>Chapters</span></div><div><b>${chs.reduce((a, c) => a + c.sections.length, 0)}</b><span>Topics</span></div><div><b>${mins >= 60 ? Math.round(mins / 6) / 10 + " h" : mins + " min"}</b><span>Reading time</span></div><div><b>${nDone}</b><span>Done</span></div></div>
+<div class="bk-stats"><div><b>${chs.length}</b><span>Chapters</span></div><div><b>${chs.reduce((a, c) => a + c.sections.length, 0)}</b><span>Topics</span></div><div><b>${mins >= 60 ? Math.round(mins / 6) / 10 + " h" : mins + " min"}</b><span>Reading time</span></div><div><b>${nDone}</b><span>Done</span></div><div class="bk-stats__cards" title="${nCards} of ${chs.length} chapters have their flashcards finished"><b>${nCards}<small> of ${chs.length}</small></b><span>Flashcards finished</span><span class="bk-mini"><span style="width:${chs.length ? Math.round(100 * nCards / chs.length) : 0}%"></span></span></div></div>
 <div class="bk-slot"></div>
 <p class="bk-h">Book map</p><div class="prose bk-map"><pre><code class="language-markmap"></code></pre></div>
 <p class="bk-maplegend" aria-hidden="true"><span data-k="done">Done</span><span data-k="reading">Reading</span><span data-k="hl">Has highlights</span></p>

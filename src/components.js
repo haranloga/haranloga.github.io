@@ -4361,6 +4361,31 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const chatLive = (x, k) => (x.ch[k] || []).filter((m) => !m.del);
     const chatEmpty = (x) => !Object.keys(x.ch).some((k) => x.ch[k].some((m) => !m.del)) && !x.pins.some((p) => !p.del);
     // One block of an answer back as Markdown, so a part added to the page keeps its lists and code
+    // A note added to the page reads cleanly: a lone numbered item loses its "1.", picked items are numbered 1, 2, 3 again
+    // and kept as one list. Code blocks are left exactly as they are
+    const pinTidy = (md) => {
+        const L = String(md || "").replace(/\r/g, "").split("\n"), out = [], OL = /^\d+[.)]\s+\S/, FENCE = /^\s*(```|~~~)/;
+        let fence = false, run = [];
+        const flush = () => {
+            if (run.length === 1) { const it = run[0]; out.push(it[0].replace(/^\d+[.)]\s+/, "")); it.slice(1).forEach((x) => out.push(x.replace(/^\s{1,4}/, ""))); }
+            else run.forEach((it, i) => { out.push(it[0].replace(/^\d+[.)]/, i + 1 + ".")); it.slice(1).forEach((x) => out.push(x)); });
+            run = [];
+        };
+        for (let i = 0; i < L.length; i++) {
+            const l = L[i];
+            if (fence) { out.push(l); if (FENCE.test(l)) fence = false; continue; }
+            if (OL.test(l)) { run.push([l]); continue; }
+            if (run.length) {
+                if (/^\s+\S/.test(l) && !FENCE.test(l)) { run[run.length - 1].push(l); continue; }
+                if (!l.trim()) { let j = i + 1; while (j < L.length && !L[j].trim()) j++; if (j < L.length && OL.test(L[j])) { i = j - 1; continue; } }
+                flush();
+            }
+            if (FENCE.test(l)) fence = true;
+            out.push(l);
+        }
+        if (run.length) flush();
+        return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    };
     const blockMd = (b) => (b.code != null ? "```" + (b.lang || "") + "\n" + b.code + "\n```" : b.table ? b.raw : "  ".repeat(b.depth || 0) + (b.pre || "") + b.text);
 
     window.__code = { open: () => false, close: () => {}, langs: CE_LANGS, clean: ceClean, norm: ceNorm, parseNext: ceParseNext };
@@ -4377,7 +4402,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         panel.hidden = true;
         panel.setAttribute("aria-label", "Code editor");
         panel.innerHTML = `<div class="ce-grip" role="separator" aria-orientation="vertical" aria-label="Resize the editor" tabindex="0"></div>
-<div class="ce-head"><div class="ce-views" role="tablist" aria-label="View"><button type="button" role="tab" data-view="problem">Problem</button><button type="button" role="tab" data-view="code" aria-selected="true">Code</button><button type="button" role="tab" data-view="ai">Assistant</button></div><span class="ce-title">${esc(clip(String(c.title || ""), 60))}</span><button type="button" class="ce-ib ce-x" data-a="close" aria-label="Close the editor" title="Close (Esc)">&times;</button></div>
+<div class="ce-head"><div class="ce-views" role="tablist" aria-label="View"><button type="button" role="tab" data-view="problem">Problem</button><button type="button" role="tab" data-view="code" aria-selected="true">Code</button><button type="button" role="tab" data-view="ai">Assistant</button></div><span class="ce-title">${esc(clip(String(c.title || ""), 60))}</span><button type="button" class="ce-swap" data-a="swap" aria-pressed="false" title="Swap the places of the question and the AI help"><span aria-hidden="true">&#8644;</span> Swap</button><button type="button" class="ce-ib ce-x" data-a="close" aria-label="Close the editor" title="Close (Esc)">&times;</button></div>
 <div class="ce-code"><div class="ce-tabsbar"><div class="ce-tabs" role="tablist" aria-label="Solutions"></div><button type="button" class="ce-ib ce-add" data-a="add" aria-label="New solution" title="New solution">+</button></div>
 <div class="ce-tools"><label class="sr-only" for="ce-lang-${esc(c.slug)}">Language</label><select class="ce-lang" id="ce-lang-${esc(c.slug)}">${Object.keys(CE_LANGS).map((k) => `<option value="${k}">${CE_LANGS[k].name}</option>`).join("")}</select>
 <button type="button" class="ce-ib" data-a="undo" aria-label="Undo" title="Undo">&#8630;</button><button type="button" class="ce-ib" data-a="redo" aria-label="Redo" title="Redo">&#8631;</button>
@@ -4388,10 +4413,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
 <div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><div class="ce-wl" aria-hidden="true" hidden><div class="ce-gut"></div><pre class="ce-hl"></pre></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
 </div>
 <div class="ce-split" role="button" aria-expanded="false" aria-label="AI help: tap to open or close, drag to resize" tabindex="0"><span class="ce-split__l">AI help</span></div>
-<div class="ce-ai"><div class="ce-chips" role="tablist" aria-label="AI help">${CHAT_TABS.map((k) => `<button type="button" role="tab" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-ct="${k}" aria-selected="false" tabindex="-1">${k === "ask" ? "Ask" : CE_TASKS[k].label}<span class="ce-chip__d" aria-hidden="true"></span></button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
+<div class="ce-ai"><div class="ce-aihead"><span class="ce-aihead__t">AI help</span><button type="button" class="ce-swap" data-a="swap" title="Put the question back here and the AI help under the code"><span aria-hidden="true">&#8644;</span> Swap back</button></div><div class="ce-chips" role="tablist" aria-label="AI help">${CHAT_TABS.map((k) => `<button type="button" role="tab" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-ct="${k}" aria-selected="false" tabindex="-1">${k === "ask" ? "Ask" : CE_TASKS[k].label}<span class="ce-chip__d" aria-hidden="true"></span></button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
 <div class="ce-chatbar"><button type="button" class="ce-run" data-a="run">Get the approach</button><button type="button" class="ce-clear" data-a="clearchat" hidden>Clear this chat</button></div>
 <div class="ce-log" aria-live="polite"></div>
-<form class="ce-ask"><label class="sr-only" for="ce-q-${esc(c.slug)}">Ask about your code</label><textarea id="ce-q-${esc(c.slug)}" rows="1" maxlength="1200" placeholder="Ask anything about this problem or your code" autocomplete="off"></textarea><button type="submit" class="btn btn-primary">Ask</button><button type="button" class="btn ce-stop" data-a="stop" hidden>Stop</button></form></div>`;
+<form class="ce-ask"><label class="sr-only" for="ce-q-${esc(c.slug)}">Ask about your code</label><textarea id="ce-q-${esc(c.slug)}" rows="1" maxlength="1200" placeholder="Ask anything about this problem or your code" autocomplete="off"></textarea><button type="submit" class="btn btn-primary">Ask</button><button type="button" class="btn ce-stop" data-a="stop" hidden>Stop</button></form></div>
+<div class="ce-qbox" aria-label="The question"><div class="ce-qbox__b prose"></div></div>`;
         const $ = (s) => panel.querySelector(s);
         const say = (t) => { const e = $(".ce-st"); if (e) e.textContent = t; };
         const cur = () => st && st.tabs.find((t) => t.id === st.act);
@@ -4406,13 +4432,33 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             return "full";
         };
         const wide = () => lay() !== "full"; // the problem stays on screen beside the editor
-        const stackH = () => { const v = +safe(() => localStorage.getItem("ce-h")); return v > 0 ? v : Math.round(innerHeight * 0.55); };
+        // ── This problem's setup: question and AI help swapped or not, divider sizes, AI help open or folded ──
+        // Kept per problem on this device (localStorage ce-views, the newest 300 problems); the last choice made anywhere is
+        // the default for a problem not set up yet (ce-w, ce-h, ce-ai-h, ce-ai-open, ce-swap)
+        const VKEY = book + "/" + c.slug, VG = { w: "ce-w", h: "ce-h", ah: "ce-ai-h", open: "ce-ai-open", sw: "ce-swap" };
+        const vAll = () => { const o = safe(() => JSON.parse(localStorage.getItem("ce-views") || "{}")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; };
+        const vGet = (k) => { const o = vAll()[VKEY]; if (o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k)) return o[k]; const g = safe(() => localStorage.getItem(VG[k])); return g == null ? null : g; };
+        const vSet = (k, v) => {
+            const all = vAll(), o = all[VKEY] && typeof all[VKEY] === "object" ? all[VKEY] : {};
+            if (v == null) delete o[k]; else o[k] = v;
+            o.t = Date.now(); all[VKEY] = o;
+            const ks = Object.keys(all);
+            if (ks.length > 300) ks.sort((a, b) => ((all[a] && all[a].t) || 0) - ((all[b] && all[b].t) || 0)).slice(0, ks.length - 300).forEach((x) => { delete all[x]; });
+            safe(() => localStorage.setItem("ce-views", JSON.stringify(all)));
+            safe(() => (v == null ? localStorage.removeItem(VG[k]) : localStorage.setItem(VG[k], String(v))));
+        };
+        const stackH = () => { const v = +vGet("h"); return v > 0 ? v : Math.round(innerHeight * 0.55); };
         const layout = () => {
             if (closed) return;
             const m = lay();
             root.classList.toggle("ce-dock", m === "dock");
             root.classList.toggle("ce-stack", m === "stack");
             root.classList.toggle("ce-full", m === "full");
+            const sw = swapped && m !== "full", was = root.classList.contains("ce-swapped");
+            root.classList.toggle("ce-swapped", sw);
+            if (sw && !was) drawQ();
+            const hd = document.querySelector(".site-header");
+            panel.style.setProperty("--ce-hd", (hd ? Math.max(0, Math.round(hd.getBoundingClientRect().bottom)) : 0) + "px");
             if (m !== "full" && mode === "problem") setView("code");
             $(".ce-grip").setAttribute("aria-orientation", m === "stack" ? "horizontal" : "vertical");
             const vv = window.visualViewport;
@@ -4426,16 +4472,46 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (view) view.requestMeasure();
             if (writeMode) wPaint();
         };
-        let aiOpen = safe(() => localStorage.getItem("ce-ai-open")) === "1";
+        let aiOpen = String(vGet("open")) === "1", swapped = String(vGet("sw")) === "1";
         const setAi = (on, live) => {
             aiOpen = !!on;
             panel.classList.toggle("ai-min", !aiOpen);
             $(".ce-split").setAttribute("aria-expanded", String(aiOpen));
-            if (!live) safe(() => localStorage.setItem("ce-ai-open", aiOpen ? "1" : "0"));
+            if (!live) vSet("open", aiOpen ? 1 : 0);
             if (view) view.requestMeasure();
             if (writeMode) wPaint();
         };
         setAi(aiOpen, true);
+        // Swapped: the AI help takes the problem's place (left in landscape, on top in portrait) and the question sits under
+        // the code, as a copy of the page's Question section with its examples, constraints and your notes
+        const drawQ = () => {
+            const b = $(".ce-qbox__b");
+            if (!b || closed) return;
+            b.textContent = "";
+            const q = [...main.querySelectorAll("h2, h3")].find((h) => /^(question|problem|description|statement)\b/i.test(h.textContent.trim()));
+            const frag = document.createDocumentFragment();
+            if (q) {
+                const lvl = +q.tagName[1];
+                const h = document.createElement("p"); h.className = "ce-qbox__h"; const qc = q.cloneNode(true); qc.querySelectorAll(".heading-anchor").forEach((x) => x.remove()); h.textContent = qc.textContent.trim(); frag.appendChild(h);
+                for (let n = q.nextElementSibling; n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl && !/^(example|constraint)/i.test(n.textContent.trim())); n = n.nextElementSibling) frag.appendChild(n.cloneNode(true));
+            } else { const t = document.createElement("p"); t.textContent = ceProblem(main) || "This page has no Question section."; t.style.whiteSpace = "pre-wrap"; frag.appendChild(t); }
+            frag.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
+            frag.querySelectorAll(".hl-cm, .heading-anchor, .ce-open, .nc-pbar, .mock-bar, .hl-ai button, script, style").forEach((x) => x.remove());
+            b.appendChild(frag);
+        };
+        const setSwap = (on) => {
+            swapped = !!on;
+            vSet("sw", swapped ? 1 : 0);
+            $(".ce-head .ce-swap").setAttribute("aria-pressed", String(swapped));
+            $(".ce-split__l").textContent = swapped ? "Question" : "AI help";
+            $(".ce-split").setAttribute("aria-label", (swapped ? "The question" : "AI help") + ": tap to open or close, drag to resize");
+            if (!aiOpen) setAi(true); // what just moved under the code shows, not a folded bar
+            layout();
+            if (swapped) drawQ();
+            if (view) view.requestMeasure();
+            if (writeMode) wPaint();
+            window.dispatchEvent(new Event("resize"));
+        };
         const setView = (v) => {
             mode = v;
             panel.dataset.view = v;
@@ -4844,7 +4920,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             chatTab = k; safe(() => localStorage.setItem("ce-chat-tab", k));
             drawn = "";
             drawChat();
-            if (wide() && !aiOpen) setAi(true, true);
+            if (wide() && !aiOpen && !swapped) setAi(true, true);
             // An empty tab asks its question straight away; one with answers just shows them
             if (auto && k !== "ask" && !chatLive(chat, k).length && !lives[k] && !chatBad) runTab(k);
         };
@@ -4889,7 +4965,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             }
             const lv = lives[k] = { ctl, q: qText, text: "", by: "", sub, wait: "Thinking..." };
             if (mode === "code" && !wide()) setView("ai");
-            if (wide() && !aiOpen) setAi(true, true); // opened for this answer; it still starts folded next time
+            if (wide() && !aiOpen && !swapped) setAi(true, true); // opened for this answer; it still starts folded next time
             drawn = ""; drawChat();
             const r = await window.__aiStream(prompt, { deep: true, signal: ctl.signal, onPart: (t, by) => { lv.text = t; lv.by = by; if (!liveRaf) liveRaf = requestAnimationFrame(() => { liveRaf = 0; liveDraw(k); }); }, onStatus: (s) => { lv.wait = s; liveDraw(k); } });
             if (lives[k] !== lv) return; // replaced by a newer question in this tab
@@ -4935,7 +5011,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (ctl !== lineCtl) { drawn = ""; drawChat(); return; }
             lineCtl = null;
             if (r.stop) { putHints(hints().filter((x) => x.id !== id)); drawn = ""; drawChat(); return; }
-            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide()) setAi(true, true); setTab(k); return tellErr(k, "", true, r.bad); }
+            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide() && !swapped) setAi(true, true); setTab(k); return tellErr(k, "", true, r.bad); }
             upd({ text: r.text || r.msg || "No answer.", by: r.by || "", busy: 0 });
             if (!r.text) { drawn = ""; drawChat(); return; }
             const now = Date.now();
@@ -4956,11 +5032,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (n === pinsBox) return;
             if (n) n.before(pinsBox); else q.parentElement.appendChild(pinsBox);
         };
+        let pinOpen = ""; // the note whose colour, Copy and Remove are showing
         const drawPins = () => {
             const list = chat.pins.filter((p) => !p.del);
             pinsBox.hidden = !list.length;
             pinsBox.textContent = "";
-            if (!list.length) { if (pinsBox.isConnected) pinsBox.remove(); return; }
+            if (!list.length) { if (pinsBox.isConnected) pinsBox.remove(); if (swapped && !closed) drawQ(); return; }
             pinSpot();
             // One section per chat the notes came from, in the order of the AI help tabs
             PIN_GROUPS.forEach((g) => {
@@ -4972,22 +5049,27 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 mine.forEach((p) => {
                     const e = document.createElement("div");
                     e.className = "ce-pin ce-pin--c" + p.c; e.dataset.pin = p.id;
-                    e.innerHTML = `<div class="ce-pin__body"></div><div class="ce-pin__top"><span class="ce-pin__sw" role="group" aria-label="Colour">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="ce-sw ce-sw--c${n}" data-pa="c${n}" aria-label="${PIN_NAMES[n - 1]}" aria-pressed="${n === p.c}"></button>`).join("")}</span><button type="button" class="ce-pin__b" data-pa="copy">Copy</button><button type="button" class="ce-pin__b" data-pa="del">Remove</button></div>`;
-                    mdRender(e.querySelector(".ce-pin__body"), p.t);
+                    const shown = p.id === pinOpen;
+                    e.innerHTML = `<button type="button" class="ce-pin__more" data-pa="more" aria-expanded="${shown}" aria-label="Colour, copy or remove" title="Colour, copy or remove">&#8943;</button><div class="ce-pin__body"></div><div class="ce-pin__top"${shown ? "" : " hidden"}><span class="ce-pin__sw" role="group" aria-label="Colour">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="ce-sw ce-sw--c${n}" data-pa="c${n}" aria-label="${PIN_NAMES[n - 1]}" aria-pressed="${n === p.c}"></button>`).join("")}</span><button type="button" class="ce-pin__b" data-pa="copy">Copy</button><button type="button" class="ce-pin__b" data-pa="del">Remove</button></div>`;
+                    mdRender(e.querySelector(".ce-pin__body"), pinTidy(p.t));
                     sec.appendChild(e);
                 });
                 pinsBox.appendChild(sec);
             });
+            if (swapped && !closed) drawQ();
         };
-        pinsBox.addEventListener("click", (e) => {
+        const pinClick = (e) => {
             const b = e.target.closest("[data-pa]"), box = e.target.closest("[data-pin]");
             if (!b || !box) return;
             const id = box.dataset.pin, p = chat.pins.find((x) => x.id === id), a = b.dataset.pa;
             if (!p) return;
-            if (a === "copy") { if (navigator.clipboard) navigator.clipboard.writeText(mdPlain(p.t)).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
+            if (a === "more") { const tools = box.querySelector(".ce-pin__top"), on = tools.hidden; tools.hidden = !on; b.setAttribute("aria-expanded", String(on)); pinOpen = on ? id : ""; return; }
+            if (a === "copy") { if (navigator.clipboard) navigator.clipboard.writeText(mdPlain(pinTidy(p.t))).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
             else if (a === "del") { if (window.confirm("Remove this from the problem page? The answer stays in its AI chat.")) chatSave((x) => { x.pins = x.pins.map((y) => (y.id === id ? { id, ts: Date.now(), del: 1 } : y)); }); }
             else if (/^c[1-5]$/.test(a)) { const n = +a[1]; safe(() => localStorage.setItem("ce-pin-c", String(n))); chatSave((x) => { x.pins = x.pins.map((y) => (y.id === id && !y.del ? Object.assign({}, y, { c: n, ts: Date.now() }) : y)); }); }
-        });
+        };
+        pinsBox.addEventListener("click", pinClick);
+        $(".ce-qbox__b").addEventListener("click", pinClick); // the copy of the question, while swapped
         // Choosing what to add: tap the parts of an answer (or keep none for the whole answer), pick a colour, Add
         const pickOpen = (msg) => {
             const k = msg.dataset.k, text = msg.dataset.text || "";
@@ -5027,7 +5109,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const pc = Math.min(5, Math.max(1, +msg.dataset.pcol || 1));
             safe(() => localStorage.setItem("ce-pin-c", String(pc)));
             pickClose(msg);
-            chatSave((x) => { x.pins.push({ id: mid(), ts: Date.now(), t: md.slice(0, PIN_TEXT_MAX), c: pc, k }); }).then((r) => { if (r && window.__toast) window.__toast("Added below the question, under " + pinGroupName(k) + "."); });
+            chatSave((x) => { x.pins.push({ id: mid(), ts: Date.now(), t: pinTidy(md).slice(0, PIN_TEXT_MAX), c: pc, k }); }).then((r) => { if (r && window.__toast) window.__toast("Added below the question, under " + pinGroupName(k) + "."); });
         };
         const onHintClick = (e) => {
             const b = e.target.closest("[data-h]"), d = e.target.closest(".ce-hint");
@@ -5061,10 +5143,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             panel.hidden = false;
             root.classList.add("ce-on");
             safe(() => localStorage.setItem("ce-open", "1"));
-            const w = +safe(() => localStorage.getItem("ce-w"));
-            if (w) root.style.setProperty("--ce-w", Math.min(Math.max(w, 380), Math.round(innerWidth * 0.72)) + "px");
-            const ah = +safe(() => localStorage.getItem("ce-ai-h"));
-            if (ah) panel.style.setProperty("--ce-ai-h", Math.min(Math.max(ah, 15), 80) + "%");
+            const w = +vGet("w");
+            if (w) root.style.setProperty("--ce-w", Math.min(Math.max(w, 380), Math.round(innerWidth * 0.72)) + "px"); else root.style.removeProperty("--ce-w");
+            const ah = +vGet("ah");
+            if (ah) panel.style.setProperty("--ce-ai-h", Math.min(Math.max(ah, 15), 80) + "%"); else panel.style.removeProperty("--ce-ai-h");
+            $(".ce-head .ce-swap").setAttribute("aria-pressed", String(swapped));
+            $(".ce-split__l").textContent = swapped ? "Question" : "AI help";
             setView("code");
             drawn = ""; drawChat();
             layout();
@@ -5097,7 +5181,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             clearTimeout(coachT);
             closed = true; if (ceNow === api) ceNow = null;
             panel.hidden = true; fab.hidden = true;
-            root.classList.remove("ce-on", "ce-dock", "ce-stack", "ce-full", "ce-peek");
+            root.classList.remove("ce-on", "ce-dock", "ce-stack", "ce-full", "ce-peek", "ce-swapped", "ce-float-off");
             if (!keepPref) safe(() => localStorage.removeItem("ce-open"));
             if (unwatch) { unwatch(); unwatch = null; }
             window.dispatchEvent(new Event("resize"));
@@ -5146,6 +5230,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const a = b.dataset.a, t = cur(), menu = $(".ce-menu");
             if (a !== "more" && !menu.hidden) { menu.hidden = true; $('[data-a="more"]').setAttribute("aria-expanded", "false"); }
             if (a === "close") close();
+            else if (a === "swap") setSwap(!swapped);
             else if (a === "stop") { const lv = lives[chatTab]; if (lv) lv.ctl.abort(); if ((chatTab === "next" || chatTab === "line") && lineCtl) lineCtl.abort(); }
             else if (a === "run") { if (!lives[chatTab]) runTab(chatTab); }
             else if (a === "clearchat") { if (window.confirm("Clear the " + tLabel(chatTab) + " chat for this problem? Anything you added to the problem page stays.")) { const k = chatTab, now = Date.now(); chatSave((x) => { x.ch[k] = (x.ch[k] || []).map((y) => ({ id: y.id, ts: now, del: 1 })); }); } }
@@ -5225,12 +5310,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (root.classList.contains("ce-stack")) {
                 const vv = window.visualViewport, bottom = vv ? vv.offsetTop + vv.height : innerHeight;
                 dragH = Math.round(Math.min(Math.max(bottom - ev.clientY, 260), innerHeight - 120));
-                safe(() => localStorage.setItem("ce-h", String(dragH)));
+                vSet("h", dragH);
                 layout();
                 return;
             }
             const w = Math.min(Math.max(innerWidth - ev.clientX, 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px");
-        }, () => { if (root.classList.contains("ce-stack")) return; const w = parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10); if (w) safe(() => localStorage.setItem("ce-w", String(w))); });
+        }, () => { if (root.classList.contains("ce-stack")) return; const w = parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10); if (w) vSet("w", w); });
         // The AI help under the editor starts folded to a thin bar, so the code gets the room. A tap opens or folds it, a drag
         // up opens it at that height and sets its size. Open or folded is remembered (ce-ai-open), and an answer opens it.
         const split = $(".ce-split");
@@ -5252,27 +5337,38 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 root.classList.remove("ce-drag");
                 split.removeEventListener("pointermove", mv); split.removeEventListener("pointerup", up); split.removeEventListener("pointercancel", up);
                 if (!moved) setAi(!sOpen);
-                else { setAi(aiOpen); const v = parseInt(panel.style.getPropertyValue("--ce-ai-h"), 10); if (v && aiOpen) safe(() => localStorage.setItem("ce-ai-h", String(v))); }
+                else { setAi(aiOpen); const v = parseInt(panel.style.getPropertyValue("--ce-ai-h"), 10); if (v && aiOpen) vSet("ah", v); }
                 if (view) view.requestMeasure();
             };
             split.addEventListener("pointermove", mv); split.addEventListener("pointerup", up); split.addEventListener("pointercancel", up);
         });
         split.addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAi(!aiOpen); }
-            else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && aiOpen) { e.preventDefault(); const v = Math.min(80, Math.max(15, (parseInt(panel.style.getPropertyValue("--ce-ai-h"), 10) || 38) + (e.key === "ArrowUp" ? 5 : -5))); panel.style.setProperty("--ce-ai-h", v + "%"); safe(() => localStorage.setItem("ce-ai-h", String(v))); if (view) view.requestMeasure(); }
+            else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && aiOpen) { e.preventDefault(); const v = Math.min(80, Math.max(15, (parseInt(panel.style.getPropertyValue("--ce-ai-h"), 10) || 38) + (e.key === "ArrowUp" ? 5 : -5))); panel.style.setProperty("--ce-ai-h", v + "%"); vSet("ah", v); if (view) view.requestMeasure(); }
         });
         // A double tap on the divider puts it back in the middle
-        $(".ce-grip").addEventListener("dblclick", () => { root.style.removeProperty("--ce-w"); safe(() => { localStorage.removeItem("ce-w"); localStorage.removeItem("ce-h"); }); layout(); if (view) view.requestMeasure(); window.dispatchEvent(new Event("resize")); });
+        $(".ce-grip").addEventListener("dblclick", () => { root.style.removeProperty("--ce-w"); vSet("w", null); vSet("h", null); layout(); if (view) view.requestMeasure(); window.dispatchEvent(new Event("resize")); });
         $(".ce-grip").addEventListener("keydown", (e) => {
             if (root.classList.contains("ce-stack")) {
                 if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
                 e.preventDefault();
-                safe(() => localStorage.setItem("ce-h", String(Math.round(Math.min(Math.max(stackH() + (e.key === "ArrowUp" ? 32 : -32), 260), innerHeight - 120)))));
+                vSet("h", Math.round(Math.min(Math.max(stackH() + (e.key === "ArrowUp" ? 32 : -32), 260), innerHeight - 120)));
                 layout();
                 return;
             }
-            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); const w = Math.min(Math.max((parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10) || innerWidth / 2) + (e.key === "ArrowLeft" ? 24 : -24), 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px"); safe(() => localStorage.setItem("ce-w", String(w))); window.dispatchEvent(new Event("resize")); });
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); const w = Math.min(Math.max((parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10) || innerWidth / 2) + (e.key === "ArrowLeft" ? 24 : -24), 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px"); vSet("w", w); window.dispatchEvent(new Event("resize")); });
         window.addEventListener("resize", () => { if (!closed) layout(); });
+        // The floating chapter pager and Pen button step aside while you scroll down through the problem beside the editor,
+        // and come back when you scroll up or reach the end
+        let lastY = window.scrollY;
+        window.addEventListener("scroll", () => {
+            const y = window.scrollY, d = y - lastY;
+            if (closed || !root.classList.contains("ce-dock")) { root.classList.remove("ce-float-off"); lastY = y; return; }
+            if (Math.abs(d) < 6) return;
+            const end = y + innerHeight >= document.documentElement.scrollHeight - 40;
+            root.classList.toggle("ce-float-off", d > 0 && !end && y > 120);
+            lastY = y;
+        }, { passive: true });
         if (window.visualViewport) { window.visualViewport.addEventListener("resize", () => { if (!closed) layout(); }); window.visualViewport.addEventListener("scroll", () => { if (!closed) layout(); }); }
         document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && tSave) persist(true); });
         window.addEventListener("pagehide", () => { if (tSave) persist(true); });

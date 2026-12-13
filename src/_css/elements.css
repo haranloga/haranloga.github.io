@@ -331,6 +331,7 @@ ul, ol {
 
 .btn-ghost {
     border-color: var(--border-strong);
+    background: transparent; /* a <button> would otherwise get the browser's grey */
     color: var(--fg);
 }
 
@@ -3803,7 +3804,7 @@ button.lib-stat:hover { border-color: var(--border-strong); }
 .locked__offline { padding: 0.1rem 0.55rem; border-radius: var(--radius-pill); background: oklch(0.93 0.07 70); color: oklch(0.42 0.11 60); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: normal; text-transform: none; }
 [data-theme="dark"] .locked__offline { background: oklch(0.35 0.07 70); color: oklch(0.9 0.08 80); }
 .locked__offline[hidden] { display: none; }
-@media (max-width: 600px) { .locked__jump kbd { display: none; } }
+@media (max-width: 600px), (hover: none) and (pointer: coarse) { .locked__jump kbd { display: none; } }
 
 .lib-tools, .bk-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.1rem; }
 .lib-tool { display: inline-flex; align-items: center; gap: 0.4rem; height: 34px; padding: 0 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elev); color: var(--fg) !important; font: inherit; font-size: var(--fs-sm); font-weight: 500; text-decoration: none; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
@@ -4897,6 +4898,7 @@ html.ce-dock .ce.ai-min .ce-ai, html.ce-stack .ce.ai-min .ce-ai { display: none;
 .ce-msg__line { margin: 0.5rem 0 0; padding: 0.5rem 0.7rem; border-radius: var(--radius-sm); background: var(--code-bg); color: #d7dae0; overflow-x: auto; font-size: 0.9em; }
 /* Choosing parts of an answer to add below the question */
 .ce-msg.is-picking { border-color: var(--accent); }
+.ce-log:has(.is-picking) { scroll-padding-bottom: 8.5rem; } /* a part scrolled to stays above the sticky colour and Add bar */
 .ce-pk { margin: 0 0 0.35rem; padding: 0.3rem 0.5rem 0.3rem 2rem; position: relative; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ce-pk::before { content: ""; position: absolute; left: 0.55rem; top: 0.55rem; width: 0.9rem; height: 0.9rem; border: 2px solid var(--border-strong); border-radius: 4px; }
 .ce-pk.is-on { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
@@ -4918,7 +4920,7 @@ html.ce-dock .ce.ai-min .ce-ai, html.ce-stack .ce.ai-min .ce-ai { display: none;
 .ce-tab__x:hover { background: var(--border); color: var(--danger); }
 @media (pointer: coarse) { .ce-tab__x { width: 28px; height: 28px; } }
 .ce-log { overflow: auto; padding: 0.6rem 0.75rem; overscroll-behavior: contain; font-size: var(--fs-sm); }
-.ce-empty { margin: 0.25rem 0; color: var(--fg-muted); }
+.ce-empty { margin: 0.25rem 0; padding: 0.85rem 1rem; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--fg-muted); line-height: 1.55; }
 .ce-msg { margin: 0 0 0.75rem; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); }
 .ce-msg__h { margin: 0 0 0.3rem; color: var(--fg-muted); font-size: var(--fs-2xs, 0.72rem); font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
 .ce-msg__b > :first-child { margin-top: 0; } .ce-msg__b > :last-child { margin-bottom: 0; }
@@ -4938,33 +4940,75 @@ html.ce-dock .ce.ai-min .ce-ai, html.ce-stack .ce.ai-min .ce-ai { display: none;
 @media print { .ce, .ce-fab, .ce-open { display: none !important; } }
 
 /* Notes added from AI help: below the question, one section per chat, each in the colour picked */
-.ce-pins { margin: 1.5rem 0 2rem; }
-.ce-pins__sec + .ce-pins__sec { margin-top: 1.1rem; }
-.ce-pins__h { margin: 0 0 0.45rem; color: var(--fg-muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-.ce-pin { margin: 0 0 0.6rem; padding: 0.7rem 0.9rem 0.5rem; border: 1px solid; border-left-width: 4px; border-radius: var(--radius); }
+.ce-pins { margin: 2rem 0 2.25rem; }
+.ce-pins__sec + .ce-pins__sec { margin-top: 1.6rem; }
+.ce-pins__h { margin: 0 0 0.6rem; color: var(--fg-muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+/* A note keeps the page's own background so it reads like the page; its colour is only the outline and the left edge.
+   Colour, Copy and Remove sit behind the small ⋯ button */
+.ce-pin { position: relative; margin: 0 0 1rem; padding: 1rem 2.9rem 1rem 1.15rem; border: 1.5px solid var(--pin-c, var(--border-strong)); border-left-width: 4px; border-radius: var(--radius); background: transparent; }
+.ce-pin__body { font-size: 1rem; line-height: 1.7; }
 .ce-pin__body > :first-child { margin-top: 0; } .ce-pin__body > :last-child { margin-bottom: 0; }
-.ce-pin__body p, .ce-pin__body li { line-height: 1.6; }
-.ce-pin__body pre { margin: 0.6rem 0; padding: 0.7rem 0.8rem; border-radius: var(--radius-sm); background: var(--code-bg); color: #d7dae0; overflow-x: auto; font-size: 0.88em; }
-.ce-pin__top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.5rem; opacity: 0.55; transition: opacity var(--dur-1, 0.12s); }
-.ce-pin:hover .ce-pin__top, .ce-pin:focus-within .ce-pin__top { opacity: 1; }
-@media (hover: none) { .ce-pin__top { opacity: 1; } }
+.ce-pin__body p { margin: 0 0 0.8rem; }
+.ce-pin__body ul, .ce-pin__body ol { margin: 0.5rem 0 0.8rem; padding-left: 1.4rem; }
+.ce-pin__body li + li { margin-top: 0.45rem; }
+.ce-pin__body li > p { margin: 0; }
+.ce-pin__body pre { margin: 0.8rem 0; padding: 0.8rem 0.95rem; border-radius: var(--radius-sm); background: var(--code-bg); color: #d7dae0; overflow-x: auto; font-size: 0.88em; line-height: 1.55; }
+.ce-pin__body :not(pre) > code { padding: 0.05em 0.3em; border-radius: var(--radius-xs); background: var(--bg-hover); font-size: 0.9em; }
+.ce-pin__more { position: absolute; top: 0.4rem; right: 0.4rem; display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--fg-subtle, var(--fg-muted)); font: inherit; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.ce-pin__more:hover, .ce-pin__more[aria-expanded="true"] { background: var(--bg-hover); color: var(--fg); }
+.ce-pin__top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0.85rem -1.75rem 0 0; padding-top: 0.7rem; border-top: 1px solid var(--border); }
+.ce-pin__top[hidden] { display: none; }
 .ce-pin__top .ce-sw { width: 20px; height: 20px; }
-@media (pointer: coarse) { .ce-pin__top .ce-sw { width: 28px; height: 28px; } }
+@media (pointer: coarse) { .ce-pin__more { width: 36px; height: 36px; top: 0.3rem; right: 0.3rem; } .ce-pin__top .ce-sw { width: 26px; height: 26px; } }
 .ce-pin__b { min-height: 28px; padding: 0 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--fg-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .ce-pin__b:first-of-type { margin-left: auto; }
 .ce-pin__b[data-pa="del"]:hover { color: var(--danger); border-color: var(--danger); }
-.ce-pin--c1 { background: oklch(0.96 0.045 95); border-color: oklch(0.62 0.14 95); }
-.ce-pin--c2 { background: oklch(0.96 0.045 150); border-color: oklch(0.62 0.14 150); }
-.ce-pin--c3 { background: oklch(0.96 0.04 240); border-color: oklch(0.62 0.14 240); }
-.ce-pin--c4 { background: oklch(0.96 0.04 350); border-color: oklch(0.62 0.14 350); }
-.ce-pin--c5 { background: oklch(0.96 0.04 305); border-color: oklch(0.62 0.14 305); }
-[data-theme="dark"] .ce-pin--c1 { background: oklch(0.3 0.045 95); border-color: oklch(0.72 0.12 95); }
-[data-theme="dark"] .ce-pin--c2 { background: oklch(0.3 0.045 150); border-color: oklch(0.72 0.12 150); }
-[data-theme="dark"] .ce-pin--c3 { background: oklch(0.3 0.045 240); border-color: oklch(0.72 0.12 240); }
-[data-theme="dark"] .ce-pin--c4 { background: oklch(0.3 0.045 350); border-color: oklch(0.72 0.12 350); }
-[data-theme="dark"] .ce-pin--c5 { background: oklch(0.3 0.045 305); border-color: oklch(0.72 0.12 305); }
+.ce-pin--c1 { --pin-c: oklch(0.66 0.14 95); } .ce-pin--c2 { --pin-c: oklch(0.62 0.14 150); } .ce-pin--c3 { --pin-c: oklch(0.6 0.14 240); }
+.ce-pin--c4 { --pin-c: oklch(0.62 0.15 350); } .ce-pin--c5 { --pin-c: oklch(0.6 0.15 305); }
+[data-theme="dark"] .ce-pin--c1 { --pin-c: oklch(0.78 0.13 95); } [data-theme="dark"] .ce-pin--c2 { --pin-c: oklch(0.74 0.13 150); } [data-theme="dark"] .ce-pin--c3 { --pin-c: oklch(0.72 0.12 240); }
+[data-theme="dark"] .ce-pin--c4 { --pin-c: oklch(0.74 0.13 350); } [data-theme="dark"] .ce-pin--c5 { --pin-c: oklch(0.72 0.13 305); }
 html.sc-mock .bk-main .ce-pins { display: none; }
-@media print { .ce-pin__top { display: none; } }
+/* Swap: the AI help takes the problem's place (left in landscape, on top in portrait) and the question sits under the
+   code in .ce-qbox, a copy of the page's Question section. .ce-ai stays inside .ce (so its buttons keep working) but is
+   fixed to the other side; --ce-hd keeps the site header (clock, Lock) in view */
+.ce-qbox, .ce-aihead { display: none; }
+.ce-swap { display: inline-flex; align-items: center; gap: 0.3rem; flex: none; min-height: 32px; padding: 0 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--fg-muted); font: inherit; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ce-swap > span { font-size: 1.1em; line-height: 1; }
+.ce-swap:hover, .ce-swap:focus-visible { border-color: var(--accent); color: var(--fg); }
+.ce-swap[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+html.ce-full .ce-head .ce-swap { display: none; }
+html.ce-swapped .ce .ce-ai, html.ce-swapped .ce.ai-min .ce-ai { display: grid; position: fixed; z-index: 1; grid-template-rows: auto auto auto minmax(0, 1fr) auto; background: var(--bg); }
+html.ce-dock.ce-swapped .ce .ce-ai { left: 0; right: var(--ce-w); top: calc(var(--ce-vt, 0px) + var(--ce-hd, 0px)); height: calc(var(--ce-vh, 100dvh) - var(--ce-hd, 0px)); border-right: 1px solid var(--border-strong); border-top: 1px solid var(--border); }
+html.ce-stack.ce-swapped .ce .ce-ai { left: 0; right: 0; top: calc(var(--ce-vt, 0px) + var(--ce-hd, 0px)); height: calc(var(--ce-st-top, 45vh) - var(--ce-vt, 0px) - var(--ce-hd, 0px)); border-top: 1px solid var(--border); }
+html.ce-swapped .ce-aihead { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 46px; padding: 0.35rem 0.6rem 0.35rem 0.85rem; border-bottom: 1px solid var(--border); }
+.ce-aihead__t { font-weight: 650; font-size: var(--fs-sm); }
+html.ce-swapped .ce-qbox { display: block; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--bg); }
+html.ce-swapped .ce.ai-min .ce-qbox { display: none; }
+.ce-qbox__b { padding: 0.75rem 1rem 2rem; font-size: var(--fs-sm); line-height: 1.65; }
+.ce-qbox__b > :first-child { margin-top: 0; }
+.ce-qbox__h { margin: 0 0 0.5rem; font-size: var(--fs-md); font-weight: 700; }
+.ce-qbox__b h2, .ce-qbox__b h3, .ce-qbox__b h4 { margin: 1rem 0 0.35rem; font-family: inherit; font-size: var(--fs-sm); font-weight: 700; }
+.ce-qbox__b p, .ce-qbox__b ul, .ce-qbox__b ol { margin: 0 0 0.6rem; }
+.ce-qbox__b pre { margin: 0.4rem 0 0.75rem; font-size: 0.88em; }
+.ce-qbox__b mark { pointer-events: none; }
+.ce-qbox__b .ce-pins { margin: 1rem 0 0; }
+html.ce-swapped .bk-mpager, html.ce-swapped .ink-fab, html.ce-swapped .back-to-top, html.ce-swapped .fc-chip, html.ce-swapped .hl-pins, html.ce-swapped .hl-tool { display: none !important; }
+/* While the editor is open, the floating chapter pager and Pen button step aside as you scroll down through the problem
+   and come back when you scroll up or reach the end (html.ce-float-off, set in __ncCode) */
+html.ce-on .bk-mpager, html.ce-on .ink-fab { transition: opacity var(--dur-2, 0.2s) ease, visibility var(--dur-2, 0.2s); }
+html.ce-float-off .bk-mpager, html.ce-float-off .ink-fab { opacity: 0; visibility: hidden; pointer-events: none; }
+html.ce-dock .bk-mpager > span:not(.is-off) { display: none; }
+html.ce-dock .bk-mpager a, html.ce-dock .bk-mpager .is-off { min-width: 64px; padding: 0 0.8rem; }
+html.ce-dock .site-main, html.ce-stack .site-main { padding-bottom: 5.5rem; }
+/* The problem's own bars fit a narrow column: buttons share the row evenly instead of leaving one alone on a line */
+.nc-pbar, .mock-bar { container: ncbar / inline-size; }
+@container ncbar (max-width: 520px) {
+    .nc-pbar__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nc-pbar__row > * { justify-content: center; min-width: 0; text-align: center; }
+    .mock-bar__s { flex-basis: 100%; margin-left: 0; }
+}
+html.ce-stack.ce-swapped .ce-ai .ce-ask { padding-right: 2.75rem; } /* the Paper tab sits on the right edge */
+@media print { .ce-pin__top, .ce-pin__more { display: none; } }
 /* Finger and S Pen sized targets in the AI help on touch screens (Galaxy Tab and phones) */
 @media (pointer: coarse) {
     .ce-chip { min-height: 40px; padding: 0 0.95rem; }
@@ -4973,6 +5017,6 @@ html.sc-mock .bk-main .ce-pins { display: none; }
     .ce-msg__row button, .ce-pin__b { min-height: 36px; padding: 0 0.8rem; }
     .ce-ask textarea { min-height: 44px; font-size: 16px; }
     .ce-ask .btn { min-height: 44px; }
-    .ce-chips { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+    .ce-chips { scroll-snap-type: x proximity; scroll-padding-inline: 0.6rem; -webkit-overflow-scrolling: touch; }
     .ce-chip { scroll-snap-align: start; }
 }

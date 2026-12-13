@@ -1353,7 +1353,7 @@ document.addEventListener("DOMContentLoaded", () => {
 //    moves those entries across. Older versions kept everything in
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
-    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|rough:|scratch-list$|fc-settings$)/;
+    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|rough:|scratch-list$|fc-settings$)/;
     const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
@@ -1962,7 +1962,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
     const sync = () => {
         raf = 0;
         const ai = !!document.querySelector(".ai-card:not([hidden])"), fc = !!document.querySelector(".fc");
-        const on = mq.matches && (ai || fc) && !root.classList.contains("rp-open");
+        const on = mq.matches && (ai || fc) && !root.classList.contains("rp-open") && !root.classList.contains("ce-on"); // the code editor already has the right side
         if (root.classList.contains("pane-on") !== on) { root.classList.toggle("pane-on", on); window.dispatchEvent(new Event("resize")); } // the ink layer and pins measure again
         root.classList.toggle("pane-ai", on && ai);
     };
@@ -4103,14 +4103,18 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const h1 = main.querySelector("h1");
             const bar = document.createElement("div");
             bar.className = "nc-pbar";
+            let ce = null;
             (h1 || main.firstChild) ? (h1 ? h1.after(bar) : main.prepend(bar)) : main.appendChild(bar);
             const draw = () => {
                 const x = ncRead(book).p[c.slug], now = Date.now();
                 bar.innerHTML = `<div class="nc-pbar__row"><a class="lib-tool" href="${esc(lcUrl(c.slug))}" target="_blank" rel="noopener noreferrer">Open on LeetCode</a><button type="button" class="lib-tool" data-hint>Hint</button><button type="button" class="lib-tool" data-note aria-expanded="false">My approach</button></div>
 <div class="nc-pbar__rate" role="group" aria-label="How did it go?"><span class="nc-pbar__q">${x ? `${esc(NC_RES[x.g])} last time · ${ncDue(x, now) ? "re-solve today" : "next " + ncWhen(x.due, now)}` : "How did it go?"}</span>${[1, 2, 3, 4].map((g) => `<button type="button" class="nc-r nc-r${g}" data-g="${g}">${NC_RES[g]}</button>`).join("")}</div>
 <div class="nc-note" hidden><label class="ced__l" for="nc-a">Approach</label><textarea id="nc-a" rows="4" maxlength="4000" placeholder="The idea in your own words: pattern, key observation, edge cases"></textarea><div class="nc-note__row"><label>Time <input id="nc-tc" maxlength="40" placeholder="O(n)"></label><label>Space <input id="nc-sc" maxlength="40" placeholder="O(1)"></label></div><p class="nc-note__st" role="status" aria-live="polite"></p></div>`;
+                if (ce && ce.btn) bar.querySelector(".nc-pbar__row").prepend(ce.btn);
             };
             draw();
+            ce = window.__ncCode ? window.__ncCode(main, book, c) : null;
+            if (ce && ce.btn) bar.querySelector(".nc-pbar__row").prepend(ce.btn);
             let noteLoaded = false, tSave = 0;
             const note = () => bar.querySelector(".nc-note");
             const saveNote = () => {
@@ -4159,6 +4163,649 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const g = { solved: 3, hints: 2, no: 1 }[res];
         if (!m || !g || !NC_BOOK.test(m[1])) return null;
         return ncRecord(m[1], m[2], g);
+    };
+    // ── Code editor on practice problem pages (NeetCode books) ──
+    // CodeMirror 6 (src/vendor/codemirror/cm.js, loaded only when the editor opens). Solutions are kept per problem in
+    // ncode:<book>:<slug>, encrypted like highlights: {v, act, tabs: [{id, lang, name, code, t}]}. One tab per solution,
+    // any language, up to CE_MAX tabs. An assistant beside it uses the same AI keys as Ask AI and sends only the problem's
+    // question and the code. Landscape: docked on the right (html.ce-on, body margin like the two-pane view).
+    // Portrait and phones: full screen with Problem / Code / Assistant views. A plain text box ("Write" mode) is there for
+    // handwriting input, which writes into ordinary text fields most reliably.
+    const CE_LANGS = {
+        python: { name: "Python", ext: "py", unit: "    ", c: "#", start: "class Solution:\n    def solve(self):\n        " },
+        java: { name: "Java", ext: "java", unit: "    ", c: "//", start: "class Solution {\n    public void solve() {\n        \n    }\n}\n" },
+        go: { name: "Go", ext: "go", unit: "\t", c: "//", start: "func solve() {\n\t\n}\n" },
+        rust: { name: "Rust", ext: "rs", unit: "    ", c: "//", start: "impl Solution {\n    pub fn solve() {\n        \n    }\n}\n" },
+        javascript: { name: "JavaScript", ext: "js", unit: "  ", c: "//", start: "function solve() {\n  \n}\n" },
+        typescript: { name: "TypeScript", ext: "ts", unit: "  ", c: "//", start: "function solve(): void {\n  \n}\n" },
+    };
+    const CE_KW = {
+        python: "def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield pass break continue global nonlocal self len range enumerate zip sorted reversed min max sum abs list dict set tuple str int float bool heapq heappush heappop heapify collections defaultdict Counter deque bisect bisect_left bisect_right math inf append pop popleft appendleft extend items keys values get setdefault",
+        java: "public private protected static final class interface extends implements return if else for while do switch case break continue new null true false int long double boolean char String void this super try catch finally throw throws List ArrayList LinkedList Map HashMap TreeMap Set HashSet TreeSet Deque ArrayDeque Queue PriorityQueue Stack Arrays Collections Integer Long Character Math length size add get put remove contains containsKey getOrDefault isEmpty peek poll offer push pop",
+        go: "func package import return if else for range switch case break continue var const type struct interface map chan go defer nil true false int int64 float64 string bool byte rune len cap append make new copy delete panic sort strings strconv math",
+        rust: "fn let mut pub impl struct enum trait use mod return if else for while loop in match break continue as ref self Self Some None Ok Err true false i32 i64 u32 u64 usize f64 bool char String str Vec HashMap HashSet BTreeMap VecDeque BinaryHeap Option Result len push pop insert remove contains_key get iter into_iter collect unwrap clone",
+        javascript: "function return if else for while do switch case break continue const let var new null undefined true false this class extends of in typeof instanceof try catch finally throw Map Set Array Object Math length push pop shift unshift slice splice indexOf includes has get set delete sort map filter reduce forEach Infinity",
+        typescript: "function return if else for while do switch case break continue const let var new null undefined true false this class extends implements interface type of in typeof instanceof try catch finally throw number string boolean void any unknown never Map Set Array Record Math length push pop shift unshift slice splice indexOf includes has get set delete sort map filter reduce forEach Infinity",
+    };
+    const CE_MAX = 12, CE_CODE_MAX = 200000;
+    const ceKey = (book, slug) => "ncode:" + book + ":" + slug;
+    const ceId = () => "t" + (Math.random().toString(36).slice(2) + "0000000").slice(0, 7);
+    const ceClean = (doc) => {
+        const d = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
+        const seen = new Set();
+        const tabs = (Array.isArray(d.tabs) ? d.tabs : []).filter((t) => t && typeof t.id === "string" && /^[a-z0-9]{3,16}$/.test(t.id) && !seen.has(t.id) && seen.add(t.id)).slice(0, CE_MAX)
+            .map((t) => ({ id: t.id, lang: CE_LANGS[t.lang] ? t.lang : "python", name: String(t.name || "").replace(/\s+/g, " ").trim().slice(0, 40), code: String(t.code == null ? "" : t.code).slice(0, CE_CODE_MAX), t: +t.t || 0 }));
+        return { v: 1, act: tabs.some((t) => t.id === d.act) ? d.act : tabs[0] ? tabs[0].id : "", tabs };
+    };
+    // Code as it comes from a paste or handwriting: Windows line ends, no-break and zero-width spaces, curly quotes
+    const ceNorm = (t) => String(t).replace(/\r\n?/g, "\n").replace(/[   ]/g, " ").replace(/[​-‍﻿]/g, "").replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, "\"");
+    let cmLoading = null;
+    const cmLoad = () => {
+        if (window.CM && window.CM.EditorView) return Promise.resolve(window.CM);
+        return cmLoading || (cmLoading = new Promise((ok, no) => {
+            const s = document.createElement("script");
+            s.src = "/vendor/codemirror/cm.js";
+            s.onload = () => (window.CM ? ok(window.CM) : no(new Error("cm")));
+            s.onerror = () => { cmLoading = null; no(new Error("cm")); };
+            document.head.appendChild(s);
+        }));
+    };
+    // The problem's own words for the assistant: the Question part if the page has one, else the start of the page
+    const ceProblem = (main) => {
+        if (!main) return "";
+        const c = main.cloneNode(true);
+        c.querySelectorAll(".nc-pbar, .mock-bar, .hl-ai, .hl-cm, .hl-slot, .heading-anchor, script, style, button, .ce-open").forEach((x) => x.remove());
+        const hs = [...c.querySelectorAll("h2, h3")];
+        const q = hs.find((h) => /^(question|problem|description|statement)\b/i.test(h.textContent.trim()));
+        let text = "";
+        if (q) { const lvl = +q.tagName[1]; for (let n = q.nextElementSibling; n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl && !/^(example|constraint)/i.test(n.textContent.trim())); n = n.nextElementSibling) { if (/^H[1-6]$/.test(n.tagName) && /^(solution|approach|my |answer|code|notes?)\b/i.test(n.textContent.trim())) break; text += n.textContent + "\n"; } }
+        if (!text.trim()) { const first = c.querySelector("h2"); let t = ""; for (let n = c.firstElementChild; n && n !== first; n = n.nextElementSibling) t += n.textContent + "\n"; text = t || c.textContent; }
+        return text.replace(/\n{3,}/g, "\n\n").trim().slice(0, 2400);
+    };
+    const ceLines = (code, from, to) => code.split("\n").map((l, i) => i + 1 + "| " + l).slice(from || 0, to || undefined).join("\n");
+    const CE_STYLE = "Reply in plain language, short and friendly, like a patient tutor. Put code in fenced code blocks. Use **bold** for a key term when it helps. No headings, and do not use dashes as punctuation.";
+    // What each assistant button asks. code: whole code with line numbers; line: the cursor's line
+    const CE_TASKS = {
+        approach: { label: "Approach", ask: (x) => `Suggest how to approach this problem, building on what my code already does (if anything). Give the pattern or data structure as a hint and the key observation as a question or pointer, then two or three short numbered steps in words. Do not write the solution code.` },
+        next: { label: "Next line", inline: 1, ask: (x) => `I am on line ${x.line}. Give a hint for only the NEXT line I should write after line ${x.line}. Reply in exactly this form:\nHINT: what the next line should do, in one or two sentences, without code.\nLINE: the single line of ${x.L} code itself, indented to fit.\nNo other text.` },
+        line: { label: "Explain line", inline: 1, ask: (x) => `Explain what line ${x.line} does (\`${x.lineText.trim().slice(0, 200)}\`) in one or two sentences, and say in one more sentence if it looks wrong or has an edge case problem, as a hint.` },
+        walk: { label: "Explain my code", ask: (x) => `Walk through my code line by line, briefly: one short sentence per meaningful line or small block, written as "Line N: ...". Point out any line that looks wrong as a hint, without rewriting the code.` },
+        cx: { label: "Complexity", ask: (x) => `Give the time and space complexity of the code in the editor (not of the best solution), each as Big O with a one sentence reason that points at the lines responsible. Then say in one sentence whether a better complexity is possible, as a hint, without code.` },
+        review: { label: "Check my code", ask: (x) => `Check my code for bugs and missed edge cases (empty input, one element, duplicates, negatives, overflow, off by one). List up to four problems as hints that name the line, without writing the fix. If it looks correct, say so and suggest one test case to try by hand.` },
+        answer: { label: "Show solution", ask: (x) => `Give a clean, correct ${x.L} solution with short comments, then its time and space complexity. Keep my approach if it can work.` },
+    };
+    const ceParseNext = (t) => { const h = t.match(/HINT:\s*([\s\S]*?)(?:\n\s*LINE:|$)/i), l = t.match(/LINE:\s*(?:```[a-z]*\n?)?([^\n`]*)/i); return { hint: (h ? h[1] : t.replace(/LINE:[\s\S]*$/i, "")).trim(), line: l ? l[1].replace(/\s+$/, "") : "" }; };
+
+    window.__code = { open: () => false, close: () => {}, langs: CE_LANGS, clean: ceClean, norm: ceNorm, parseNext: ceParseNext };
+    let ceNow = null; // the open editor, if any
+    window.__ncCode = (main, book, c) => {
+        if (!NC_BOOK.test(book) || !main || !c || !okSlug(c.slug)) return;
+        const key = ceKey(book, c.slug);
+        const root = document.documentElement;
+        let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null;
+        let tSave = 0, writing = false, dirty = new Set(), gone = new Set(), mode = "code", writeMode = false, coach = false, coachT = 0, coachLast = 0;
+        let aiCtl = null, lineCtl = null, unwatch = null, closed = true, failed = "";
+        const panel = document.createElement("section");
+        panel.className = "ce";
+        panel.hidden = true;
+        panel.setAttribute("aria-label", "Code editor");
+        panel.innerHTML = `<div class="ce-grip" role="separator" aria-orientation="vertical" aria-label="Resize the editor" tabindex="0"></div>
+<div class="ce-head"><div class="ce-views" role="tablist" aria-label="View"><button type="button" role="tab" data-view="problem">Problem</button><button type="button" role="tab" data-view="code" aria-selected="true">Code</button><button type="button" role="tab" data-view="ai">Assistant</button></div><span class="ce-title">${esc(clip(String(c.title || ""), 60))}</span><button type="button" class="ce-ib ce-x" data-a="close" aria-label="Close the editor" title="Close (Esc)">&times;</button></div>
+<div class="ce-code"><div class="ce-tabsbar"><div class="ce-tabs" role="tablist" aria-label="Solutions"></div><button type="button" class="ce-ib ce-add" data-a="add" aria-label="New solution" title="New solution">+</button></div>
+<div class="ce-tools"><label class="sr-only" for="ce-lang-${esc(c.slug)}">Language</label><select class="ce-lang" id="ce-lang-${esc(c.slug)}">${Object.keys(CE_LANGS).map((k) => `<option value="${k}">${CE_LANGS[k].name}</option>`).join("")}</select>
+<button type="button" class="ce-ib" data-a="undo" aria-label="Undo" title="Undo">&#8630;</button><button type="button" class="ce-ib" data-a="redo" aria-label="Redo" title="Redo">&#8631;</button>
+<button type="button" class="ce-tb" data-a="write" aria-pressed="false" title="A plain text box for S Pen handwriting">Write</button>
+<button type="button" class="ce-tb" data-a="copy">Copy</button><button type="button" class="ce-ib" data-a="more" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">&#8943;</button>
+<span class="ce-st" role="status" aria-live="polite"></span></div>
+<div class="ce-menu" role="menu" hidden><button type="button" role="menuitem" data-a="rename">Rename</button><button type="button" role="menuitem" data-a="dup">Duplicate</button><button type="button" role="menuitem" data-a="left">Move left</button><button type="button" role="menuitem" data-a="right">Move right</button><button type="button" role="menuitem" data-a="wrap">Wrap lines</button><button type="button" role="menuitem" data-a="fs-">Smaller text</button><button type="button" role="menuitem" data-a="fs+">Bigger text</button><button type="button" role="menuitem" data-a="find">Find and replace</button><button type="button" role="menuitem" data-a="reset">Start over</button><button type="button" role="menuitem" class="is-danger" data-a="del">Delete this solution</button></div>
+<div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
+<div class="ce-keys" aria-label="Code keys">${[["⇥", "tab", "Indent"], ["⇤", "untab", "Outdent"], ["(", "("], [")", ")"], ["[", "["], ["]", "]"], ["{", "{"], ["}", "}"], [":", ":"], [";", ";"], ["=", "="], ["\"", "\""], ["'", "'"], ["<", "<"], [">", ">"], ["_", "_"], ["←", "left", "Left"], ["→", "right", "Right"], ["↵", "enter", "New line"]].map((k) => `<button type="button" data-k="${esc(k[1])}"${k[2] ? ` aria-label="${k[2]}"` : ""}>${esc(k[0])}</button>`).join("")}</div></div>
+<div class="ce-split" role="separator" aria-orientation="horizontal" aria-label="Resize the assistant" tabindex="0"></div>
+<div class="ce-ai"><div class="ce-chips">${Object.keys(CE_TASKS).map((k) => `<button type="button" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-t="${k}">${CE_TASKS[k].label}</button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
+<div class="ce-log" aria-live="polite"><p class="ce-empty">Ask for the approach, a hint for the next line, or what a line does. Hints come first; the full solution only when you ask.</p></div>
+<form class="ce-ask"><label class="sr-only" for="ce-q-${esc(c.slug)}">Ask about your code</label><input id="ce-q-${esc(c.slug)}" type="text" maxlength="600" placeholder="Ask anything about this problem or your code" autocomplete="off"><button type="submit" class="btn btn-primary">Ask</button><button type="button" class="btn ce-stop" data-a="stop" hidden>Stop</button></form></div>`;
+        const $ = (s) => panel.querySelector(s);
+        const say = (t) => { const e = $(".ce-st"); if (e) e.textContent = t; };
+        const cur = () => st && st.tabs.find((t) => t.id === st.act);
+        const label = (t) => t.name || CE_LANGS[t.lang].name + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) > 0 ? " " + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) + 1) : "");
+        // ── Layout: docked on wide landscape screens, full screen otherwise ──
+        const wide = () => window.matchMedia && matchMedia("(orientation: landscape) and (min-width: 1000px)").matches;
+        const layout = () => {
+            if (closed) return;
+            const dock = wide();
+            root.classList.toggle("ce-dock", dock);
+            root.classList.toggle("ce-full", !dock);
+            if (dock && mode === "problem") setView("code");
+            const vv = window.visualViewport;
+            // The on-screen keyboard: the panel ends where the visible part of the screen ends, so the line being typed stays in view
+            if (vv) { panel.style.setProperty("--ce-vh", Math.round(vv.height) + "px"); panel.style.setProperty("--ce-vt", Math.round(vv.offsetTop) + "px"); }
+            if (view) view.requestMeasure();
+        };
+        const setView = (v) => {
+            mode = v;
+            panel.dataset.view = v;
+            panel.querySelectorAll(".ce-views [data-view]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === v)));
+            root.classList.toggle("ce-peek", v === "problem" && !wide());
+            if (v === "code" && view) view.requestMeasure();
+        };
+        const fab = document.createElement("button");
+        fab.type = "button";
+        fab.className = "ce-fab";
+        fab.hidden = true;
+        fab.textContent = "Back to code";
+        fab.addEventListener("click", () => setView("code"));
+        // ── Storing ──
+        const merged = (doc, sent, del, snap) => {
+            const S = snap || st, d = ceClean(doc), out = [], mine = new Set(S.tabs.map((t) => t.id));
+            // Tabs edited here win; tabs only the other copy has (another open tab, or a sync) are kept
+            S.tabs.forEach((t) => { const o = d.tabs.find((x) => x.id === t.id); out.push(!o || sent.has(t.id) || t.t >= o.t ? t : o); });
+            d.tabs.forEach((o) => { if (!mine.has(o.id) && !del.has(o.id)) out.push(o); });
+            return { v: 1, act: S.act, tabs: out.slice(0, CE_MAX) };
+        };
+        // Locking: the last edits are written with the key before it is dropped
+        const flushWith = async (k) => {
+            clearTimeout(tSave); tSave = 0;
+            if (!st || !k || (!dirty.size && !gone.size)) return;
+            const snap = { act: st.act, tabs: st.tabs.map((t) => Object.assign({}, t)) }, sent = new Set(dirty), del = new Set(gone); // the page forgets them right after this
+            const raw = load(key, null);
+            let doc = null;
+            if (raw && raw.iv && raw.ct) { try { doc = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(raw.iv) }, k, b64(raw.ct)))); } catch (e) { return; } }
+            const next = merged(doc, sent, del, snap);
+            if (!next.tabs.some((t) => t.code.trim())) { safe(() => LS.removeItem(key)); return; }
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(JSON.stringify(next)));
+            save(key, { v: 1, iv: toB64(iv), ct: toB64(ct) });
+        };
+        const persist = (now) => {
+            clearTimeout(tSave); tSave = 0;
+            if (!st || !palKey) return Promise.resolve();
+            const run = () => {
+                if (!dirty.size && !gone.size) return Promise.resolve();
+                const sent = new Set(dirty), del = new Set(gone);
+                writing = true;
+                say("Saving...");
+                return encUpdate(key, (doc) => merged(doc, sent, del), (d) => !d.tabs.some((t) => t.code.trim())).then((r) => {
+                    writing = false;
+                    if (r === null) { say("Not saved"); return; }
+                    sent.forEach((id) => dirty.delete(id)); del.forEach((id) => gone.delete(id));
+                    say("Saved");
+                }, () => { writing = false; say("Not saved"); });
+            };
+            return now ? run() : (tSave = setTimeout(run, 700), Promise.resolve());
+        };
+        (window.__saving = window.__saving || []).push(() => (tSave ? persist(true) : null));
+        const touch = (t) => { t.t = Date.now(); dirty.add(t.id); say(""); persist(); };
+        // Another open copy of this page (or a sync) saved: take its tabs that are not being edited here
+        const onWatch = async (k) => {
+            if (k !== key || writing || !st || closed) return;
+            let d;
+            try { d = ceClean(await encRead(key)); } catch (e) { return; }
+            let changedHere = false;
+            d.tabs.forEach((o) => {
+                const t = st.tabs.find((x) => x.id === o.id);
+                if (!t) { if (!gone.has(o.id) && st.tabs.length < CE_MAX) { st.tabs.push(o); changedHere = true; } return; }
+                if (o.t > t.t) {
+                    if (dirty.has(t.id)) { if (window.__toast) window.__toast("This solution also changed in another open copy of the page. The version here is kept."); return; }
+                    Object.assign(t, o); states.delete(t.id); changedHere = true;
+                    if (t.id === st.act && view) { setDoc(t.code); }
+                }
+            });
+            // A tab deleted in the other copy goes here too, unless it has unsaved work
+            if (d.tabs.length) st.tabs = st.tabs.filter((t) => { const keep = d.tabs.some((o) => o.id === t.id) || dirty.has(t.id); if (!keep) { states.delete(t.id); changedHere = true; } return keep; });
+            if (!st.tabs.length) st.tabs.push(newTab("python"));
+            if (!st.tabs.some((t) => t.id === st.act)) { st.act = st.tabs[0].id; showTab(); }
+            if (changedHere) drawTabs();
+        };
+        // ── Tabs ──
+        const newTab = (lang, code) => ({ id: ceId(), lang, name: "", code: code == null ? CE_LANGS[lang].start : code, t: Date.now() });
+        const drawTabs = () => {
+            const box = $(".ce-tabs");
+            box.innerHTML = st.tabs.map((t) => `<button type="button" role="tab" class="ce-tab" data-tab="${t.id}" aria-selected="${t.id === st.act}" title="${esc(label(t))}"><span class="ce-tab__lang" data-l="${t.lang}">${esc(CE_LANGS[t.lang].ext)}</span>${esc(clip(label(t), 22))}</button>`).join("");
+            const on = box.querySelector('[aria-selected="true"]');
+            if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+            $(".ce-lang").value = cur() ? cur().lang : "python";
+            $(".ce-add").disabled = st.tabs.length >= CE_MAX;
+        };
+        const extsFor = (lang) => [CM.lang[lang](), CM.EditorState.languageData.of(() => [{ autocomplete: CE_KW[lang].split(" ").map((w) => ({ label: w, type: "keyword" })) }])];
+        const fs = () => Math.min(24, Math.max(11, +safe(() => localStorage.getItem("ce-fs")) || (innerWidth < 600 ? 14 : 15)));
+        const wrapOn = () => { const v = safe(() => localStorage.getItem("ce-wrap")); return v ? v === "1" : innerWidth < 600; };
+        const theme = (n) => CM.EditorView.theme({ "&": { fontSize: n + "px" } });
+        const makeState = (t) => {
+            const L = CE_LANGS[t.lang];
+            return CM.EditorState.create({
+                doc: t.code,
+                extensions: [
+                    CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.highlightSpecialChars(), CM.history(), CM.foldGutter(), CM.drawSelection(), CM.dropCursor(),
+                    CM.EditorState.allowMultipleSelections.of(true), CM.indentOnInput(), CM.syntaxHighlighting(ceHl()), CM.bracketMatching(), CM.closeBrackets(),
+                    CM.autocompletion({ override: null, activateOnTyping: true, icons: false }), CM.rectangularSelection(), CM.highlightActiveLine(), CM.highlightSelectionMatches(),
+                    CM.keymap.of([...CM.closeBracketsKeymap, ...CM.defaultKeymap, ...CM.searchKeymap, ...CM.historyKeymap, ...CM.foldKeymap, ...CM.completionKeymap, CM.indentWithTab]),
+                    CM.EditorState.tabSize.of(4),
+                    unitComp.of(CM.indentUnit.of(L.unit)), comp.of(extsFor(t.lang)), wrapComp.of(wrapOn() ? CM.EditorView.lineWrapping : []), fsComp.of(theme(fs())),
+                    // Code must reach the editor as written: no capitals, corrections or spelling marks from the keyboard or handwriting
+                    CM.EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", autocomplete: "off", spellcheck: "false", "data-gramm": "false", "aria-label": L.name + " code" }),
+                    CM.EditorView.clipboardInputFilter ? CM.EditorView.clipboardInputFilter.of((txt) => ceNorm(txt)) : [],
+                    hintField,
+                    CM.EditorView.updateListener.of(onUpdate),
+                ],
+            });
+        };
+        let hlStyle = null;
+        const ceHl = () => hlStyle || (hlStyle = CM.HighlightStyle.define([
+            { tag: CM.tags.keyword, color: "var(--ce-kw)" }, { tag: [CM.tags.controlKeyword, CM.tags.moduleKeyword, CM.tags.operatorKeyword], color: "var(--ce-kw)" },
+            { tag: [CM.tags.string, CM.tags.special(CM.tags.string), CM.tags.character], color: "var(--ce-str)" },
+            { tag: [CM.tags.number, CM.tags.bool, CM.tags.null, CM.tags.atom], color: "var(--ce-num)" },
+            { tag: [CM.tags.comment, CM.tags.lineComment, CM.tags.blockComment], color: "var(--ce-com)", fontStyle: "italic" },
+            { tag: [CM.tags.function(CM.tags.variableName), CM.tags.function(CM.tags.propertyName), CM.tags.definition(CM.tags.function(CM.tags.variableName))], color: "var(--ce-fn)" },
+            { tag: [CM.tags.typeName, CM.tags.className, CM.tags.namespace, CM.tags.standard(CM.tags.typeName)], color: "var(--ce-type)" },
+            { tag: [CM.tags.propertyName, CM.tags.attributeName], color: "var(--ce-prop)" },
+            { tag: [CM.tags.operator, CM.tags.punctuation, CM.tags.bracket], color: "var(--ce-op)" },
+            { tag: [CM.tags.self, CM.tags.special(CM.tags.variableName)], color: "var(--ce-self)" },
+            { tag: CM.tags.invalid, color: "var(--danger)" },
+        ]));
+        // Hints and explanations shown right under their line in the editor
+        let hintField = null, setHints = null;
+        const makeHintField = () => {
+            setHints = CM.StateEffect.define();
+            class HintW extends CM.WidgetType {
+                constructor(h) { super(); this.h = h; }
+                eq(o) { return o.h.id === this.h.id && o.h.text === this.h.text && o.h.show === this.h.show && o.h.busy === this.h.busy; }
+                toDOM() {
+                    const h = this.h, d = document.createElement("div");
+                    d.className = "ce-hint" + (h.kind === "next" ? " ce-hint--next" : "");
+                    d.dataset.hint = h.id;
+                    const head = document.createElement("div");
+                    head.className = "ce-hint__h";
+                    head.textContent = h.title + (h.by ? " · " + h.by : "");
+                    d.appendChild(head);
+                    const body = document.createElement("div");
+                    body.className = "ce-hint__b";
+                    if (h.busy && !h.text) body.textContent = "Thinking...";
+                    else if (h.kind === "next") { const p = ceParseNext(h.text); mdRender(body, p.hint || (h.busy ? "Thinking..." : "")); if (h.show && p.line) { const pre = document.createElement("pre"); pre.className = "ce-hint__line"; pre.textContent = p.line; body.appendChild(pre); } }
+                    else mdRender(body, h.text);
+                    d.appendChild(body);
+                    const row = document.createElement("div");
+                    row.className = "ce-hint__row";
+                    const btn = (a, t) => { const b = document.createElement("button"); b.type = "button"; b.dataset.h = a; b.textContent = t; row.appendChild(b); };
+                    if (!h.busy && h.kind === "next" && ceParseNext(h.text).line) { if (!h.show) btn("show", "Show the line"); else btn("insert", "Insert it"); }
+                    if (!h.busy && h.kind === "next") btn("again", "Next hint");
+                    btn("x", h.busy ? "Stop" : "Close");
+                    d.appendChild(row);
+                    return d;
+                }
+                ignoreEvent() { return true; }
+            }
+            hintField = CM.StateField.define({
+                create: () => ({ list: [], deco: CM.Decoration.none }),
+                update(v, tr) {
+                    let list = v.list;
+                    if (tr.docChanged) list = list.map((h) => Object.assign({}, h, { pos: tr.changes.mapPos(h.pos, 1) }));
+                    for (const e of tr.effects) if (e.is(setHints)) list = e.value;
+                    if (list === v.list && !tr.docChanged) return v;
+                    const deco = CM.Decoration.set(list.filter((h) => h.pos <= tr.state.doc.length).map((h) => CM.Decoration.widget({ widget: new HintW(h), block: true, side: 1 }).range(tr.state.doc.lineAt(h.pos).to)), true);
+                    return { list, deco };
+                },
+                provide: (f) => CM.EditorView.decorations.from(f, (v) => v.deco),
+            });
+        };
+        const hints = () => (view ? view.state.field(hintField).list : []);
+        const putHints = (list) => { if (view) view.dispatch({ effects: setHints.of(list) }); };
+        const setDoc = (code) => { if (!view) return; const keep = Math.min(view.state.selection.main.head, code.length); view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: code }, selection: { anchor: keep } }); };
+        // Text that came in by handwriting or a keyboard's suggestions: straight quotes, plain spaces (after composing ends)
+        let fixQ = [];
+        const onUpdate = (u) => {
+            if (!u.docChanged) { if (u.selectionSet) status(); return; }
+            const t = cur();
+            if (!t || u.state !== view.state) return;
+            u.changes.iterChanges((a, b, from, to, ins) => { if (/[   ​-‍﻿‘’‚′“”„″]/.test(ins.toString())) fixQ.push([from, to]); });
+            if (fixQ.length) setTimeout(fixNow, 0);
+            const code = u.state.doc.toString();
+            if (code.length > CE_CODE_MAX) { say("Too long to save: keep a solution under 200 KB."); return; }
+            if (code !== t.code) { t.code = code; touch(t); }
+            status();
+            if (coach) coachSoon(u);
+        };
+        const fixNow = () => {
+            if (!view || view.composing || !fixQ.length) { if (fixQ.length) setTimeout(fixNow, 300); return; }
+            const len = view.state.doc.length, changes = [];
+            fixQ.forEach(([a, b]) => { a = Math.min(a, len); b = Math.min(b, len); const s = view.state.sliceDoc(a, b), n = ceNorm(s); if (n !== s) changes.push({ from: a, to: b, insert: n }); });
+            fixQ = [];
+            if (changes.length) { try { view.dispatch({ changes, userEvent: "input.fix" }); } catch (e) { /* overlapping ranges: leave them */ } }
+        };
+        const status = () => {
+            if (!view) return;
+            const h = view.state.selection.main.head, l = view.state.doc.lineAt(h);
+            const s = $(".ce-st");
+            if (s && !/Sav|Not saved|Too long/.test(s.textContent)) s.textContent = "Ln " + l.number + ", Col " + (h - l.from + 1);
+        };
+        const showTab = () => {
+            const t = cur();
+            if (!t || !view) return;
+            view.setState(states.get(t.id) || makeState(t));
+            if (writeMode) $(".ce-ta").value = t.code;
+            drawTabs();
+            status();
+        };
+        const keepState = () => { const t = cur(); if (t && view) states.set(t.id, view.state); };
+        const switchTo = (id) => { if (!st.tabs.some((t) => t.id === id) || id === st.act) return; keepState(); st.act = id; dirty.add(id); persist(); showTab(); if (!coarse()) view.focus(); };
+        const addTab = (lang, code) => {
+            if (st.tabs.length >= CE_MAX) { if (window.__toast) window.__toast("You can keep up to " + CE_MAX + " solutions for one problem."); return null; }
+            keepState();
+            const t = newTab(lang, code);
+            st.tabs.push(t); st.act = t.id; touch(t);
+            showTab();
+            return t;
+        };
+        const isStarter = (t) => !t.code.trim() || Object.values(CE_LANGS).some((L) => t.code.trim() === L.start.trim());
+        const changeLang = (lang) => {
+            const t = cur();
+            if (!t || !CE_LANGS[lang] || t.lang === lang) return;
+            if (isStarter(t)) { t.lang = lang; t.code = CE_LANGS[lang].start; states.delete(t.id); touch(t); showTab(); return; }
+            // Code already written stays in its own tab; the new language gets a new one (or an empty one of that language)
+            const empty = st.tabs.find((x) => x.lang === lang && isStarter(x));
+            if (empty) { switchTo(empty.id); if (window.__toast) window.__toast("Your " + CE_LANGS[t.lang].name + " code is kept in its tab."); return; }
+            if (addTab(lang)) { if (window.__toast) window.__toast("Your " + CE_LANGS[t.lang].name + " code is kept in its tab. Started a " + CE_LANGS[lang].name + " one."); }
+            else $(".ce-lang").value = t.lang;
+        };
+        // ── Handwriting box: a plain text field, which S Pen handwriting and keyboard handwriting fill most reliably ──
+        const setWrite = (on) => {
+            writeMode = on;
+            const ta = $(".ce-ta"), t = cur();
+            $('[data-a="write"]').setAttribute("aria-pressed", String(on));
+            panel.classList.toggle("is-write", on);
+            if (on) { ta.hidden = false; ta.value = t ? t.code : ""; ta.style.fontSize = fs() + "px"; const h = view ? view.state.selection.main.head : 0; ta.focus({ preventScroll: true }); try { ta.setSelectionRange(h, h); } catch (e) { /* hidden */ } }
+            else { ta.hidden = true; if (view && t && view.state.doc.toString() !== t.code) setDoc(t.code); if (view && !coarse()) view.focus(); }
+        };
+        let taT = 0;
+        const taSync = () => {
+            const ta = $(".ce-ta"), t = cur();
+            if (!t) return;
+            const v = ceNorm(ta.value);
+            if (v !== ta.value) { const p = ta.selectionStart; ta.value = v; try { ta.setSelectionRange(p, p); } catch (e) { /* gone */ } }
+            if (v.length > CE_CODE_MAX) { say("Too long to save: keep a solution under 200 KB."); return; }
+            if (v !== t.code) { t.code = v; states.delete(t.id); touch(t); if (view) view.setState(makeState(t)); }
+        };
+        // ── Keys for touch screens (no Tab or brackets on most on-screen keyboards) ──
+        const keyPress = (k) => {
+            if (writeMode) {
+                const ta = $(".ce-ta"), a = ta.selectionStart, b = ta.selectionEnd, u = CE_LANGS[cur().lang].unit;
+                const put = (s, caret) => { ta.setRangeText(s, a, b, "end"); if (caret != null) ta.setSelectionRange(a + caret, a + caret); taSync(); };
+                if (k === "tab") put(u); else if (k === "untab") { const ls = ta.value.lastIndexOf("\n", a - 1) + 1; if (ta.value.startsWith(u, ls)) { ta.setRangeText("", ls, ls + u.length, "preserve"); taSync(); } }
+                else if (k === "left" || k === "right") { const p = Math.max(0, Math.min(ta.value.length, a + (k === "left" ? -1 : 1))); ta.setSelectionRange(p, p); }
+                else if (k === "enter") { const ls = ta.value.lastIndexOf("\n", a - 1) + 1, ind = (ta.value.slice(ls, a).match(/^[ \t]*/) || [""])[0]; put("\n" + ind); }
+                else put(k);
+                ta.focus({ preventScroll: true });
+                return;
+            }
+            if (!view) return;
+            const C = CM;
+            if (k === "tab") C.indentMore(view); else if (k === "untab") C.indentLess(view);
+            else if (k === "left" || k === "right") { const h = view.state.selection.main.head, p = Math.max(0, Math.min(view.state.doc.length, h + (k === "left" ? -1 : 1))); view.dispatch({ selection: { anchor: p }, scrollIntoView: true }); }
+            else if (k === "enter") { const cmd = C.defaultKeymap.find((x) => x.key === "Enter"); if (cmd) cmd.run(view); }
+            else view.dispatch(view.state.replaceSelection(k), { userEvent: "input.type", scrollIntoView: true });
+            view.focus();
+        };
+        // ── The assistant ──
+        const ctx = (task, extra) => {
+            const t = cur(), L = CE_LANGS[t.lang].name, code = t.code.slice(0, 9000);
+            const h = view ? view.state.selection.main.head : 0, ln = view ? view.state.doc.lineAt(h) : { number: 1, text: "" };
+            const x = { L, line: ln.number, lineText: ln.text };
+            const prob = ceProblem(main);
+            const ask = typeof task === "string" ? task : task.ask(x);
+            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n\nMy ${L} code (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_STYLE}` };
+        };
+        const log = $(".ce-log");
+        const addEntry = (title) => {
+            const e = document.createElement("div");
+            e.className = "ce-msg";
+            e.innerHTML = `<p class="ce-msg__h"></p><div class="ce-msg__b"><p class="ce-wait">Thinking...</p></div><div class="ce-msg__row"><button type="button" data-m="copy">Copy</button></div>`;
+            e.querySelector(".ce-msg__h").textContent = title;
+            const empty = log.querySelector(".ce-empty");
+            if (empty) empty.remove();
+            log.appendChild(e);
+            while (log.children.length > 30) log.firstElementChild.remove();
+            log.scrollTop = log.scrollHeight;
+            return e;
+        };
+        const running = (on) => { panel.querySelectorAll(".ce-chip[data-t], .ce-ask [type=submit]").forEach((b) => { b.disabled = on; }); $(".ce-stop").hidden = !on; };
+        const noKey = (e, bad) => {
+            const b = e.querySelector(".ce-msg__b");
+            b.innerHTML = "";
+            const p = document.createElement("p");
+            p.textContent = (bad ? bad + " " : "") + "The assistant needs a free Groq or Gemini key, the same one Ask AI uses.";
+            const k = document.createElement("button");
+            k.type = "button"; k.className = "btn btn-primary"; k.dataset.m = "keys"; k.textContent = "Add a key";
+            b.append(p, k);
+        };
+        const askPanel = async (task, title, extra) => {
+            if (!cur()) return;
+            if (aiCtl) aiCtl.abort();
+            const ctl = aiCtl = new AbortController();
+            const { prompt } = ctx(task, extra);
+            const e = addEntry(title);
+            if (mode === "code" && !wide()) setView("ai");
+            running(true);
+            let raf = 0, live = "";
+            const draw = () => { raf = 0; const b = e.querySelector(".ce-msg__b"); if (!live) return; mdRender(b, live); b.classList.add("is-live"); };
+            const r = await window.__aiStream(prompt, { signal: ctl.signal, onPart: (t) => { live = t; if (!raf) raf = requestAnimationFrame(draw); }, onStatus: (s) => { const w = e.querySelector(".ce-wait"); if (w) w.textContent = s; } });
+            if (raf) cancelAnimationFrame(raf);
+            if (ctl !== aiCtl) { if (!r.text) e.remove(); return; }
+            aiCtl = null; running(false);
+            const b = e.querySelector(".ce-msg__b");
+            b.classList.remove("is-live");
+            if (r.stop) { if (live) { mdRender(b, live); e.dataset.text = live; } else e.remove(); return; }
+            if (r.msg === "nokey") return noKey(e, r.bad);
+            if (!r.text) { b.innerHTML = ""; const p = document.createElement("p"); p.className = "ce-err"; p.textContent = r.msg || "No answer."; b.appendChild(p); return; }
+            mdRender(b, r.text);
+            e.dataset.text = r.text;
+            const h = e.querySelector(".ce-msg__h"); h.textContent = title + " · " + r.by;
+            if (r.msg) { const p = document.createElement("p"); p.className = "ce-err"; p.textContent = r.msg; b.appendChild(p); }
+            e.scrollIntoView({ block: "nearest" });
+        };
+        // A hint or explanation on one line, drawn under that line
+        const askLine = async (kind, auto) => {
+            const t = cur();
+            if (!t || !view) return;
+            if (writeMode) setWrite(false);
+            if (lineCtl) lineCtl.abort();
+            const ctl = lineCtl = new AbortController();
+            const h = view.state.selection.main.head, ln = view.state.doc.lineAt(h);
+            const task = CE_TASKS[kind === "next" ? "next" : "line"];
+            const { prompt } = ctx(task);
+            const id = "h" + Date.now().toString(36);
+            const hint = { id, kind, pos: ln.from, title: kind === "next" ? "Hint for the next line" : "Line " + ln.number, text: "", busy: 1, show: 0, by: "" };
+            putHints(hints().filter((x) => x.kind !== kind || !auto).filter((x) => x.pos !== ln.from || x.kind !== kind).concat(hint).slice(-6));
+            const upd = (o) => { const list = hints().map((x) => (x.id === id ? Object.assign({}, x, o) : x)); if (list.some((x) => x.id === id)) putHints(list); };
+            let raf = 0, live = "";
+            const r = await window.__aiStream(prompt, { signal: ctl.signal, onPart: (tx, by) => { live = tx; if (!raf) raf = requestAnimationFrame(() => { raf = 0; upd({ text: live, by }); }); } });
+            if (raf) cancelAnimationFrame(raf);
+            if (ctl !== lineCtl) return;
+            lineCtl = null;
+            if (r.stop) { putHints(hints().filter((x) => x.id !== id)); return; }
+            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); return noKey(addEntry(task.label), r.bad); }
+            upd({ text: r.text || r.msg || "No answer.", by: r.by || "", busy: 0 });
+        };
+        const onHintClick = (e) => {
+            const b = e.target.closest("[data-h]"), d = e.target.closest(".ce-hint");
+            if (!b || !d || !view) return;
+            e.preventDefault();
+            const id = d.dataset.hint, h = hints().find((x) => x.id === id);
+            if (!h) return;
+            const a = b.dataset.h;
+            if (a === "x") { if (h.busy && lineCtl) { lineCtl.abort(); lineCtl = null; } putHints(hints().filter((x) => x.id !== id)); }
+            else if (a === "show") putHints(hints().map((x) => (x.id === id ? Object.assign({}, x, { show: 1 }) : x)));
+            else if (a === "insert") {
+                const line = ceParseNext(h.text).line, at = view.state.doc.lineAt(Math.min(h.pos, view.state.doc.length));
+                view.dispatch({ changes: { from: at.to, insert: "\n" + line }, selection: { anchor: at.to + 1 + line.length }, userEvent: "input.paste", scrollIntoView: true });
+                putHints(hints().filter((x) => x.id !== id));
+                view.focus();
+            } else if (a === "again") { putHints(hints().filter((x) => x.id !== id)); askLine("next"); }
+        };
+        // Line by line: after a new line and a short pause, a hint for the next one (at most every 20 s)
+        const coachSoon = (u) => {
+            clearTimeout(coachT);
+            const typedEnter = u.transactions.some((tr) => { if (!tr.isUserEvent("input")) return false; let s = ""; tr.changes.iterChanges((a, b, c2, d2, ins) => { s += ins.toString(); }); return s.includes("\n"); });
+            if (!typedEnter) return;
+            coachT = setTimeout(() => { if (!coach || closed || lineCtl || Date.now() - coachLast < 20000 || document.visibilityState !== "visible") return; coachLast = Date.now(); askLine("next", true); }, 2500);
+        };
+        // ── Opening and closing ──
+        const open = async (focus) => {
+            if (!closed) return;
+            if (ceNow && ceNow !== api) ceNow.close();
+            closed = false; ceNow = api;
+            if (!panel.isConnected) document.body.append(panel, fab);
+            panel.hidden = false;
+            root.classList.add("ce-on");
+            safe(() => localStorage.setItem("ce-open", "1"));
+            const w = +safe(() => localStorage.getItem("ce-w"));
+            if (w) root.style.setProperty("--ce-w", Math.min(Math.max(w, 380), Math.round(innerWidth * 0.72)) + "px");
+            const ah = +safe(() => localStorage.getItem("ce-ai-h"));
+            if (ah) panel.style.setProperty("--ce-ai-h", Math.min(Math.max(ah, 15), 80) + "%");
+            setView("code");
+            layout();
+            window.dispatchEvent(new Event("resize"));
+            unwatch = LS.watch ? LS.watch(onWatch) : null;
+            try { CM = await cmLoad(); }
+            catch (e) { failed = "load"; $(".ce-ed").innerHTML = '<p class="ce-load">The editor could not load. Check your connection, or save this book for offline use while online. The Write box still works.</p>'; }
+            if (closed) return;
+            let doc = null;
+            try { doc = await encRead(key); } catch (e) { $(".ce-ed").innerHTML = '<p class="ce-load">Your code for this problem was saved under a different password, so it can\'t be opened here. Nothing was changed.</p>'; panel.classList.add("is-bad"); return; }
+            if (closed) return;
+            st = ceClean(doc);
+            if (!st.tabs.length) { const t = newTab(safe(() => localStorage.getItem("ce-lang")) in CE_LANGS ? localStorage.getItem("ce-lang") : "python"); st.tabs.push(t); st.act = t.id; }
+            if (!CM) { drawTabs(); setWrite(true); return; }
+            comp = new CM.Compartment(); wrapComp = new CM.Compartment(); unitComp = new CM.Compartment(); fsComp = new CM.Compartment();
+            makeHintField();
+            const ed = $(".ce-ed");
+            ed.innerHTML = "";
+            view = new CM.EditorView({ parent: ed, state: makeState(cur()) });
+            view.dom.addEventListener("click", onHintClick);
+            view.dom.addEventListener("pointerdown", (e) => { if (e.target.closest && e.target.closest(".ce-hint button")) e.preventDefault(); });
+            drawTabs(); status();
+            if (focus && !coarse()) view.focus();
+        };
+        const close = (keepPref) => {
+            if (closed) return;
+            persist(true);
+            keepState();
+            if (aiCtl) aiCtl.abort(); if (lineCtl) lineCtl.abort(); aiCtl = lineCtl = null;
+            clearTimeout(coachT);
+            closed = true; if (ceNow === api) ceNow = null;
+            panel.hidden = true; fab.hidden = true;
+            root.classList.remove("ce-on", "ce-dock", "ce-full", "ce-peek");
+            if (!keepPref) safe(() => localStorage.removeItem("ce-open"));
+            if (unwatch) { unwatch(); unwatch = null; }
+            window.dispatchEvent(new Event("resize"));
+            const b = main.querySelector(".ce-open");
+            if (b) b.focus({ preventScroll: true });
+        };
+        // Lock: save what is pending while the key still works, then forget the code
+        const wipe = () => {
+            clearTimeout(tSave); tSave = 0; // flushWith already wrote it
+            close(true);
+            if (view) { view.destroy(); view = null; }
+            states.clear(); st = null; dirty.clear(); gone.clear();
+            panel.remove(); fab.remove();
+        };
+        const api = { open, close, wipe, panel, get state() { return st; }, get view() { return view; }, setWrite, keyPress, askLine, askPanel, persist, switchTo, changeLang };
+        window.__code.open = (f) => open(f); window.__code.close = () => close(); window.__code.now = () => api;
+        lockHooks.add(wipe);
+        preLock.add((k) => { keepState(); flushWith(k).catch(() => {}); });
+        // ── Events ──
+        panel.addEventListener("click", (e) => {
+            const v = e.target.closest(".ce-views [data-view]");
+            if (v) { setView(v.dataset.view); if (v.dataset.view === "problem") fab.hidden = false; return; }
+            const tab = e.target.closest("[data-tab]");
+            if (tab) { switchTo(tab.dataset.tab); return; }
+            const k = e.target.closest("[data-k]");
+            if (k) { keyPress(k.dataset.k); return; }
+            const ch = e.target.closest("[data-t]");
+            if (ch) {
+                const k2 = ch.dataset.t;
+                if (CE_TASKS[k2].inline) return askLine(k2 === "next" ? "next" : "line");
+                if (k2 === "answer" && !window.confirm("Show a full solution? Trying with a hint first usually sticks better.")) return;
+                return askPanel(CE_TASKS[k2], CE_TASKS[k2].label);
+            }
+            const m = e.target.closest("[data-m]");
+            if (m) {
+                if (m.dataset.m === "copy") { const box = m.closest(".ce-msg"); const t = box && (box.dataset.text ? mdPlain(box.dataset.text) : ""); if (t && navigator.clipboard) navigator.clipboard.writeText(t).then(() => { m.textContent = "Copied"; setTimeout(() => { m.textContent = "Copy"; }, 1200); }, () => {}); }
+                else if (m.dataset.m === "keys" && window.__aiKeys) window.__aiKeys();
+                return;
+            }
+            const b = e.target.closest("[data-a]");
+            if (!b) return;
+            const a = b.dataset.a, t = cur(), menu = $(".ce-menu");
+            if (a !== "more" && !menu.hidden) { menu.hidden = true; $('[data-a="more"]').setAttribute("aria-expanded", "false"); }
+            if (a === "close") close();
+            else if (a === "stop") { if (aiCtl) aiCtl.abort(); }
+            else if (a === "coach") { coach = !coach; b.setAttribute("aria-pressed", String(coach)); b.textContent = "Line by line: " + (coach ? "on" : "off"); if (coach && window.__toast) window.__toast("After each new line, a hint for the next one shows under it."); }
+            else if (!st || !t) return;
+            else if (a === "add") addTab($(".ce-lang").value in CE_LANGS ? $(".ce-lang").value : t.lang);
+            else if (a === "undo" && view) { CM.undo(view); view.focus(); }
+            else if (a === "redo" && view) { CM.redo(view); view.focus(); }
+            else if (a === "write") setWrite(!writeMode);
+            else if (a === "copy") { if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.code).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
+            else if (a === "more") { menu.hidden = !menu.hidden; b.setAttribute("aria-expanded", String(!menu.hidden)); if (!menu.hidden) { const w = menu.querySelector('[data-a="wrap"]'); w.textContent = (wrapOn() ? "Don't wrap" : "Wrap") + " lines"; menu.querySelector('[data-a="left"]').disabled = st.tabs[0] === t; menu.querySelector('[data-a="right"]').disabled = st.tabs[st.tabs.length - 1] === t; menu.querySelector('[data-a="dup"]').disabled = st.tabs.length >= CE_MAX; } }
+            else if (a === "rename") { const n = window.prompt("Name this solution", label(t)); if (n != null) { t.name = n.replace(/\s+/g, " ").trim().slice(0, 40); if (t.name === CE_LANGS[t.lang].name) t.name = ""; touch(t); drawTabs(); } }
+            else if (a === "dup") { const n = addTab(t.lang, t.code); if (n) { n.name = clip((label(t) + " copy"), 40); drawTabs(); } }
+            else if (a === "left" || a === "right") { const i = st.tabs.indexOf(t), j = i + (a === "left" ? -1 : 1); if (j >= 0 && j < st.tabs.length) { st.tabs.splice(i, 1); st.tabs.splice(j, 0, t); touch(t); drawTabs(); } }
+            else if (a === "wrap") { safe(() => localStorage.setItem("ce-wrap", wrapOn() ? "0" : "1")); states.clear(); if (view) view.dispatch({ effects: wrapComp.reconfigure(wrapOn() ? CM.EditorView.lineWrapping : []) }); $(".ce-ta").setAttribute("wrap", wrapOn() ? "soft" : "off"); }
+            else if (a === "fs-" || a === "fs+") { const n = Math.min(24, Math.max(11, fs() + (a === "fs+" ? 1 : -1))); safe(() => localStorage.setItem("ce-fs", String(n))); states.clear(); if (view) view.dispatch({ effects: fsComp.reconfigure(theme(n)) }); $(".ce-ta").style.fontSize = n + "px"; }
+            else if (a === "find" && view) { CM.openSearchPanel(view); }
+            else if (a === "reset") { if (isStarter(t) || window.confirm("Start this solution over? Its code is cleared (Undo brings it back).")) { if (view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: CE_LANGS[t.lang].start }, userEvent: "delete" }); else { t.code = CE_LANGS[t.lang].start; touch(t); } } }
+            else if (a === "del") {
+                if (!isStarter(t) && !window.confirm("Delete “" + label(t) + "”? Its code can't be brought back.")) return;
+                const i = st.tabs.indexOf(t);
+                st.tabs.splice(i, 1); states.delete(t.id); gone.add(t.id); dirty.delete(t.id);
+                if (!st.tabs.length) { const n = newTab(t.lang); st.tabs.push(n); dirty.add(n.id); }
+                st.act = st.tabs[Math.max(0, i - 1)].id;
+                persist(); showTab();
+                if (window.__toast) window.__toast("Solution deleted.");
+            }
+        });
+        // Keys on the bar must not take focus away from the editor, or the on-screen keyboard would close
+        panel.addEventListener("pointerdown", (e) => { if (e.target.closest(".ce-keys button, .ce-tools .ce-ib")) e.preventDefault(); });
+        panel.addEventListener("change", (e) => { if (e.target.classList.contains("ce-lang")) { safe(() => localStorage.setItem("ce-lang", e.target.value)); changeLang(e.target.value); } });
+        panel.addEventListener("submit", (e) => { e.preventDefault(); const i = panel.querySelector(".ce-ask input"), v = i.value.trim(); if (!v) return; i.value = ""; askPanel(v, "You asked: " + clip(v, 50)); });
+        panel.querySelector(".ce-ta").addEventListener("input", () => { clearTimeout(taT); taT = setTimeout(taSync, 250); });
+        panel.querySelector(".ce-ta").addEventListener("blur", () => { clearTimeout(taT); taSync(); });
+        panel.querySelector(".ce-ta").addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keyPress(e.shiftKey ? "untab" : "tab"); } });
+        panel.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && !e.defaultPrevented) {
+                if (!$(".ce-menu").hidden) { $(".ce-menu").hidden = true; return; }
+                if (view && e.target.closest && e.target.closest(".cm-editor") && (document.querySelector(".cm-tooltip-autocomplete") || panel.querySelector(".cm-search"))) return; // closing the suggestions or search first
+                e.stopPropagation(); close();
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); persist(true); }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i" && e.shiftKey) { e.preventDefault(); askLine("line"); }
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && e.shiftKey) { e.preventDefault(); askLine("next"); }
+        });
+        // Resizing: the editor's width (docked) and the assistant's height
+        const drag = (el, fn, done) => {
+            el.addEventListener("pointerdown", (e) => {
+                e.preventDefault();
+                try { el.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+                const mv = (ev) => fn(ev), up = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); done(); if (view) view.requestMeasure(); window.dispatchEvent(new Event("resize")); };
+                el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+            });
+        };
+        drag($(".ce-grip"), (ev) => { const w = Math.min(Math.max(innerWidth - ev.clientX, 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px"); }, () => { const w = parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10); if (w) safe(() => localStorage.setItem("ce-w", String(w))); });
+        drag($(".ce-split"), (ev) => { const r = panel.getBoundingClientRect(); const pct = Math.min(80, Math.max(15, Math.round(100 * (r.bottom - ev.clientY) / Math.max(1, r.height)))); panel.style.setProperty("--ce-ai-h", pct + "%"); }, () => { const v = parseInt(panel.style.getPropertyValue("--ce-ai-h"), 10); if (v) safe(() => localStorage.setItem("ce-ai-h", String(v))); });
+        $(".ce-grip").addEventListener("keydown", (e) => { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); const w = Math.min(Math.max((parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10) || innerWidth / 2) + (e.key === "ArrowLeft" ? 24 : -24), 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px"); safe(() => localStorage.setItem("ce-w", String(w))); window.dispatchEvent(new Event("resize")); });
+        window.addEventListener("resize", () => { if (!closed) layout(); });
+        if (window.visualViewport) { window.visualViewport.addEventListener("resize", () => { if (!closed) layout(); }); window.visualViewport.addEventListener("scroll", () => { if (!closed) layout(); }); }
+        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && tSave) persist(true); });
+        window.addEventListener("pagehide", () => { if (tSave) persist(true); });
+        window.addEventListener("ai-keys", () => { const last = log.querySelector(".ce-msg:last-child [data-m=keys]"); if (last) last.closest(".ce-msg").remove(); });
+        // The button on the problem page, and the editor stays open from one problem to the next
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "lib-tool ce-open";
+        btn.innerHTML = '<span aria-hidden="true">&lt;/&gt;</span> Code editor';
+        btn.addEventListener("click", () => (closed ? open(true) : close()));
+        api.btn = btn;
+        const start = () => { if (safe(() => localStorage.getItem("ce-open")) === "1") open(false); };
+        if (document.prerendering) document.addEventListener("prerenderingchange", start, { once: true }); else start();
+        return api;
     };
     const IMG_OK = /^data:image\/png;base64,[A-Za-z0-9+\/=]{20,260000}$/;
     const ccKey = (book) => "ccards:" + book;
@@ -4275,6 +4922,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             } else if (k.startsWith("ncnote:")) {
                 const book = k.slice(7), doc = await encSafe(k);
                 if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = "/locked/" + book + "/" + slug + "/"; const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); });
+            } else if (k.startsWith("ncode:")) {
+                const m2 = k.match(/^ncode:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
+                if (doc) ceClean(doc).tabs.forEach((t) => { if (t.code.trim()) out.push({ kind: "Code", text: t.code.slice(0, 4000), note: (t.name || CE_LANGS[t.lang].name), page: nameOf("/locked/" + m2[1] + "/" + m2[2] + "/"), href: "/locked/" + m2[1] + "/" + m2[2] + "/" }); });
             } else if (k.startsWith("ink:")) {
                 const p = k.slice(4), doc = await encSafe(k);
                 const ro = p.startsWith("/locked/rough/"), ri = ro ? sheetOf.get(p.split("/")[3]) : null;
@@ -4968,6 +5618,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         };
         const onBarrel = (e) => {
             if (e.pointerType !== "pen" || !box.isConnected) return;
+            if (e.target && e.target.closest && e.target.closest(".ce, .ce-fab")) return; // the code editor keeps the pen for writing code
             const mine = document.documentElement.classList.contains("rp-open") === !!scr; // the rough paper's pen while it is open, the page's otherwise
             const now = performance.now();
             if (now - bLast > 1500) bPrev = false; // the pen went out of range with the button down
@@ -5602,6 +6253,57 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (aiAnyKey()) { aiAsk(); aiRun(HINT_TASKS.nudge[1], HINT_TASKS.nudge[0]); }
             else aiSetup("");
         };
+        // The same keys and fallback chain for other tools (the code editor's assistant). Streams through onPart(text so far);
+        // resolves { text, by, msg, cut }. No key: { msg: "nokey" }. A stopped request resolves { stop: true }
+        window.__aiReady = async () => { if (!palKey) return false; await aiLoad(); return aiAnyKey(); };
+        window.__aiKeys = async () => {
+            closeAi();
+            await aiLoad();
+            asking = { q: "", sel: null, el: null, rect: { left: innerWidth / 2, width: 0, top: 80, bottom: 80 }, hint: 1, keysOnly: 1 };
+            asking.canPaste = false;
+            ai.hidden = false;
+            aiSetup(aiStale.length ? "Your saved key was locked with an older library password. Paste it again." : "Add a free Groq or Gemini key. It stays on this device, locked with your library password.");
+        };
+        window.__aiStream = async (prompt, opt) => {
+            opt = opt || {};
+            const signal = opt.signal || new AbortController().signal;
+            if (!palKey) return { msg: "Unlock the library first." };
+            if (!aiAnyKey()) await aiLoad();
+            if (!aiAnyKey()) return { msg: "nokey" };
+            const ctl = { signal };
+            const chain = [];
+            if (aiKeyOf("groq")) { const ms = await groqModels(signal); ms.forEach((m) => chain.push({ p: "groq", m, id: "groq:" + m })); }
+            if (aiKeyOf("gemini")) chain.push({ p: "gemini", id: "gemini" });
+            let todo = chain.filter((a) => !cooled(a.id));
+            if (!todo.length) todo = chain;
+            let limitMs = 0, lastKind = "", off = "";
+            const bad = [];
+            for (const at of todo) {
+                if (bad.includes(at.p)) continue;
+                if (signal.aborted) return { stop: true };
+                const by = AI_P[at.p].name + (at.m ? " " + at.m.split("/").pop() : "");
+                if (opt.onStatus) opt.onStatus("Thinking... (" + AI_P[at.p].name + ")");
+                try { return { text: aiClean(await aiCall(at, prompt, ctl, (t) => { if (!signal.aborted && opt.onPart) opt.onPart(t, by); })), by }; }
+                catch (e) {
+                    if (e.kind === "stop" || signal.aborted) return { stop: true };
+                    if (e.kind === "cut" && e.text) return { text: aiClean(e.text), by, cut: true, msg: "The connection broke before the answer finished, so this is what arrived." };
+                    if (opt.onPart) opt.onPart("", by); // a half answer from a provider that failed is dropped
+                    lastKind = e.kind;
+                    if (e.kind === "auth") { bad.push(at.p); aiDrop(at.p); }
+                    else if (e.kind === "limit") { coolSet(at.id, e.ms); limitMs = Math.max(limitMs, e.ms); }
+                    else if (e.kind === "server" || e.kind === "slow" || e.kind === "net") coolSet(at.id, 20000);
+                    else if (e.kind === "model") coolSet(at.id, 3600000);
+                    else if (e.kind === "off") { coolSet(at.id, e.ms); off = at.p; }
+                }
+            }
+            if (bad.length && !aiAnyKey()) return { msg: "nokey", bad: bad.map((p) => AI_P[p].name).join(" and ") + " did not accept the key, so it was removed." };
+            if (off && (lastKind === "off" || !limitMs)) return { msg: AI_OFF[off] };
+            if (lastKind === "limit" || limitMs) return { msg: "The free limit is used up for now" + (limitMs >= 3600000 ? " (it resets later today)" : ", try again in about " + Math.max(1, Math.round(limitMs / 60000)) + " min") + "." };
+            if (lastKind === "net") return { msg: navigator.onLine === false ? "You're offline, so the assistant can't answer. Your code is still saved here." : "Could not reach the AI. Check your connection." };
+            if (lastKind === "slow") return { msg: "That took too long. Try again." };
+            if (lastKind === "blocked") return { msg: "The AI declined to answer that." };
+            return { msg: "The AI could not answer. Try again soon." };
+        };
         async function groqModels(signal) {
             try { const c = JSON.parse(localStorage.getItem("ai-groq-models") || "null"); if (c && Array.isArray(c.list) && c.list.length && Date.now() - c.at < 432e5) return c.list; } catch (e) { /* none saved */ }
             let list = GROQ_PREF.slice(0, 3);
@@ -5768,10 +6470,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 if (!(prov === "groq" ? /^gsk_[A-Za-z0-9]{20,120}$/ : /^[A-Za-z0-9_.\-]{20,200}$/).test(v)) return aiSetup(v ? "That does not look like a Groq or Gemini key. Paste only the key, with no spaces or quotes." : "Paste your key first.");
                 if (!palKey) return aiSetup("Unlock the library first: the key is stored locked with it.");
                 try { localStorage.setItem(AI_P[prov].store, await aiSeal(v)); aiMem[prov] = v; const c = coolRead(); Object.keys(c).forEach((k) => { if (k.indexOf(prov) === 0) delete c[k]; }); localStorage.setItem("ai-cool", JSON.stringify(c)); } catch (x) { return aiSetup("This browser would not save the key."); }
+                if (asking.keysOnly) { closeAi(); if (window.__toast) window.__toast("Key saved."); window.dispatchEvent(new Event("ai-keys")); return; }
                 aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); })(); }
             else if (a === "forget") { const prov = b.dataset.prov === "groq" ? "groq" : "gemini"; aiDrop(prov); aiSetup(aiAnyKey() ? AI_P[prov].name + " key removed." : "Key removed. Paste a new one to use Ask AI again."); }
             else if (a === "keys") aiSetup();
-            else if (a === "back") { aiAsk(); }
+            else if (a === "back") { if (asking.keysOnly) closeAi(); else aiAsk(); }
             else if (a === "copy") copyText(mdPlain(aiNote()), b);
             else if (a === "below" || a === "comment") {
                 if (aiCtl) return; // still writing
@@ -5965,6 +6668,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // memory (same password group only). Nothing is stored.
     let palKey = null, palSalt = "", palData = null, pal = null, palPrev = null, palOlder = null;
     const lockHooks = new Set(); // page tools that must forget what they decrypted when the library is locked
+    const preLock = new Set(); // called with the key just before it is dropped, to save what is still pending
     // Once a day, on unlock, ask the browser to keep this site's data even when the device runs low on space.
     // Chrome answers without a prompt (it says yes for an installed app or a site used often); the Data dialog shows the result
     const keepSafe = () => {
@@ -5978,7 +6682,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         } catch (e) { /* storage blocked */ }
     };
     window.__studyUnlocked = (key, salt, older) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; palOlder = typeof older === "function" ? older : null; keepSafe(); if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
-    window.__studyLocked = () => { palKey = null; palData = null; palSalt = ""; palOlder = null; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
+    window.__studyLocked = () => { const was = palKey; [...preLock].forEach((f) => { try { f(was); } catch (e) { /* already gone */ } }); palKey = null; palData = null; palSalt = ""; palOlder = null; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
     window.__paletteReady = () => !!palKey;
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
     function libData() {
@@ -6545,6 +7249,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const assets = [...document.querySelectorAll('link[rel="stylesheet"][href^="/"], link[rel="preload"][href^="/"], script[src^="/"]')].map((x) => x.getAttribute("href") || x.getAttribute("src"));
         assets.push("/vendor/markmap/d3.min.js", "/vendor/markmap/markmap-view.js");
         assets.push("/vendor/sqlite/db-worker.js", "/vendor/sqlite/sqlite3.mjs", "/vendor/sqlite/sqlite3.wasm");
+        if (/^\/locked\/neetcode/.test(location.pathname)) assets.push("/vendor/codemirror/cm.js"); // the code editor on practice problems
         const gv = (assets.find((a) => /^\/components\.js\?v=/.test(a)) || "").split("?v=")[1];
         assets.push("/glossary.json" + (gv ? "?v=" + gv : "")); // the same address glossary.load asks for
         let ok = 0, failed = 0;
@@ -7511,7 +8216,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // page group); a page under another password keeps its own key
         const m = location.pathname.match(/^\/locked\/[a-z0-9-]+\//);
         if (!m) return;
-        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k === "scratch-list" || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
+        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k.startsWith("ncode:" + m[0].split("/")[2] + ":") || k === "scratch-list" || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
         for (const name of names) {
             const v = safe(() => JSON.parse(LS.getItem(name)));
             if (!v || !v.iv || !v.ct) continue;

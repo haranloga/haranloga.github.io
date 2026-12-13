@@ -1353,7 +1353,7 @@ document.addEventListener("DOMContentLoaded", () => {
 //    moves those entries across. Older versions kept everything in
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
-    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|rough:|scratch-list$|fc-settings$)/;
+    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|rough:|scratch-list$|fc-settings$)/;
     const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
@@ -3098,6 +3098,7 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         ob.addEventListener("click", () => {
             if (window.__offlineSave) window.__offlineSave(["/locked/" + book + "/"].concat(chs.map((c) => url(c)), ["/locked/", "/locked/cheatsheet/"]), ob, "book:" + book).then(() => setTimeout(offLabel, 4200));
         });
+        if (window.__nc) window.__nc.home(wrap, book, chs);
         visit(book);
         return null;
     }
@@ -3128,6 +3129,7 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         kick.className = "bk-ckicker";
         kick.innerHTML = `<span class="nb-bar__shelf" style="--hue:${hue}">Chapter ${c.n} of ${chs.length}</span><span>${c.minutes} min read</span>`;
         h1.before(kick);
+        if (window.__nc) window.__nc.chapter(main, book, c);
         const foot = document.createElement("div");
         foot.className = "bk-foot";
         foot.innerHTML = `<label class="bk-done"><input type="checkbox"${done.has(c.slug) ? " checked" : ""}><span><b>Mark chapter done</b><small>Counts towards the book's progress and its library card.</small></span></label>
@@ -3971,6 +3973,144 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         encQ = job.catch(() => {});
         return job.catch((e) => { if (window.__toast) window.__toast(e && e.message === "KEY" ? "That was saved under a different password, so it was left as it is." : "Could not save that."); return null; });
     };
+    // ── Practice problems (a NeetCode book): tracker, re-solve schedule, approach notes, AI hints ──
+    // The problems are the book's own chapters and its sections are the patterns, so nothing about them is copied
+    // here. Progress is nc:<book> ({v, p: {slug: {t, due, s, d, r, l, g, n, ok}}}, plain: slugs are public folder
+    // names anyway). Approach notes are your own writing, so ncnote:<book> is encrypted like highlights.
+    const NC_BOOK = /^neetcode/;
+    const ncKey = (b) => "nc:" + b, ncNoteKey = (b) => "ncnote:" + b;
+    const NC_RES = { 1: "Not yet", 2: "With hints", 3: "Solved", 4: "Easy" };
+    function ncRead(book) {
+        const o = load(ncKey(book), null), p = {};
+        const src = o && typeof o === "object" && o.p && typeof o.p === "object" && !Array.isArray(o.p) ? o.p : {};
+        Object.keys(src).forEach((k) => {
+            const x = src[k];
+            if (!okSlug(k) || !x || !Number.isFinite(+x.t) || !Number.isFinite(+x.due)) return;
+            p[k] = { t: +x.t, due: +x.due, s: +x.s || 0.4, d: +x.d || 5, r: Math.max(0, +x.r || 0), l: Math.max(0, +x.l || 0), g: Math.max(1, Math.min(4, +x.g || 3)), n: Math.max(1, Math.min(9999, +x.n || 1)), ok: Number.isFinite(+x.ok) ? +x.ok : 0 };
+        });
+        return { v: 1, p };
+    }
+    const lcUrl = (slug) => "https://leetcode.com/problems/" + slug.replace(/^\d+-/, "") + "/";
+    function ncRecord(book, slug, g, now) {
+        now = now || Date.now();
+        const st = ncRead(book), prev = st.p[slug] || null;
+        const plan = window.__fsrsPlan ? window.__fsrsPlan(prev, g, now) : { s: 1, d: 5, r: 1, l: 0, t: now, due: now + 864e5 };
+        st.p[slug] = Object.assign(plan, { g, n: (prev ? prev.n : 0) + 1, ok: prev && prev.ok ? prev.ok : g >= 2 ? now : 0 });
+        save(ncKey(book), st);
+        return st.p[slug];
+    }
+    function ncForget(book, slug) { const st = ncRead(book); delete st.p[slug]; if (Object.keys(st.p).length) save(ncKey(book), st); else safe(() => LS.removeItem(ncKey(book))); }
+    const ncWhen = (due, now) => { const d = Math.round((startOfDayL(due) - startOfDayL(now)) / 864e5); return d <= 0 ? "due today" : d === 1 ? "tomorrow" : d < 31 ? "in " + d + " days" : d < 365 ? "in " + Math.round(d / 30) + " months" : "in " + Math.round(d / 365) + " years"; };
+    const startOfDayL = (t) => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
+    const ncDue = (x, now) => x && x.due <= now + 1 && startOfDayL(x.due) <= startOfDayL(now);
+    window.__nc = {
+        is: (book) => NC_BOOK.test(String(book || "")),
+        read: ncRead, record: ncRecord, forget: ncForget, lcUrl,
+        // The tracker on the book home
+        home(wrap, book, chs) {
+            if (!NC_BOOK.test(book) || !wrap || !chs.length) return;
+            const box = document.createElement("section");
+            box.className = "nc-track";
+            box.setAttribute("aria-label", "Problem tracker");
+            const anchor = wrap.querySelector(".bk-map");
+            (anchor && anchor.previousElementSibling ? anchor.previousElementSibling : wrap.lastElementChild).before(box);
+            let filter = safe(() => sessionStorage.getItem("nc-filter:" + book)) || "all";
+            const url = (c) => "/locked/" + book + "/" + c.slug + "/";
+            const draw = () => {
+                const st = ncRead(book).p, now = Date.now();
+                const solved = chs.filter((c) => st[c.slug] && st[c.slug].ok).length;
+                const due = chs.filter((c) => st[c.slug] && ncDue(st[c.slug], now));
+                const show = (c) => { const x = st[c.slug]; return filter === "todo" ? !(x && x.ok) : filter === "solved" ? !!(x && x.ok) : filter === "due" ? ncDue(x, now) : true; };
+                const groups = [];
+                chs.forEach((c) => { const g = c.group || "Problems"; let G = groups.find((x) => x.name === g); if (!G) groups.push((G = { name: g, list: [] })); G.list.push(c); });
+                const row = (c) => {
+                    const x = st[c.slug], ok = !!(x && x.ok), d = x && ncDue(x, now);
+                    return `<li class="nc-row${ok ? " is-ok" : ""}${d ? " is-due" : ""}"><button type="button" class="nc-tick" data-tick="${esc(c.slug)}" aria-pressed="${ok}" aria-label="${ok ? "Solved. Tap to clear" : "Mark solved"}: ${esc(c.title)}"></button><a class="nc-t" href="${esc(url(c))}">${esc(c.title)}</a>${x ? `<span class="nc-due" title="Last: ${esc(NC_RES[x.g])}, ${x.n} attempt${x.n === 1 ? "" : "s"}">${d ? "Re-solve today" : "Next " + ncWhen(x.due, now)}</span>` : ""}<a class="nc-lc" href="${esc(lcUrl(c.slug))}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(c.title)} on LeetCode">LeetCode</a></li>`;
+                };
+                box.innerHTML = `<div class="nc-head"><p class="bk-h">Problem tracker</p><p class="nc-sum"><b>${solved}</b> of ${chs.length} solved${due.length ? ` · <b>${due.length}</b> to re-solve today` : ""}</p></div>
+<div class="nc-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${chs.length}" aria-valuenow="${solved}" aria-label="Problems solved"><span style="width:${(100 * solved / chs.length).toFixed(1)}%"></span></div>
+<div class="nc-tools"><div class="nc-filters" role="group" aria-label="Show">${[["all", "All"], ["todo", "To do"], ["solved", "Solved"], ["due", "Re-solve (" + due.length + ")"]].map(([k, t]) => `<button type="button" class="lib-chip" data-f="${k}" aria-pressed="${filter === k}">${t}</button>`).join("")}</div>${due.length ? `<a class="lib-tool nc-go" href="${esc(url(due[0]))}">Start re-solving</a>` : ""}</div>
+<div class="nc-groups">${groups.map((G) => { const vis = G.list.filter(show); if (!vis.length) return ""; const s = G.list.filter((c) => st[c.slug] && st[c.slug].ok).length; return `<details class="nc-g"${filter !== "all" || G.list.some((c) => ncDue(st[c.slug], now)) ? " open" : ""}><summary><span class="nc-gname">${esc(G.name)}</span><span class="nc-gn">${s}/${G.list.length}</span><span class="nc-gbar"><span style="width:${(100 * s / G.list.length).toFixed(1)}%"></span></span></summary><ol class="nc-list">${vis.map(row).join("")}</ol></details>`; }).join("") || `<p class="nc-empty">${filter === "due" ? "Nothing to re-solve today." : filter === "solved" ? "None solved yet." : "All solved."}</p>`}</div>`;
+            };
+            draw();
+            box.addEventListener("click", (e) => {
+                const f = e.target.closest("[data-f]");
+                if (f) { filter = f.dataset.f; safe(() => sessionStorage.setItem("nc-filter:" + book, filter)); draw(); return; }
+                const t = e.target.closest("[data-tick]");
+                if (!t || !okSlug(t.dataset.tick)) return;
+                const x = ncRead(book).p[t.dataset.tick];
+                if (x && x.ok) { if (!window.confirm("Clear this problem's progress and re-solve schedule?")) return; ncForget(book, t.dataset.tick); }
+                else ncRecord(book, t.dataset.tick, 3);
+                const open = [...box.querySelectorAll("details[open] .nc-gname")].map((s) => s.textContent);
+                draw();
+                box.querySelectorAll("details").forEach((d) => { if (open.includes(d.querySelector(".nc-gname").textContent)) d.open = true; });
+                const again = box.querySelector(`[data-tick="${t.dataset.tick}"]`); if (again) again.focus({ preventScroll: true });
+            });
+            if (LS.watch) LS.watch((k) => { if (k === ncKey(book) && box.isConnected) draw(); }); // another tab or a sync
+        },
+        // The bar under a problem's title: LeetCode, how it went, the next re-solve, hints and your approach
+        chapter(main, book, c) {
+            if (!NC_BOOK.test(book) || !main || !c) return;
+            const h1 = main.querySelector("h1");
+            const bar = document.createElement("div");
+            bar.className = "nc-pbar";
+            (h1 || main.firstChild) ? (h1 ? h1.after(bar) : main.prepend(bar)) : main.appendChild(bar);
+            const draw = () => {
+                const x = ncRead(book).p[c.slug], now = Date.now();
+                bar.innerHTML = `<div class="nc-pbar__row"><a class="lib-tool" href="${esc(lcUrl(c.slug))}" target="_blank" rel="noopener noreferrer">Open on LeetCode</a><button type="button" class="lib-tool" data-hint>Hint</button><button type="button" class="lib-tool" data-note aria-expanded="false">My approach</button></div>
+<div class="nc-pbar__rate" role="group" aria-label="How did it go?"><span class="nc-pbar__q">${x ? `${esc(NC_RES[x.g])} last time · ${ncDue(x, now) ? "re-solve today" : "next " + ncWhen(x.due, now)}` : "How did it go?"}</span>${[1, 2, 3, 4].map((g) => `<button type="button" class="nc-r nc-r${g}" data-g="${g}">${NC_RES[g]}</button>`).join("")}</div>
+<div class="nc-note" hidden><label class="ced__l" for="nc-a">Approach</label><textarea id="nc-a" rows="4" maxlength="4000" placeholder="The idea in your own words: pattern, key observation, edge cases"></textarea><div class="nc-note__row"><label>Time <input id="nc-tc" maxlength="40" placeholder="O(n)"></label><label>Space <input id="nc-sc" maxlength="40" placeholder="O(1)"></label></div><p class="nc-note__st" role="status" aria-live="polite"></p></div>`;
+            };
+            draw();
+            let noteLoaded = false, tSave = 0;
+            const note = () => bar.querySelector(".nc-note");
+            const saveNote = () => {
+                const a = bar.querySelector("#nc-a").value.slice(0, 4000), tc = bar.querySelector("#nc-tc").value.slice(0, 40), sc = bar.querySelector("#nc-sc").value.slice(0, 40);
+                const st = bar.querySelector(".nc-note__st");
+                return encUpdate(ncNoteKey(book), (doc) => {
+                    const d = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
+                    if (a.trim() || tc.trim() || sc.trim()) d[c.slug] = { a, tc, sc, at: Date.now() }; else delete d[c.slug];
+                    return d;
+                }, (d) => !Object.keys(d).length).then((r) => { if (st && r !== null) st.textContent = "Saved"; });
+            };
+            bar.addEventListener("input", (e) => { if (!e.target.closest(".nc-note")) return; const st = bar.querySelector(".nc-note__st"); if (st) st.textContent = ""; clearTimeout(tSave); tSave = setTimeout(saveNote, 600); });
+            (window.__saving = window.__saving || []).push(() => (tSave ? (clearTimeout(tSave), tSave = 0, saveNote()) : null)); // the update banner saves a note being typed
+            bar.addEventListener("click", async (e) => {
+                const b = e.target.closest("button");
+                if (!b) return;
+                if (b.dataset.g) {
+                    const x = ncRecord(book, c.slug, +b.dataset.g);
+                    const open = !note().hidden, vals = open ? ["#nc-a", "#nc-tc", "#nc-sc"].map((s) => bar.querySelector(s).value) : null;
+                    draw();
+                    if (open) { note().hidden = false; bar.querySelector("[data-note]").setAttribute("aria-expanded", "true"); ["#nc-a", "#nc-tc", "#nc-sc"].forEach((s, i) => { bar.querySelector(s).value = vals[i]; }); }
+                    if (window.__toast) window.__toast(NC_RES[x.g] + ". You'll see it again " + ncWhen(x.due, Date.now()) + ".");
+                } else if (b.hasAttribute("data-hint")) {
+                    if (window.__askHint) window.__askHint(c.title, b);
+                } else if (b.hasAttribute("data-note")) {
+                    const n = note(), on = n.hidden;
+                    n.hidden = !on; b.setAttribute("aria-expanded", String(on));
+                    if (on && !noteLoaded) {
+                        noteLoaded = true;
+                        let doc = null, bad = false;
+                        try { doc = await encRead(ncNoteKey(book)); } catch (er) { bad = true; }
+                        const mine = doc && doc[c.slug];
+                        if (mine) { bar.querySelector("#nc-a").value = String(mine.a || ""); bar.querySelector("#nc-tc").value = String(mine.tc || ""); bar.querySelector("#nc-sc").value = String(mine.sc || ""); }
+                        if (bad) { n.querySelectorAll("textarea, input").forEach((x) => { x.disabled = true; }); n.querySelector(".nc-note__st").textContent = "Your notes for this book were saved under a different password, so they can't be opened here."; }
+                    }
+                    if (on) bar.querySelector("#nc-a").focus({ preventScroll: true });
+                }
+            });
+        },
+        // How much is due, for the library card and the tab bar
+        due: (book) => { const p = ncRead(book).p, now = Date.now(); return Object.values(p).filter((x) => ncDue(x, now)).length; },
+    };
+    // A finished mock on a problem page counts as an attempt
+    window.__ncMock = (url, res) => {
+        const m = String(url || "").match(/^\/locked\/([a-z0-9-]+)\/([a-z0-9-]+)\/$/);
+        const g = { solved: 3, hints: 2, no: 1 }[res];
+        if (!m || !g || !NC_BOOK.test(m[1])) return null;
+        return ncRecord(m[1], m[2], g);
+    };
     const IMG_OK = /^data:image\/png;base64,[A-Za-z0-9+\/=]{20,260000}$/;
     const ccKey = (book) => "ccards:" + book;
     const ccClean = (a) => (Array.isArray(a) ? a : []).filter((c) => c && typeof c.id === "string" && /^[a-z0-9]{4,10}$/.test(c.id) && typeof c.qt === "string").slice(0, 2000).map((c) => ({ id: c.id, qt: String(c.qt).slice(0, 2000), at: String(c.at || "").slice(0, 4000), img: IMG_OK.test(c.img || "") ? c.img : "", ib: c.ib === "q" ? "q" : "a", where: String(c.where || "").slice(0, 200), href: /^\/locked\/[A-Za-z0-9\/#%_.=-]*$/.test(c.href || "") ? c.href : "", ts: +c.ts || 0 }));
@@ -4083,6 +4223,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             } else if (k.startsWith("ccards:")) {
                 const doc = await encSafe(k);
                 ccClean(doc).forEach((c) => out.push({ kind: "Card", text: c.qt, note: c.at, page: c.where || "My cards", href: c.href || "" }));
+            } else if (k.startsWith("ncnote:")) {
+                const book = k.slice(7), doc = await encSafe(k);
+                if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = "/locked/" + book + "/" + slug + "/"; const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); });
             } else if (k.startsWith("ink:")) {
                 const p = k.slice(4), doc = await encSafe(k);
                 const ro = p.startsWith("/locked/rough/"), ri = ro ? sheetOf.get(p.split("/")[3]) : null;
@@ -5224,6 +5367,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         document.body.appendChild(ai);
         let asking = null, aiCtl = null, aiAns = [], aiPick = new Set();
         const AI_TASKS = { explain: ["Explain", "Explain this clearly for a learner. Give the idea first, then a short concrete example, and numbered steps if it is a process."], simple: ["Simpler", "Explain it simply, as if I am new to this, using one everyday analogy and a tiny example."], example: ["Example", "Show a worked example and walk through it step by step, with a few lines of code if it is code."], quiz: ["Quiz me", "Ask me one question about it, then on a new line give the answer."] };
+        // For a practice problem: hints that get bigger one step at a time, so the answer is only shown when asked for
+        const HINT_TASKS = {
+            nudge: ["Nudge", "Give one short hint toward the pattern or data structure that fits this problem, as a question or a pointer. Do not name the full algorithm, do not describe the steps and do not write code."],
+            more: ["Bigger hint", "Give a bigger hint: the key observation and which data structure or technique to use, and why it fits, in two or three sentences. No step-by-step solution and no code."],
+            plan: ["Show the approach", "Explain the full approach as numbered steps, then the time and space complexity. No code."],
+            code: ["Show code", "Give a clean Python solution with short comments, then the time and space complexity."],
+        };
+        const tasksNow = () => (asking && asking.hint ? HINT_TASKS : AI_TASKS);
         const closeAi = () => { if (aiCtl) aiCtl.abort(); aiCtl = null; aiLive = null; const lv = ai.querySelector(".ai-live"); if (lv) lv.remove(); if (!ai.hidden) { ai.hidden = true; asking = null; aiAns = []; aiPick = new Set(); } };
         // The answer as it streams in: drawn formatted under the earlier ones, at most once a frame; its parts can be tapped once it is complete
         let aiLive = null, liveRaf = 0;
@@ -5264,7 +5415,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ai.innerHTML = `<div class="ai-top"><p class="hl-pop__q">${esc(clip(asking.q, coarse() ? 100 : 160))}</p><button type="button" class="ai-x" data-act="close" aria-label="Close Ask AI" title="Close (Esc)">&times;</button></div>${inner}`;
         }
         function aiAsk() {
-            aiShell(`<div class="ai-chips">${Object.keys(AI_TASKS).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${AI_TASKS[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your own question</label><textarea id="ai-q" rows="2" maxlength="500" placeholder="Or ask your own question"></textarea><button type="button" class="btn btn-primary" data-act="own">Ask</button></div><div class="ai-out"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="keep">Paste on page</button><button type="button" class="btn" data-act="copy">Copy</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div></div><p class="ai-fine">Answers can be wrong. <button type="button" class="ai-link" data-act="keys">Keys</button></p>`);
+            const TK = tasksNow();
+            aiShell(`<div class="ai-chips">${Object.keys(TK).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${TK[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your own question</label><textarea id="ai-q" rows="2" maxlength="500" placeholder="Or ask your own question"></textarea><button type="button" class="btn btn-primary" data-act="own">Ask</button></div><div class="ai-out"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="keep">Paste on page</button><button type="button" class="btn" data-act="copy">Copy</button><button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div></div><p class="ai-fine">Answers can be wrong. <button type="button" class="ai-link" data-act="keys">Keys</button></p>`);
             aiDraw();
             reposition();
         }
@@ -5375,6 +5527,16 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (aiAnyKey()) { aiAsk(); aiRun(AI_TASKS.explain[1], AI_TASKS.explain[0]); } // one tap: the first answer starts at once
             else aiSetup(aiStale.length ? "Your saved " + aiStale.map((p) => AI_P[p].name).join(" and ") + " key was locked with an older library password, so it can't be read now. Paste it again." : "");
         }
+        // A practice problem's hints (NeetCode): the card opens on the problem's name and starts with the smallest hint
+        window.__askHint = async (title, el) => {
+            closeAi();
+            await aiLoad();
+            asking = { q: "Practice problem: " + String(title || "").slice(0, 200), sel: null, el: el || null, rect: el ? el.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 }, hint: 1 };
+            asking.canPaste = false;
+            ai.hidden = false;
+            if (aiAnyKey()) { aiAsk(); aiRun(HINT_TASKS.nudge[1], HINT_TASKS.nudge[0]); }
+            else aiSetup("");
+        };
         async function groqModels(signal) {
             try { const c = JSON.parse(localStorage.getItem("ai-groq-models") || "null"); if (c && Array.isArray(c.list) && c.list.length && Date.now() - c.at < 432e5) return c.list; } catch (e) { /* none saved */ }
             let list = GROQ_PREF.slice(0, 3);
@@ -5529,7 +5691,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const b = e.target.closest("button");
             if (!b || !asking) return;
             if (b.dataset.c) { aiColor = +b.dataset.c; try { localStorage.setItem(AI_COLOR, String(aiColor)); } catch (x) { /* storage blocked */ } aiDraw(); return; }
-            if (b.dataset.p) return aiRun(AI_TASKS[b.dataset.p][1], AI_TASKS[b.dataset.p][0]);
+            if (b.dataset.p) { const TK = tasksNow(); if (!TK[b.dataset.p]) return; if (b.dataset.p === "code" && asking.hint && !window.confirm("Show a full solution? Trying a bit longer first usually sticks better.")) return; return aiRun(TK[b.dataset.p][1], TK[b.dataset.p][0]); }
             const a = b.dataset.act;
             if (a === "own") { const v = ai.querySelector("#ai-q").value.trim(); if (v) { ai.querySelector("#ai-q").value = ""; aiRun(v, "You asked: " + clip(v, 40)); } }
             else if (a === "close") closeAi();
@@ -6453,6 +6615,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         }
         return out;
     };
+    // The same scheduler for things that are not flashcards (practice problems): g 1 Again (back tomorrow), 2 Hard, 3 Good, 4 Easy
+    window.__fsrsPlan = (p, g, now) => {
+        now = now || Date.now(); g = Math.max(1, Math.min(4, Math.round(+g) || 3));
+        const set = fcSettings(), p0 = p && p.t ? p : null;
+        const o = choices(p0, now, set).find((x) => x.g === g);
+        const days = g === 1 ? 1 : fuzzIv(o.days, examCap(set, now));
+        return { s: o.n.s, d: o.n.d, r: o.n.r, l: (p0 ? p0.l || 0 : 0) + (g === 1 ? 1 : 0), t: now, due: addDays(now, days) };
+    };
     const fmtIv = (days) => days <= 0 ? "10m" : days < 31 ? days + "d" : days < 365 ? Math.round(days / 30) + "mo" : (Math.round(days / 36.5) / 10) + "y";
     const when = (t) => { const d = Math.round((startOfDay(t) - startOfDay()) / DAY); return d <= 0 ? "today" : d === 1 ? "tomorrow" : "in " + d + " days"; };
     const slugH = (t) => t.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -7195,7 +7365,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // page group); a page under another password keeps its own key
         const m = location.pathname.match(/^\/locked\/[a-z0-9-]+\//);
         if (!m) return;
-        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "scratch-list" || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
+        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k === "scratch-list" || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
         for (const name of names) {
             const v = safe(() => JSON.parse(LS.getItem(name)));
             if (!v || !v.iv || !v.ct) continue;
@@ -7633,6 +7803,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             const b = e.target.closest("button[data-r]"); if (!b) return;
             const r = b.dataset.r;
             if (r) { const h = hist(); h.unshift({ at: Date.now(), url: m.url, title: m.title, kind: m.kind, secs: used, res: r }); put(K.hist, h.slice(0, 200)); }
+            if (r && m.kind === "code" && window.__ncMock) safe(() => window.__ncMock(m.url, r)); // a mock is an attempt at the problem
             dlg.remove(); dlg = null;
             safe(() => localStorage.removeItem(K.mock)); stopCd(); applyHide();
         });

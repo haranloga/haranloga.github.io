@@ -4790,7 +4790,7 @@ html.ce-full .ce-head { justify-content: space-between; }
 .ce-ib:disabled { opacity: 0.4; cursor: default; }
 .ce-x { font-size: 1.5rem; line-height: 1; }
 /* The code side */
-.ce-code { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; background: var(--ce-bg); color: var(--ce-fg); position: relative; }
+.ce-code { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); min-height: 0; background: var(--ce-bg); color: var(--ce-fg); position: relative; }
 html.ce-full .ce { grid-template-rows: auto minmax(0, 1fr); }
 html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .ce-ai, html.ce-full .ce-split { display: none; }
 .ce-tabsbar { display: flex; align-items: stretch; gap: 2px; padding: 0.3rem 0.4rem 0; background: var(--ce-bg2); border-bottom: 1px solid var(--ce-line); }
@@ -5156,3 +5156,17 @@ html.ce-stack.ce-swapped .ce-ai .ce-ask { padding-right: 2.75rem; } /* the Paper
 .ce-msg__row { flex-wrap: wrap; }
 /* On phones the Paper tab sits on the right edge: keep your question bubbles clear of it */
 html.ce-on.ce-full .ce-msg.ce-msg--q { margin-right: 2.1rem; max-width: calc(85% - 2.1rem); }
+
+/* Symbol keys under the editor tools: one row of ( ) [ ] { } : ; ... that scrolls sideways, hidden from the ⋯ menu */
+.ce-code > .ce-tabsbar { grid-row: 1; }
+.ce-code > .ce-tools { grid-row: 2; }
+.ce-code > .ce-syms { grid-row: 3; }
+.ce-code > .ce-main { grid-row: 4; }
+.ce-syms { display: flex; gap: 0.25rem; padding: 0.3rem 0.5rem; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; border-bottom: 1px solid var(--ce-line); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 1.5rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 1.5rem), transparent); }
+.ce-syms::-webkit-scrollbar { display: none; }
+.ce-syms[hidden] { display: none; }
+.ce-sym { flex: none; display: inline-grid; place-items: center; min-width: 36px; height: 34px; padding: 0 0.35rem; border: 1px solid var(--ce-line); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.03); color: var(--ce-fg); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 1.02rem; font-variant-ligatures: none; line-height: 1; cursor: pointer; touch-action: pan-x; -webkit-user-select: none; user-select: none; }
+.ce-sym:hover { background: rgba(255, 255, 255, 0.08); }
+.ce-sym:active { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
+.ce-sym:last-child { margin-right: 1.25rem; }
+@media (pointer: coarse) { .ce-sym { min-width: 40px; height: 38px; } }

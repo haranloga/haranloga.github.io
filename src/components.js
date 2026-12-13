@@ -4481,6 +4481,9 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         // NeetCode: the page's own link when it has one, otherwise NeetCode's write-up for the same LeetCode problem
         const lcSlug = (lcLink.match(/\/problems\/([\w-]+)/) || [])[1], ncLink = pageLink("neetcode.io") || (lcSlug ? "https://neetcode.io/solutions/" + lcSlug + "/" : "");
         const extLinks = `<span class="ce-ext">${ncLink ? `<a class="ce-ib ce-ext__a" href="${esc(ncLink)}" target="_blank" rel="noopener noreferrer" aria-label="Open on NeetCode (new tab)" title="Open on NeetCode"><span class="ce-ext__b ce-ext__b--nc" aria-hidden="true">NC</span></a>` : ""}<a class="ce-ib ce-ext__a" href="${esc(lcLink)}" target="_blank" rel="noopener noreferrer" aria-label="Open on LeetCode (new tab)" title="Open on LeetCode"><span class="ce-ext__b ce-ext__b--lc" aria-hidden="true">LC</span></a></span>`;
+        // Symbol keys: characters every language uses, one tap each, in one row that scrolls sideways
+        const CE_SYMS = [["(", "Open bracket"], [")", "Close bracket"], ["[", "Open square bracket"], ["]", "Close square bracket"], ["{", "Open brace"], ["}", "Close brace"], [":", "Colon"], [";", "Semicolon"], [",", "Comma"], [".", "Dot"], ["=", "Equals"], ["\"", "Double quote"], ["'", "Single quote"], ["<", "Less than"], [">", "Greater than"], ["+", "Plus"], ["-", "Minus"], ["*", "Star"], ["/", "Slash"], ["%", "Percent"], ["_", "Underscore"], ["!", "Exclamation mark"], ["&", "Ampersand"], ["|", "Bar"], ["#", "Hash"], ["?", "Question mark"], ["@", "At sign"], ["\\", "Backslash"], ["`", "Backtick"], ["~", "Tilde"], ["^", "Caret"], ["$", "Dollar"]];
+        const symsOn = () => safe(() => localStorage.getItem("ce-syms")) !== "0";
         const panel = document.createElement("section");
         panel.className = "ce";
         panel.hidden = true;
@@ -4494,7 +4497,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
 <button type="button" class="ce-tb" data-a="write" aria-pressed="false" title="A plain text box for S Pen handwriting">Write</button>
 <button type="button" class="ce-tb" data-a="copy">Copy</button><button type="button" class="ce-ib" data-a="more" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">&#8943;</button>
 <span class="ce-st" role="status" aria-live="polite"></span></div>
-<div class="ce-menu" role="menu" hidden><button type="button" role="menuitem" data-a="rename">Rename</button><button type="button" role="menuitem" data-a="dup">Duplicate</button><button type="button" role="menuitem" data-a="left">Move left</button><button type="button" role="menuitem" data-a="right">Move right</button><button type="button" role="menuitem" data-a="wrap">Wrap lines</button><button type="button" role="menuitem" data-a="fs-">Smaller text</button><button type="button" role="menuitem" data-a="fs+">Bigger text</button><button type="button" role="menuitem" data-a="find">Find and replace</button><button type="button" role="menuitem" data-a="pincode">Add code to the question</button><button type="button" role="menuitem" data-a="reset">Start over</button><button type="button" role="menuitem" class="is-danger" data-a="del">Delete this solution</button></div>
+<div class="ce-syms" role="group" aria-label="Symbols"${symsOn() ? "" : " hidden"}>${CE_SYMS.map(([k, n]) => `<button type="button" class="ce-sym ce-key" data-k="${esc(k)}" aria-label="${n}" title="${n}">${esc(k)}</button>`).join("")}</div>
+<div class="ce-menu" role="menu" hidden><button type="button" role="menuitem" data-a="rename">Rename</button><button type="button" role="menuitem" data-a="dup">Duplicate</button><button type="button" role="menuitem" data-a="left">Move left</button><button type="button" role="menuitem" data-a="right">Move right</button><button type="button" role="menuitem" data-a="wrap">Wrap lines</button><button type="button" role="menuitem" data-a="syms">Hide symbol keys</button><button type="button" role="menuitem" data-a="fs-">Smaller text</button><button type="button" role="menuitem" data-a="fs+">Bigger text</button><button type="button" role="menuitem" data-a="find">Find and replace</button><button type="button" role="menuitem" data-a="pincode">Add code to the question</button><button type="button" role="menuitem" data-a="reset">Start over</button><button type="button" role="menuitem" class="is-danger" data-a="del">Delete this solution</button></div>
 <div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><div class="ce-wl" aria-hidden="true" hidden><div class="ce-gut"></div><pre class="ce-hl"></pre></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
 </div>
 <div class="ce-split" role="button" aria-expanded="false" aria-label="AI help: tap to open or close, drag to resize" tabindex="0"><span class="ce-split__l">AI help</span></div>
@@ -4893,6 +4897,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             ta.focus({ preventScroll: true });
         };
         // ── Keys for touch screens (no Tab or brackets on most on-screen keyboards) ──
+        const CE_WRAP = { "(": ")", "[": "]", "{": "}", "\"": "\"", "'": "'", "`": "`" };
         const keyPress = (k) => {
             if (writeMode) {
                 const ta = $(".ce-ta"), a = ta.selectionStart, b = ta.selectionEnd, u = CE_LANGS[cur().lang].unit;
@@ -4909,6 +4914,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 else if (k === "tab") put(u); else if (k === "untab") { const ls = ta.value.lastIndexOf("\n", a - 1) + 1; if (ta.value.startsWith(u, ls)) { ta.setRangeText("", ls, ls + u.length, "preserve"); taSync(); } }
                 else if (k === "left" || k === "right") { const p = Math.max(0, Math.min(ta.value.length, a + (k === "left" ? -1 : 1))); ta.setSelectionRange(p, p); }
                 else if (k === "enter") { const ls = ta.value.lastIndexOf("\n", a - 1) + 1, ind = (ta.value.slice(ls, a).match(/^[ \t]*/) || [""])[0]; put("\n" + ind); }
+                else if (a !== b && CE_WRAP[k]) { const sel = ta.value.slice(a, b), h = wh(cur().id); clearTimeout(taT); taSync(); h.last = 0; ta.setRangeText(k + sel + CE_WRAP[k], a, b, "end"); ta.setSelectionRange(a + 1, b + 1); taSync(); h.last = 0; } // its own undo step
                 else put(k);
                 ta.focus({ preventScroll: true });
                 return;
@@ -4921,6 +4927,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             else if (k === "back") { const cmd = C.defaultKeymap.find((x) => x.key === "Backspace"); if (cmd) cmd.run(view); }
             else if (k === "left" || k === "right") { const h = view.state.selection.main.head, p = Math.max(0, Math.min(view.state.doc.length, h + (k === "left" ? -1 : 1))); view.dispatch({ selection: { anchor: p }, scrollIntoView: true }); }
             else if (k === "enter") { const cmd = C.defaultKeymap.find((x) => x.key === "Enter"); if (cmd) cmd.run(view); }
+            else if (CE_WRAP[k] && view.state.selection.ranges.some((r) => !r.empty)) {
+                // Brackets and quotes go round the selected text, which stays selected inside them
+                view.dispatch(view.state.changeByRange((r) => r.empty ? { changes: { from: r.from, insert: k }, range: C.EditorSelection.cursor(r.from + 1) } : { changes: [{ from: r.from, insert: k }, { from: r.to, insert: CE_WRAP[k] }], range: C.EditorSelection.range(r.from + 1, r.to + 1) }), { userEvent: "input.wrap", scrollIntoView: true }); // its own undo step
+            }
             else view.dispatch(view.state.replaceSelection(k), { userEvent: "input.type", scrollIntoView: true });
             view.focus();
         };
@@ -5363,12 +5373,13 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             else if (a === "redo") { if (writeMode || !view) wStep(false); else { CM.redo(view); view.focus(); } }
             else if (a === "write") setWrite(!writeMode);
             else if (a === "copy") { if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.code).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
-            else if (a === "more") { menu.hidden = !menu.hidden; b.setAttribute("aria-expanded", String(!menu.hidden)); if (!menu.hidden) { const w = menu.querySelector('[data-a="wrap"]'); w.textContent = (wrapOn() ? "Don't wrap" : "Wrap") + " lines"; menu.querySelector('[data-a="left"]').disabled = st.tabs[0] === t; menu.querySelector('[data-a="right"]').disabled = st.tabs[st.tabs.length - 1] === t; menu.querySelector('[data-a="dup"]').disabled = st.tabs.length >= CE_MAX; } }
+            else if (a === "more") { menu.hidden = !menu.hidden; b.setAttribute("aria-expanded", String(!menu.hidden)); if (!menu.hidden) { const w = menu.querySelector('[data-a="wrap"]'); w.textContent = (wrapOn() ? "Don't wrap" : "Wrap") + " lines"; menu.querySelector('[data-a="syms"]').textContent = (symsOn() ? "Hide" : "Show") + " symbol keys"; menu.querySelector('[data-a="left"]').disabled = st.tabs[0] === t; menu.querySelector('[data-a="right"]').disabled = st.tabs[st.tabs.length - 1] === t; menu.querySelector('[data-a="dup"]').disabled = st.tabs.length >= CE_MAX; } }
             else if (a === "rename") { const n = window.prompt("Name this solution", label(t)); if (n != null) { t.name = n.replace(/\s+/g, " ").trim().slice(0, 40); if (t.name === CE_LANGS[t.lang].name) t.name = ""; touch(t); drawTabs(); } }
             else if (a === "dup") { const n = addTab(t.lang, t.code); if (n) { n.name = clip((label(t) + " copy"), 40); drawTabs(); } }
             else if (a === "left" || a === "right") { const i = st.tabs.indexOf(t), j = i + (a === "left" ? -1 : 1); if (j >= 0 && j < st.tabs.length) { st.tabs.splice(i, 1); st.tabs.splice(j, 0, t); touch(t); drawTabs(); } }
             else if (a === "wrap") { safe(() => localStorage.setItem("ce-wrap", wrapOn() ? "0" : "1")); states.clear(); if (view) view.dispatch({ effects: wrapComp.reconfigure(wrapOn() ? CM.EditorView.lineWrapping : []) }); $(".ce-ta").setAttribute("wrap", wrapOn() ? "soft" : "off"); wLines = -1; wPaint(); }
             else if (a === "fs-" || a === "fs+") { const n = Math.min(24, Math.max(11, fs() + (a === "fs+" ? 1 : -1))); safe(() => localStorage.setItem("ce-fs", String(n))); states.clear(); if (view) view.dispatch({ effects: fsComp.reconfigure(theme(n)) }); $(".ce-ta").style.fontSize = n + "px"; wPaint(); }
+            else if (a === "syms") { const on = !symsOn(); safe(() => localStorage.setItem("ce-syms", on ? "1" : "0")); $(".ce-syms").hidden = !on; menu.hidden = true; }
             else if (a === "find" && view) { CM.openSearchPanel(view); }
             else if (a === "pincode") {
                 const sel = view ? view.state.selection.main : null, part = sel && !sel.empty ? view.state.sliceDoc(sel.from, sel.to) : "", code = (part || t.code).replace(/\s+$/, "");
@@ -5417,10 +5428,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         panel.querySelector(".ce-ta").addEventListener("blur", () => { clearTimeout(taT); taSync(); });
         // Space, Tab, Backspace and Enter buttons, for the S Pen without a keyboard. Pressing one keeps the focus (and the
         // keyboard, if it is up) where it was, and each press is one step of undo
-        const keys = panel.querySelector(".ce-keys");
-        keys.addEventListener("pointerdown", (e) => { if (e.target.closest(".ce-key")) e.preventDefault(); });
-        keys.addEventListener("mousedown", (e) => { if (e.target.closest(".ce-key")) e.preventDefault(); });
-        keys.addEventListener("click", (e) => { const b = e.target.closest(".ce-key"); if (!b || !cur()) return; e.stopPropagation(); keyPress(b.dataset.k); });
+        for (const keys of panel.querySelectorAll(".ce-keys, .ce-syms")) {
+            keys.addEventListener("pointerdown", (e) => { if (e.target.closest(".ce-key")) e.preventDefault(); });
+            keys.addEventListener("mousedown", (e) => { if (e.target.closest(".ce-key")) e.preventDefault(); });
+            keys.addEventListener("click", (e) => { const b = e.target.closest(".ce-key"); if (!b || !cur()) return; e.stopPropagation(); keyPress(b.dataset.k); });
+        }
         panel.querySelector(".ce-ta").addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keyPress(e.shiftKey ? "untab" : "tab"); } });
         panel.addEventListener("keydown", (e) => {
             if (e.key === "Escape" && !e.defaultPrevented) {

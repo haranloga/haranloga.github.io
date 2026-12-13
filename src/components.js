@@ -2779,6 +2779,93 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         draw();
     };
 
+
+    // ── Light Markdown for AI answers and AI notes ──
+    // Models answer in Markdown (**bold**, lists, tables, `code`). It is turned into elements with textContent only, never
+    // innerHTML, so nothing a model writes can become markup. Links keep their words and lose the address.
+    const MD_HR = /^\s*([-*_])(\s*\1){2,}\s*$/;
+    const MD_TSEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+    const mdCells = (l) => { let t = l.trim(); if (t.startsWith("|")) t = t.slice(1); if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1); return t.replace(/\\\|/g, "\u0002").split("|").map((c) => c.trim().replace(/\u0002/g, "|")); }; // a \| inside a cell stays a bar
+    // Blocks: {code, lang} | {table: [[cell]], head: bool} | {k: "h"|"li"|"p"|"q", text, mark, depth, pre}
+    // pre is the line's own marker ("1. ", "- ", "## ", "> "), kept so a pasted note stays the same Markdown
+    function mdBlocks(t) {
+        const out = [], segs = String(t || "").split(/```([^\n]*)\n([\s\S]*?)(?:```|$)/g);
+        for (let k = 0; k < segs.length; k += 3) {
+            const lines = segs[k].split("\n");
+            for (let i = 0; i < lines.length; i++) {
+                const raw = lines[i], l = raw.trim();
+                if (!l || MD_HR.test(l)) continue;
+                if (l.includes("|") && i + 1 < lines.length && MD_TSEP.test(lines[i + 1]) && lines[i + 1].includes("-")) {
+                    const rows = [mdCells(l)];
+                    i += 2;
+                    while (i < lines.length && lines[i].trim().includes("|") && lines[i].trim()) rows.push(mdCells(lines[i++]));
+                    i--;
+                    out.push({ table: rows, head: true, raw: [l, "|" + rows[0].map(() => "---").join("|") + "|"].concat(rows.slice(1).map((r) => "| " + r.join(" | ") + " |")).join("\n") });
+                    continue;
+                }
+                const depth = Math.min(3, Math.floor((raw.match(/^\s*/)[0].replace(/\t/g, "  ").length) / 2));
+                let m;
+                if ((m = l.match(/^(#{1,6})\s+(.*?)\s*#*$/))) out.push({ k: "h", text: m[2], pre: m[1] + " ", level: m[1].length });
+                else if ((m = l.match(/^(\d{1,3})[.)]\s+(.*)$/))) out.push({ k: "li", text: m[2], mark: m[1] + ".", pre: m[1] + ". ", depth });
+                else if ((m = l.match(/^[-*+\u2022]\s+(?:\[[ xX]\]\s+)?(.*)$/))) out.push({ k: "li", text: m[1], mark: "\u2022", pre: "- ", depth });
+                else if ((m = l.match(/^>\s?(.*)$/))) { if (m[1].trim()) out.push({ k: "q", text: m[1], pre: "> " }); }
+                else out.push({ k: "p", text: l, pre: "" });
+            }
+            if (k + 2 < segs.length && segs[k + 2].trim()) out.push({ code: segs[k + 2].replace(/\n+$/, ""), lang: segs[k + 1].trim() });
+        }
+        return out;
+    }
+    // Inline: **bold**, __bold__, *italic*, _italic_, ~~struck~~, `code`, [words](link). Unmatched ** or __ are dropped, not shown
+    const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    function mdInline(el, t) {
+        const text = String(t || "");
+        let at = 0, m;
+        const plain = (s) => { if (s) el.appendChild(document.createTextNode(s.replace(/\*\*|__/g, ""))); };
+        MD_INL.lastIndex = 0;
+        while ((m = MD_INL.exec(text))) {
+            const wordy = (c) => /[A-Za-z0-9]/.test(c || "");
+            if ((m[4] != null || m[6] != null) && (wordy(text[m.index - 1]) || wordy(text[m.index + m[0].length]))) { MD_INL.lastIndex = m.index + 1; continue; } // snake_case is not italic
+            plain(text.slice(at, m.index));
+            let node;
+            if (m[2] != null) { node = document.createElement("code"); node.textContent = m[2].trim() || m[2]; }
+            else if (m[3] != null || m[4] != null) { node = document.createElement("strong"); mdInline(node, m[3] != null ? m[3] : m[4]); }
+            else if (m[5] != null || m[6] != null) { node = document.createElement("em"); mdInline(node, m[5] != null ? m[5] : m[6]); }
+            else if (m[7] != null) { node = document.createElement("s"); mdInline(node, m[7]); }
+            else { node = document.createElement("span"); mdInline(node, m[8]); }
+            el.appendChild(node);
+            at = m.index + m[0].length;
+            MD_INL.lastIndex = at;
+        }
+        plain(text.slice(at));
+        return el;
+    }
+    // The same text with the marks taken out (for copying and short previews)
+    const mdPlain = (t) => mdBlocks(t).map((b) => b.code != null ? "```\n" + b.code + "\n```" : b.table ? b.table.map((r) => r.map((c) => mdInline(document.createElement("i"), c).textContent).join("\t")).join("\n") : "  ".repeat(b.depth || 0) + (b.k === "li" ? (b.mark === "\u2022" ? "- " : b.mark + " ") : "") + mdInline(document.createElement("i"), b.text).textContent).join("\n");
+    function mdTable(b) {
+        const tb = document.createElement("table");
+        b.table.forEach((r, ri) => { const tr = tb.insertRow(); r.forEach((c) => { const td = document.createElement(ri === 0 && b.head ? "th" : "td"); mdInline(td, c); tr.appendChild(td); }); });
+        return tb;
+    }
+    // A whole note as elements: paragraphs, headings, lists, quotes, tables and code
+    function mdRender(host, t) {
+        let list = null;
+        mdBlocks(t).forEach((b) => {
+            if (b.k !== "li") list = null;
+            if (b.code != null) { const pre = document.createElement("pre"); pre.textContent = b.code; host.appendChild(pre); return; }
+            if (b.table) { const w = document.createElement("div"); w.className = "md-tw"; w.appendChild(mdTable(b)); host.appendChild(w); return; }
+            if (b.k === "li") {
+                const want = b.mark === "\u2022" ? "UL" : "OL";
+                if (!list || list.tagName !== want || list.dataset.d !== String(b.depth)) { list = document.createElement(want.toLowerCase()); list.dataset.d = b.depth; list.style.marginLeft = (b.depth * 1.1) + "em"; if (want === "OL") list.start = +b.mark.replace(".", "") || 1; host.appendChild(list); }
+                list.appendChild(mdInline(document.createElement("li"), b.text));
+                return;
+            }
+            const el = document.createElement(b.k === "h" ? "p" : b.k === "q" ? "blockquote" : "p");
+            if (b.k === "h") el.className = "md-h";
+            host.appendChild(mdInline(el, b.text));
+        });
+        return host;
+    }
+
     // ── Highlights and notes ──
     // Kept per page in the local database ("hl:/locked/<page>/"), encrypted with the
     // page's key (AES-GCM), so they can only be read while unlocked. Anchored
@@ -2841,9 +2928,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (p.b < node.data.length) node.splitText(p.b);
             if (p.a > 0) node = node.splitText(p.a);
             const m = document.createElement("mark");
-            m.className = "hl" + (h.note ? " hl--note" : "") + (h.c ? " hl--c" + h.c : "");
+            // An AI note's sentence is only its anchor: not coloured, not clickable. The note under it carries the colour
+            m.className = h.ai ? "hl hl--ai" : "hl" + (h.note ? " hl--note" : "") + (h.c ? " hl--c" + h.c : "");
             m.dataset.hl = h.id;
-            if (h.note) m.title = h.note;
+            if (h.note && !h.ai) m.title = h.note;
             node.parentNode.insertBefore(m, node);
             m.appendChild(node);
             if (!first) { first = m; m.id = "hl-" + h.id; }
@@ -2879,12 +2967,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             a.tabIndex = 0;
             a.setAttribute("role", "button");
             a.setAttribute("aria-label", "AI note. Press to edit or remove it.");
-            h.note.split(/```[^\n]*\n?/).forEach((t, k) => {
-                if (!t.trim()) return;
-                const d = document.createElement(k % 2 ? "pre" : "div");
-                d.textContent = k % 2 ? t.replace(/\n+$/, "") : t.trim();
-                a.appendChild(d);
-            });
+            mdRender(a, h.note);
             let below = null;
             if (h.code) { let n = host.nextElementSibling; for (let k = 0; n && k < 4 && !below; k++, n = n.nextElementSibling) if (n.matches("pre") || n.querySelector("pre")) below = n; }
             if (below) below.insertAdjacentElement("afterend", a);
@@ -2894,7 +2977,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         return miss;
     }
     // A list of highlights; href(h) says where each one opens
-    window.__highlightList = (list, href, miss) => `<ul class="hl-list">${list.map((h) => `<li${miss && miss.includes(h.id) ? ' class="is-miss" title="The text changed, so this one is not marked on the page."' : ""}><a href="${esc(href(h))}" data-hl-go="${h.id}"><span class="hl-list__q">${esc(clip(h.q, 160))}</span>${h.note ? `<span class="hl-list__n">${esc(clip(h.note, 240))}</span>` : ""}</a></li>`).join("")}</ul>`;
+    window.__highlightList = (list, href, miss) => `<ul class="hl-list">${list.map((h) => `<li${miss && miss.includes(h.id) ? ' class="is-miss" title="The text changed, so this one is not marked on the page."' : ""}><a href="${esc(href(h))}" data-hl-go="${h.id}"><span class="hl-list__q">${esc(clip(h.q, 160))}</span>${h.note ? `<span class="hl-list__n">${esc(clip(h.ai ? mdPlain(h.note) : h.note, 240))}</span>` : ""}</a></li>`).join("")}</ul>`;
 
     // ── Pen ink: write and draw over a page ──
     // For a stylus (S Pen, Apple Pencil), a mouse, or a touch screen with the pen
@@ -4180,7 +4263,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!items.length) return;
             pins.classList.toggle("is-full", pinsFull);
             pins.classList.toggle("is-closed", !pinsOpen);
-            pins.innerHTML = `<div class="hl-pins__bar"><span class="hl-pins__t">Pinned (${items.length})</span><button type="button" data-pin="full" aria-pressed="${pinsFull}">${pinsFull ? "Short" : "Full"}</button><button type="button" data-pin="toggle" aria-expanded="${pinsOpen}">${pinsOpen ? "Hide" : "Show"}</button></div><ul class="hl-pins__list">${items.map((h) => `<li class="hl-pins__it${h.c ? " hl-pins__it--c" + h.c : ""}"><button type="button" class="hl-pins__txt" data-go="${h.id}" title="Go to it on the page">${esc((h.note || h.q).replace(/```[^\n]*\n?/g, "").trim())}</button><button type="button" class="hl-pins__x" data-unpin="${h.id}" aria-label="Unpin this note">Unpin</button></li>`).join("")}</ul>`;
+            pins.innerHTML = `<div class="hl-pins__bar"><span class="hl-pins__t">Pinned (${items.length})</span><button type="button" data-pin="full" aria-pressed="${pinsFull}">${pinsFull ? "Short" : "Full"}</button><button type="button" data-pin="toggle" aria-expanded="${pinsOpen}">${pinsOpen ? "Hide" : "Show"}</button></div><ul class="hl-pins__list">${items.map((h) => `<li class="hl-pins__it${h.c ? " hl-pins__it--c" + h.c : ""}"><button type="button" class="hl-pins__txt" data-go="${h.id}" title="Go to it on the page">${esc((h.note ? (h.ai ? mdPlain(h.note) : h.note) : h.q).replace(/```[^\n]*\n?/g, "").trim())}</button><button type="button" class="hl-pins__x" data-unpin="${h.id}" aria-label="Unpin this note">Unpin</button></li>`).join("")}</ul>`;
         }
         pins.addEventListener("click", (e) => {
             const b = e.target.closest("button");
@@ -4319,12 +4402,18 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         let asking = null, aiCtl = null, aiAns = [], aiPick = new Set();
         const AI_TASKS = { explain: ["Explain", "Explain this clearly for a learner. Give the idea first, then a short concrete example, and numbered steps if it is a process."], simple: ["Simpler", "Explain it simply, as if I am new to this, using one everyday analogy and a tiny example."], example: ["Example", "Show a worked example and walk through it step by step, with a few lines of code if it is code."], quiz: ["Quiz me", "Ask me one question about it, then on a new line give the answer."] };
         const closeAi = () => { if (aiCtl) aiCtl.abort(); aiCtl = null; if (!ai.hidden) { ai.hidden = true; asking = null; aiAns = []; aiPick = new Set(); } };
-        // Outside code fences: no bold stars, no inline backticks, no dash punctuation
-        const aiClean = (t) => t.split(/(```[\s\S]*?```)/g).map((seg, k) => (k % 2 ? seg : seg.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1").replace(/^\s*\*\s+/gm, "- ").replace(/\s*[\u2014\u2013]\s*/g, ", "))).join("").trim();
-        // A line as sentences; a step number or bullet stays with its first sentence
-        const aiSents = (l) => { const m = l.match(/^(\d+[.)]|[-\u2022*])\s+/), pre = m ? m[0] : "", parts = l.slice(pre.length).replace(/([.!?])\s+/g, "$1\u0001").split("\u0001"); parts[0] = pre + parts[0]; return parts; };
-        // An answer as blocks: sentences to pick one by one, and code to pick whole
-        const aiBlocks = (t) => { const out = []; t.split(/```[^\n]*\n([\s\S]*?)```/g).forEach((seg, k) => { if (k % 2) { if (seg.trim()) out.push({ code: seg.replace(/\n+$/, "") }); } else seg.split("\n").map((l) => l.trim()).filter(Boolean).forEach((l) => out.push({ s: aiSents(l) })); }); return out; };
+        // The answer keeps its Markdown (bold, lists, tables, code are drawn as such); outside code, dashes used as punctuation become commas
+        const aiClean = (t) => t.split(/(```[\s\S]*?```)/g).map((seg, k) => (k % 2 ? seg : seg.replace(/^(\s*)\*\s+/gm, "$1- ").replace(/(\S)\s*[\u2014\u2013]\s*/g, "$1, "))).join("").trim();
+        // A line as sentences. A split never falls inside **bold**, *italic* or `code`, so each sentence's marks pair up
+        const aiSents = (l) => {
+            const parts = l.replace(/([.!?])\s+/g, "$1\u0001").split("\u0001"), out = [];
+            // a mark is still open when, after taking out every complete `code`, **bold** and *italic*, a backtick, ** or an opening * is left
+            const open = (s) => /`|\*\*|(^|\s)\*\S/.test(s.replace(/`[^`]*`/g, "").replace(/\*\*\S(?:.*?\S)?\*\*/g, "").replace(/\*[^\s*](?:[^*]*?[^\s*])?\*/g, ""));
+            parts.forEach((p) => { if (out.length && open(out[out.length - 1])) out[out.length - 1] += " " + p; else out.push(p); });
+            return out;
+        };
+        // An answer as blocks: sentences to pick one by one; code and tables are picked whole
+        const aiBlocks = (t) => mdBlocks(t).map((b) => (b.code != null || b.table ? b : Object.assign({}, b, { s: aiSents(b.text) })));
         const aiKeepLabel = () => { const n = aiPick.size; return n ? "Paste " + n + (n === 1 ? " piece" : " pieces") : "Paste on page"; };
         function aiShell(inner) {
             ai.innerHTML = `<div class="ai-top"><p class="hl-pop__q">${esc(clip(asking.q, coarse() ? 100 : 160))}</p><button type="button" class="ai-x" data-act="close" aria-label="Close Ask AI" title="Close (Esc)">&times;</button></div>${inner}`;
@@ -4347,25 +4436,27 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 lab.textContent = a.label + (a.by ? " \u00b7 " + a.by : "");
                 sec.appendChild(lab);
                 aiBlocks(a.text).forEach((blk, bi) => {
-                    if (blk.code != null) {
-                        const k = i + ":" + bi + ":0", pre = document.createElement("pre");
-                        pre.className = "ai-code ai-c" + aiColor + (aiPick.has(k) ? " is-on" : "");
+                    if (blk.code != null || blk.table) {
+                        const k = i + ":" + bi + ":0", pre = document.createElement(blk.table ? "div" : "pre");
+                        pre.className = (blk.table ? "ai-code ai-table md-tw" : "ai-code") + " ai-c" + aiColor + (aiPick.has(k) ? " is-on" : "");
                         pre.dataset.k = k;
                         pre.tabIndex = 0;
                         pre.setAttribute("role", "button");
                         pre.setAttribute("aria-pressed", String(aiPick.has(k)));
-                        pre.textContent = blk.code;
+                        if (blk.table) pre.appendChild(mdTable(blk)); else pre.textContent = blk.code;
                         sec.appendChild(pre);
                         return;
                     }
                     const p = document.createElement("p");
+                    p.className = "ai-k-" + blk.k;
+                    if (blk.k === "li") { p.style.marginLeft = (blk.depth * 1.1) + "em"; const mk = document.createElement("span"); mk.className = "ai-mark"; mk.textContent = blk.mark; mk.setAttribute("aria-hidden", "true"); p.appendChild(mk); }
                     blk.s.forEach((s, si) => {
                         const k = i + ":" + bi + ":" + si, b = document.createElement("button");
                         b.type = "button";
                         b.className = "ai-s ai-c" + aiColor + (aiPick.has(k) ? " is-on" : "");
                         b.dataset.k = k;
                         b.setAttribute("aria-pressed", String(aiPick.has(k)));
-                        b.textContent = s;
+                        mdInline(b, s);
                         p.appendChild(b);
                         p.appendChild(document.createTextNode(" "));
                     });
@@ -4387,9 +4478,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!aiPick.size) return aiAns[aiAns.length - 1].text;
             const out = [];
             aiAns.forEach((a, i) => aiBlocks(a.text).forEach((blk, bi) => {
-                if (blk.code != null) { if (aiPick.has(i + ":" + bi + ":0")) out.push("```\n" + blk.code + "\n```"); return; }
+                if (blk.code != null) { if (aiPick.has(i + ":" + bi + ":0")) out.push("```" + (blk.lang || "") + "\n" + blk.code + "\n```"); return; }
+                if (blk.table) { if (aiPick.has(i + ":" + bi + ":0")) out.push(blk.raw); return; }
                 const got = blk.s.filter((s, si) => aiPick.has(i + ":" + bi + ":" + si));
-                if (got.length) out.push(got.join(" "));
+                if (got.length) out.push("  ".repeat(blk.depth || 0) + blk.pre + got.join(" "));
             }));
             return out.join("\n");
         }
@@ -4480,7 +4572,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (aiCtl) aiCtl.abort();
             const ctl = aiCtl = new AbortController();
             ai.querySelectorAll("[data-p], [data-act=own]").forEach((x) => { x.disabled = true; });
-            const prompt = `You are helping someone study. They are reading "${pageTitle()}".${asking.el && asking.el.closest("pre, code") ? " The selection is from a code block." : ""} Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. No headings, no bold, and do not use dashes as punctuation.`;
+            const prompt = `You are helping someone study. They are reading "${pageTitle()}".${asking.el && asking.el.closest("pre, code") ? " The selection is from a code block." : ""} Selected text:\n"""\n${asking.q}\n"""\n\nTask: ${task}\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. You may use **bold** for a key term, short bullet lists and a small table when they help. No headings, and do not use dashes as punctuation.`;
             const chain = [];
             wait.textContent = "Thinking...";
             if (aiKeyOf("groq")) { const ms = await groqModels(ctl.signal); if (ctl !== aiCtl) return; ms.forEach((m) => chain.push({ p: "groq", m, id: "groq:" + m })); }
@@ -4544,7 +4636,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (a === "forget") { const prov = b.dataset.prov === "groq" ? "groq" : "gemini"; aiDrop(prov); aiSetup(aiAnyKey() ? AI_P[prov].name + " key removed." : "Key removed. Paste a new one to use Ask AI again."); }
             else if (a === "keys") aiSetup();
             else if (a === "back") { aiAsk(); }
-            else if (a === "copy") copyText(aiNote(), b);
+            else if (a === "copy") copyText(mdPlain(aiNote()), b);
             else if (a === "keep") {
                 const note = aiNote();
                 if (!note) return;
@@ -4608,7 +4700,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const ba = e.target.closest(".hl-ai");
             if (ba && box.contains(ba)) { const s0 = window.getSelection(); if (!s0 || s0.isCollapsed) openPop(ba.dataset.for); return; }
             const m = e.target.closest("mark.hl");
-            if (!m || !box.contains(m) || m.closest("a[href], summary")) return; // a link or a question opens as usual
+            if (!m || !box.contains(m) || m.classList.contains("hl--ai") || m.closest("a[href], summary")) return; // a link or a question opens as usual; an AI note opens from the note
             const sel = window.getSelection();
             if (sel && !sel.isCollapsed) return;
             openPop(m.dataset.hl);

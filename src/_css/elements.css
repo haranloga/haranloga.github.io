@@ -4463,3 +4463,21 @@ body:has(.bk-sheet:not([hidden])) .bk-mpager { display: none; }
 .bk-done--cards { margin-top: 0.6rem; }
 .bk-chlist__c { flex: none; margin-left: 0.25rem; font-style: normal; font-size: 0.78rem; color: var(--accent); }
 @media print { .bk-mpager { display: none !important; } }
+
+/* Ask AI: answers and saved AI notes are drawn from Markdown (components.js mdRender, mdInline) */
+mark.hl.hl--ai, [data-theme="dark"] mark.hl.hl--ai { padding: 0; border: 0; background: none; cursor: inherit; }
+.hl-ai { white-space: normal; }
+.hl-ai p, .hl-ai blockquote { margin: 0.3rem 0 0; }
+.hl-ai > :first-child { margin-top: 0; }
+.hl-ai ul, .hl-ai ol { margin: 0.3rem 0 0; padding-left: 1.3em; }
+.hl-ai li + li { margin-top: 0.15rem; }
+.hl-ai blockquote, .ai-out .ai-k-q { padding-left: 0.7rem; border-left: 3px solid var(--border-strong); color: var(--fg-muted); font-style: normal; }
+.md-h, .ai-out .ai-k-h { font-weight: 700; }
+.hl-ai code, .ai-out code { padding: 0.05em 0.3em; border-radius: 4px; background: color-mix(in oklab, var(--fg) 8%, transparent); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.88em; }
+.md-tw { max-width: 100%; overflow-x: auto; margin: 0.4rem 0; }
+.md-tw table { width: auto; min-width: 60%; border-collapse: collapse; font-size: 0.88em; line-height: 1.4; }
+.md-tw th, .md-tw td { padding: 0.3rem 0.55rem; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.md-tw th { background: color-mix(in oklab, var(--fg) 6%, transparent); font-weight: 600; }
+.ai-code.ai-table { padding: 0.35rem; font-family: inherit; white-space: normal; cursor: pointer; }
+.ai-out .ai-k-li { position: relative; padding-left: 1.5em; }
+.ai-mark { position: absolute; left: 0; top: 0.1em; color: var(--fg-subtle); font-variant-numeric: tabular-nums; }

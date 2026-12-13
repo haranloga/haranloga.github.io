@@ -4187,6 +4187,77 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         javascript: "function return if else for while do switch case break continue const let var new null undefined true false this class extends of in typeof instanceof try catch finally throw Map Set Array Object Math length push pop shift unshift slice splice indexOf includes has get set delete sort map filter reduce forEach Infinity",
         typescript: "function return if else for while do switch case break continue const let var new null undefined true false this class extends implements interface type of in typeof instanceof try catch finally throw number string boolean void any unknown never Map Set Array Record Math length push pop shift unshift slice splice indexOf includes has get set delete sort map filter reduce forEach Infinity",
     };
+    // Colours for the Write box (a plain textarea for S Pen handwriting, with a coloured copy of the code drawn behind it).
+    // A small scanner per language: comments, strings, numbers, keywords, constants, types, function names, properties,
+    // operators. k: keyword, c: constant, t: type, f: function, p: property, s: string, n: number, m: comment, o: operator,
+    // v: self/this, d: decorator. CodeMirror does the full job in the normal editor; this only has to look right.
+    const ceSet = (s) => new Set(s.split(" "));
+    const CE_TOK = (() => {
+        const js = "async await break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new of return static super switch throw try typeof var void while with yield";
+        const L = {
+            python: { kw: "and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield", c: "True False None", t: "int float str bool list dict set tuple object bytes frozenset complex type", v: "self cls", def: "def class", cls: "class", com: "#", tri: 1, dec: 1 },
+            java: { kw: "abstract assert break case catch class continue default do else enum extends final finally for if implements import instanceof interface native new package private protected public record return static super switch synchronized throw throws transient try var void volatile while yield", c: "true false null", t: "int long double float boolean char byte short", v: "this", def: "class interface enum record", cls: "class interface enum record new", com: "//", blk: 1, ch: 1, dec: 1 },
+            go: { kw: "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var", c: "true false nil iota", t: "int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 complex64 complex128 string bool byte rune error any", v: "", def: "func", cls: "type struct", com: "//", blk: 1, raw: 1 },
+            rust: { kw: "as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod move mut pub ref return static struct super trait type unsafe use where while", c: "true false Some None Ok Err", t: "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str String Vec Option Result Box", v: "self Self", def: "fn", cls: "struct enum trait impl type", com: "//", blk: 1, ch: 1, mac: 1 },
+            javascript: { kw: js, c: "true false null undefined NaN Infinity", t: "", v: "this", def: "function", cls: "class new extends", com: "//", blk: 1, tpl: 1 },
+            typescript: { kw: js + " abstract as declare enum implements interface keyof namespace private protected public readonly type infer is satisfies", c: "true false null undefined NaN Infinity", t: "number string boolean any unknown never object bigint symbol", v: "this", def: "function", cls: "class new extends implements interface type enum", com: "//", blk: 1, tpl: 1, dec: 1 },
+        };
+        const out = {};
+        for (const k of Object.keys(L)) {
+            const l = L[k], parts = [];
+            parts.push(l.com === "#" ? "#[^\\n]*" : "\\/\\/[^\\n]*");
+            if (l.blk) parts.push("\\/\\*[\\s\\S]*?(?:\\*\\/|$)");
+            if (l.tri) parts.push("[rRbBuUfF]{0,2}(?:\"\"\"[\\s\\S]*?(?:\"\"\"|$)|'''[\\s\\S]*?(?:'''|$))");
+            parts.push((l.tri ? "[rRbBuUfF]{0,2}" : "") + "\"(?:[^\"\\\\\\n]|\\\\.)*\"?");
+            if (l.ch) parts.push("'(?:\\\\[^'\\n]{1,8}|[^'\\\\\\n])'"); // a char literal; a lone ' (a Rust lifetime) stays plain
+            else parts.push((l.tri ? "[rRbBuUfF]{0,2}" : "") + "'(?:[^'\\\\\\n]|\\\\.)*'?");
+            if (l.tpl || l.raw) parts.push("`(?:[^`\\\\]|\\\\[\\s\\S])*`?");
+            parts.push("\\b0[xXbBoO][0-9a-fA-F_]+[a-zA-Z0-9]*|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?[a-zA-Z0-9]*|\\.\\d[\\d_]*");
+            if (l.dec) parts.push("@[A-Za-z_][\\w.]*");
+            parts.push("[A-Za-z_$][\\w$]*" + (l.mac ? "(?:!(?=[(\\[{]))?" : ""));
+            parts.push("[-+*/%=<>!&|^~?:]+|[()[\\]{}.,;]");
+            out[k] = { re: parts.join("|"), kw: ceSet(l.kw), c: ceSet(l.c), t: ceSet(l.t), v: ceSet(l.v), def: ceSet(l.def), cls: ceSet(l.cls), com: l.com };
+        }
+        return out;
+    })();
+    const ceTok = (code, lang) => {
+        const L = CE_TOK[lang] || CE_TOK.python, re = new RegExp(L.re, "g"), seg = [];
+        let at = 0, m, prev = "", prevSig = "";
+        const callRe = /[ \t]*\(/y;
+        const put = (cls, s) => { if (s) seg.push([cls, s]); };
+        while ((m = re.exec(code))) {
+            const s = m[0];
+            if (!s) { re.lastIndex++; continue; }
+            put("", code.slice(at, m.index));
+            at = m.index + s.length;
+            const c0 = s[0];
+            let cls = "";
+            if (s.startsWith(L.com) || (s.startsWith("/*") && L.com === "//")) cls = "m";
+            else if (/^[rRbBuUfF]{0,2}["'`]/.test(s) && !/^[A-Za-z_$][\w$]*$/.test(s)) cls = "s";
+            else if (/^\.?\d/.test(s)) cls = "n";
+            else if (c0 === "@") cls = "d";
+            else if (/^[A-Za-z_$]/.test(s)) {
+                const w = s.replace(/!$/, "");
+                callRe.lastIndex = at;
+                const call = callRe.test(code);
+                if (s.endsWith("!")) cls = "f"; // a Rust macro
+                else if (L.kw.has(w)) cls = "k";
+                else if (L.c.has(w)) cls = "c";
+                else if (L.v.has(w)) cls = "v";
+                else if (L.cls.has(prevSig) || L.t.has(w)) cls = "t";
+                else if (L.def.has(prevSig)) cls = "f";
+                else if (prev === ".") cls = call ? "f" : "p";
+                else if (call) cls = "f";
+                else if (/^[A-Z][a-z0-9]/.test(w) && lang !== "python") cls = "t";
+                else if (/^[A-Z]/.test(w) && lang === "python" && /[a-z]/.test(w)) cls = "t";
+            } else cls = "o";
+            put(cls, s);
+            prev = s;
+            if (cls !== "m") prevSig = /^[A-Za-z_$]/.test(s) ? s : "";
+        }
+        put("", code.slice(at));
+        return seg;
+    };
     const CE_MAX = 12, CE_CODE_MAX = 200000;
     const ceKey = (book, slug) => "ncode:" + book + ":" + slug;
     const ceId = () => "t" + (Math.random().toString(36).slice(2) + "0000000").slice(0, 7);
@@ -4258,9 +4329,9 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
 <button type="button" class="ce-tb" data-a="copy">Copy</button><button type="button" class="ce-ib" data-a="more" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">&#8943;</button>
 <span class="ce-st" role="status" aria-live="polite"></span></div>
 <div class="ce-menu" role="menu" hidden><button type="button" role="menuitem" data-a="rename">Rename</button><button type="button" role="menuitem" data-a="dup">Duplicate</button><button type="button" role="menuitem" data-a="left">Move left</button><button type="button" role="menuitem" data-a="right">Move right</button><button type="button" role="menuitem" data-a="wrap">Wrap lines</button><button type="button" role="menuitem" data-a="fs-">Smaller text</button><button type="button" role="menuitem" data-a="fs+">Bigger text</button><button type="button" role="menuitem" data-a="find">Find and replace</button><button type="button" role="menuitem" data-a="reset">Start over</button><button type="button" role="menuitem" class="is-danger" data-a="del">Delete this solution</button></div>
-<div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
-<div class="ce-keys" aria-label="Code keys">${[["⇥", "tab", "Indent"], ["⇤", "untab", "Outdent"], ["(", "("], [")", ")"], ["[", "["], ["]", "]"], ["{", "{"], ["}", "}"], [":", ":"], [";", ";"], ["=", "="], ["\"", "\""], ["'", "'"], ["<", "<"], [">", ">"], ["_", "_"], ["←", "left", "Left"], ["→", "right", "Right"], ["↵", "enter", "New line"]].map((k) => `<button type="button" data-k="${esc(k[1])}"${k[2] ? ` aria-label="${k[2]}"` : ""}>${esc(k[0])}</button>`).join("")}</div></div>
-<div class="ce-split" role="separator" aria-orientation="horizontal" aria-label="Resize the assistant" tabindex="0"></div>
+<div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><div class="ce-wl" aria-hidden="true" hidden><div class="ce-gut"></div><pre class="ce-hl"></pre></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
+</div>
+<div class="ce-split" role="button" aria-expanded="false" aria-label="AI help: tap to open or close, drag to resize" tabindex="0"><span class="ce-split__l">AI help</span></div>
 <div class="ce-ai"><div class="ce-chips">${Object.keys(CE_TASKS).map((k) => `<button type="button" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-t="${k}">${CE_TASKS[k].label}</button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
 <div class="ce-log" aria-live="polite"><p class="ce-empty">Ask for the approach, a hint for the next line, or what a line does. Hints come first; the full solution only when you ask.</p></div>
 <form class="ce-ask"><label class="sr-only" for="ce-q-${esc(c.slug)}">Ask about your code</label><input id="ce-q-${esc(c.slug)}" type="text" maxlength="600" placeholder="Ask anything about this problem or your code" autocomplete="off"><button type="submit" class="btn btn-primary">Ask</button><button type="button" class="btn ce-stop" data-a="stop" hidden>Stop</button></form></div>`;
@@ -4269,18 +4340,45 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const cur = () => st && st.tabs.find((t) => t.id === st.act);
         const label = (t) => t.name || CE_LANGS[t.lang].name + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) > 0 ? " " + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) + 1) : "");
         // ── Layout: docked on wide landscape screens, full screen otherwise ──
-        const wide = () => window.matchMedia && matchMedia("(orientation: landscape) and (min-width: 1000px)").matches;
+        // Three layouts: "dock" (landscape, 1000 px and wider: problem on the left, editor on the right), "stack" (tablets in
+        // portrait, 700 px and wider: problem above, editor below, a divider between them) and "full" (phones: one view at a time)
+        const lay = () => {
+            if (!window.matchMedia) return "full";
+            if (matchMedia("(orientation: landscape) and (min-width: 1000px)").matches) return "dock";
+            if (matchMedia("(orientation: portrait) and (min-width: 700px) and (min-height: 700px)").matches) return "stack";
+            return "full";
+        };
+        const wide = () => lay() !== "full"; // the problem stays on screen beside the editor
+        const stackH = () => { const v = +safe(() => localStorage.getItem("ce-h")); return v > 0 ? v : Math.round(innerHeight * 0.55); };
         const layout = () => {
             if (closed) return;
-            const dock = wide();
-            root.classList.toggle("ce-dock", dock);
-            root.classList.toggle("ce-full", !dock);
-            if (dock && mode === "problem") setView("code");
+            const m = lay();
+            root.classList.toggle("ce-dock", m === "dock");
+            root.classList.toggle("ce-stack", m === "stack");
+            root.classList.toggle("ce-full", m === "full");
+            if (m !== "full" && mode === "problem") setView("code");
+            $(".ce-grip").setAttribute("aria-orientation", m === "stack" ? "horizontal" : "vertical");
             const vv = window.visualViewport;
             // The on-screen keyboard: the panel ends where the visible part of the screen ends, so the line being typed stays in view
             if (vv) { panel.style.setProperty("--ce-vh", Math.round(vv.height) + "px"); panel.style.setProperty("--ce-vt", Math.round(vv.offsetTop) + "px"); }
+            if (m === "stack") {
+                const vh = vv ? vv.height : innerHeight, vt = vv ? vv.offsetTop : 0, h = Math.round(Math.max(260, Math.min(stackH(), vh - 64)));
+                root.style.setProperty("--ce-st-h", h + "px");
+                root.style.setProperty("--ce-st-top", Math.round(vt + vh - h) + "px");
+            }
             if (view) view.requestMeasure();
+            if (writeMode) wPaint();
         };
+        let aiOpen = safe(() => localStorage.getItem("ce-ai-open")) === "1";
+        const setAi = (on, live) => {
+            aiOpen = !!on;
+            panel.classList.toggle("ai-min", !aiOpen);
+            $(".ce-split").setAttribute("aria-expanded", String(aiOpen));
+            if (!live) safe(() => localStorage.setItem("ce-ai-open", aiOpen ? "1" : "0"));
+            if (view) view.requestMeasure();
+            if (writeMode) wPaint();
+        };
+        setAi(aiOpen, true);
         const setView = (v) => {
             mode = v;
             panel.dataset.view = v;
@@ -4481,7 +4579,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const t = cur();
             if (!t || !view) return;
             view.setState(states.get(t.id) || makeState(t));
-            if (writeMode) $(".ce-ta").value = t.code;
+            if (writeMode) { $(".ce-ta").value = t.code; wPaint(); }
             drawTabs();
             status();
         };
@@ -4507,12 +4605,45 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             else $(".ce-lang").value = t.lang;
         };
         // ── Handwriting box: a plain text field, which S Pen handwriting and keyboard handwriting fill most reliably ──
+        // The box itself has see-through text; a coloured copy of the code (.ce-hl) and the line numbers (.ce-gut) sit behind
+        // it and follow its scrolling, so S Pen handwriting goes into a real text field and the code still has its colours.
+        let wRaf = 0, wLines = 0;
+        const wScroll = () => { const ta = $(".ce-ta"); $(".ce-hl").scrollTop = ta.scrollTop; $(".ce-hl").scrollLeft = ta.scrollLeft; $(".ce-gut").scrollTop = ta.scrollTop; };
+        const wPaintNow = () => {
+            wRaf = 0;
+            if (!writeMode) return;
+            const ta = $(".ce-ta"), hl = $(".ce-hl"), gut = $(".ce-gut"), t = cur(), code = ta.value;
+            const soft = ta.getAttribute("wrap") === "soft", size = ta.style.fontSize || fs() + "px";
+            hl.style.fontSize = gut.style.fontSize = size;
+            hl.classList.toggle("is-soft", soft);
+            const f = document.createDocumentFragment();
+            for (const [cls, txt] of code.length > CE_CODE_MAX ? [["", code]] : ceTok(code, t ? t.lang : "python")) {
+                if (!cls) { f.appendChild(document.createTextNode(txt)); continue; }
+                const sp = document.createElement("span");
+                sp.className = "ce-t" + cls;
+                sp.textContent = txt;
+                f.appendChild(sp);
+            }
+            f.appendChild(document.createTextNode("\n ")); // a last empty line keeps its height
+            hl.replaceChildren(f);
+            // Line numbers only when lines don't wrap: a wrapped line would put the numbers out of step
+            const n = soft ? 0 : code.split("\n").length;
+            panel.querySelector(".ce-main").style.setProperty("--ce-gw", soft ? "0px" : Math.max(2, String(n).length) + 1.6 + "ch");
+            gut.hidden = soft;
+            if (n !== wLines) { wLines = n; gut.textContent = Array.from({ length: n }, (x, i) => i + 1).join("\n") + "\n "; }
+            hl.style.width = ta.clientWidth + "px";
+            hl.style.height = ta.clientHeight + "px";
+            wScroll();
+        };
+        // Long code: colour it after a short pause instead of on every key, so typing never lags
+        const wPaint = () => { if (wRaf) return; wRaf = $(".ce-ta").value.length > 30000 ? setTimeout(() => requestAnimationFrame(wPaintNow), 200) : requestAnimationFrame(wPaintNow); };
         const setWrite = (on) => {
             writeMode = on;
             const ta = $(".ce-ta"), t = cur();
             $('[data-a="write"]').setAttribute("aria-pressed", String(on));
             panel.classList.toggle("is-write", on);
-            if (on) { ta.hidden = false; ta.value = t ? t.code : ""; ta.style.fontSize = fs() + "px"; const h = view ? view.state.selection.main.head : 0; ta.focus({ preventScroll: true }); try { ta.setSelectionRange(h, h); } catch (e) { /* hidden */ } }
+            $(".ce-wl").hidden = !on;
+            if (on) { ta.hidden = false; ta.value = t ? t.code : ""; ta.style.fontSize = fs() + "px"; ta.setAttribute("wrap", wrapOn() ? "soft" : "off"); wLines = -1; wPaintNow(); const h = view ? view.state.selection.main.head : 0; ta.focus({ preventScroll: true }); try { ta.setSelectionRange(h, h); } catch (e) { /* hidden */ } }
             else { ta.hidden = true; if (view && t && view.state.doc.toString() !== t.code) setDoc(t.code); if (view && !coarse()) view.focus(); }
         };
         let taT = 0;
@@ -4523,6 +4654,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (v !== ta.value) { const p = ta.selectionStart; ta.value = v; try { ta.setSelectionRange(p, p); } catch (e) { /* gone */ } }
             if (v.length > CE_CODE_MAX) { say("Too long to save: keep a solution under 200 KB."); return; }
             if (v !== t.code) { t.code = v; states.delete(t.id); touch(t); if (view) view.setState(makeState(t)); }
+            wPaint();
         };
         // ── Keys for touch screens (no Tab or brackets on most on-screen keyboards) ──
         const keyPress = (k) => {
@@ -4583,6 +4715,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const { prompt } = ctx(task, extra);
             const e = addEntry(title);
             if (mode === "code" && !wide()) setView("ai");
+            if (wide() && !aiOpen) setAi(true);
             running(true);
             let raf = 0, live = "";
             const draw = () => { raf = 0; const b = e.querySelector(".ce-msg__b"); if (!live) return; mdRender(b, live); b.classList.add("is-live"); };
@@ -4621,7 +4754,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (ctl !== lineCtl) return;
             lineCtl = null;
             if (r.stop) { putHints(hints().filter((x) => x.id !== id)); return; }
-            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); return noKey(addEntry(task.label), r.bad); }
+            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide()) setAi(true); return noKey(addEntry(task.label), r.bad); }
             upd({ text: r.text || r.msg || "No answer.", by: r.by || "", busy: 0 });
         };
         const onHintClick = (e) => {
@@ -4691,7 +4824,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             clearTimeout(coachT);
             closed = true; if (ceNow === api) ceNow = null;
             panel.hidden = true; fab.hidden = true;
-            root.classList.remove("ce-on", "ce-dock", "ce-full", "ce-peek");
+            root.classList.remove("ce-on", "ce-dock", "ce-stack", "ce-full", "ce-peek");
             if (!keepPref) safe(() => localStorage.removeItem("ce-open"));
             if (unwatch) { unwatch(); unwatch = null; }
             window.dispatchEvent(new Event("resize"));
@@ -4716,8 +4849,6 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (v) { setView(v.dataset.view); if (v.dataset.view === "problem") fab.hidden = false; return; }
             const tab = e.target.closest("[data-tab]");
             if (tab) { switchTo(tab.dataset.tab); return; }
-            const k = e.target.closest("[data-k]");
-            if (k) { keyPress(k.dataset.k); return; }
             const ch = e.target.closest("[data-t]");
             if (ch) {
                 const k2 = ch.dataset.t;
@@ -4748,8 +4879,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             else if (a === "rename") { const n = window.prompt("Name this solution", label(t)); if (n != null) { t.name = n.replace(/\s+/g, " ").trim().slice(0, 40); if (t.name === CE_LANGS[t.lang].name) t.name = ""; touch(t); drawTabs(); } }
             else if (a === "dup") { const n = addTab(t.lang, t.code); if (n) { n.name = clip((label(t) + " copy"), 40); drawTabs(); } }
             else if (a === "left" || a === "right") { const i = st.tabs.indexOf(t), j = i + (a === "left" ? -1 : 1); if (j >= 0 && j < st.tabs.length) { st.tabs.splice(i, 1); st.tabs.splice(j, 0, t); touch(t); drawTabs(); } }
-            else if (a === "wrap") { safe(() => localStorage.setItem("ce-wrap", wrapOn() ? "0" : "1")); states.clear(); if (view) view.dispatch({ effects: wrapComp.reconfigure(wrapOn() ? CM.EditorView.lineWrapping : []) }); $(".ce-ta").setAttribute("wrap", wrapOn() ? "soft" : "off"); }
-            else if (a === "fs-" || a === "fs+") { const n = Math.min(24, Math.max(11, fs() + (a === "fs+" ? 1 : -1))); safe(() => localStorage.setItem("ce-fs", String(n))); states.clear(); if (view) view.dispatch({ effects: fsComp.reconfigure(theme(n)) }); $(".ce-ta").style.fontSize = n + "px"; }
+            else if (a === "wrap") { safe(() => localStorage.setItem("ce-wrap", wrapOn() ? "0" : "1")); states.clear(); if (view) view.dispatch({ effects: wrapComp.reconfigure(wrapOn() ? CM.EditorView.lineWrapping : []) }); $(".ce-ta").setAttribute("wrap", wrapOn() ? "soft" : "off"); wLines = -1; wPaint(); }
+            else if (a === "fs-" || a === "fs+") { const n = Math.min(24, Math.max(11, fs() + (a === "fs+" ? 1 : -1))); safe(() => localStorage.setItem("ce-fs", String(n))); states.clear(); if (view) view.dispatch({ effects: fsComp.reconfigure(theme(n)) }); $(".ce-ta").style.fontSize = n + "px"; wPaint(); }
             else if (a === "find" && view) { CM.openSearchPanel(view); }
             else if (a === "reset") { if (isStarter(t) || window.confirm("Start this solution over? Its code is cleared (Undo brings it back).")) { if (view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: CE_LANGS[t.lang].start }, userEvent: "delete" }); else { t.code = CE_LANGS[t.lang].start; touch(t); } } }
             else if (a === "del") {
@@ -4763,10 +4894,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             }
         });
         // Keys on the bar must not take focus away from the editor, or the on-screen keyboard would close
-        panel.addEventListener("pointerdown", (e) => { if (e.target.closest(".ce-keys button, .ce-tools .ce-ib")) e.preventDefault(); });
+        panel.addEventListener("pointerdown", (e) => { if (e.target.closest(".ce-tools .ce-ib")) e.preventDefault(); });
         panel.addEventListener("change", (e) => { if (e.target.classList.contains("ce-lang")) { safe(() => localStorage.setItem("ce-lang", e.target.value)); changeLang(e.target.value); } });
         panel.addEventListener("submit", (e) => { e.preventDefault(); const i = panel.querySelector(".ce-ask input"), v = i.value.trim(); if (!v) return; i.value = ""; askPanel(v, "You asked: " + clip(v, 50)); });
-        panel.querySelector(".ce-ta").addEventListener("input", () => { clearTimeout(taT); taT = setTimeout(taSync, 250); });
+        panel.querySelector(".ce-ta").addEventListener("input", () => { wPaint(); clearTimeout(taT); taT = setTimeout(taSync, 250); });
+        panel.querySelector(".ce-ta").addEventListener("scroll", wScroll, { passive: true });
         panel.querySelector(".ce-ta").addEventListener("blur", () => { clearTimeout(taT); taSync(); });
         panel.querySelector(".ce-ta").addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keyPress(e.shiftKey ? "untab" : "tab"); } });
         panel.addEventListener("keydown", (e) => {
@@ -4784,13 +4916,63 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             el.addEventListener("pointerdown", (e) => {
                 e.preventDefault();
                 try { el.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
-                const mv = (ev) => fn(ev), up = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); done(); if (view) view.requestMeasure(); window.dispatchEvent(new Event("resize")); };
+                root.classList.add("ce-drag");
+                const mv = (ev) => fn(ev), up = () => { root.classList.remove("ce-drag"); el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); done(); if (view) view.requestMeasure(); window.dispatchEvent(new Event("resize")); };
                 el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
             });
         };
-        drag($(".ce-grip"), (ev) => { const w = Math.min(Math.max(innerWidth - ev.clientX, 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px"); }, () => { const w = parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10); if (w) safe(() => localStorage.setItem("ce-w", String(w))); });
-        drag($(".ce-split"), (ev) => { const r = panel.getBoundingClientRect(); const pct = Math.min(80, Math.max(15, Math.round(100 * (r.bottom - ev.clientY) / Math.max(1, r.height)))); panel.style.setProperty("--ce-ai-h", pct + "%"); }, () => { const v = parseInt(panel.style.getPropertyValue("--ce-ai-h"), 10); if (v) safe(() => localStorage.setItem("ce-ai-h", String(v))); });
-        $(".ce-grip").addEventListener("keydown", (e) => { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); const w = Math.min(Math.max((parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10) || innerWidth / 2) + (e.key === "ArrowLeft" ? 24 : -24), 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px"); safe(() => localStorage.setItem("ce-w", String(w))); window.dispatchEvent(new Event("resize")); });
+        let dragH = 0;
+        drag($(".ce-grip"), (ev) => {
+            if (root.classList.contains("ce-stack")) {
+                const vv = window.visualViewport, bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+                dragH = Math.round(Math.min(Math.max(bottom - ev.clientY, 260), innerHeight - 120));
+                safe(() => localStorage.setItem("ce-h", String(dragH)));
+                layout();
+                return;
+            }
+            const w = Math.min(Math.max(innerWidth - ev.clientX, 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px");
+        }, () => { if (root.classList.contains("ce-stack")) return; const w = parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10); if (w) safe(() => localStorage.setItem("ce-w", String(w))); });
+        // The AI help under the editor starts folded to a thin bar, so the code gets the room. A tap opens or folds it, a drag
+        // up opens it at that height and sets its size. Open or folded is remembered (ce-ai-open), and an answer opens it.
+        const split = $(".ce-split");
+        let sy = 0, moved = false, sOpen = false;
+        split.addEventListener("pointerdown", (e) => {
+            if (e.button > 0) return;
+            e.preventDefault();
+            try { split.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+            sy = e.clientY; moved = false; sOpen = aiOpen;
+            const mv = (ev) => {
+                if (!moved && Math.abs(ev.clientY - sy) < 8) return;
+                if (!moved) { moved = true; root.classList.add("ce-drag"); }
+                const r = panel.getBoundingClientRect(), pct = Math.round(100 * (r.bottom - ev.clientY) / Math.max(1, r.height));
+                if (pct < 10) { if (aiOpen) setAi(false, true); return; }
+                panel.style.setProperty("--ce-ai-h", Math.min(80, Math.max(15, pct)) + "%");
+                if (!aiOpen) setAi(true, true);
+            };
+            const up = () => {
+                root.classList.remove("ce-drag");
+                split.removeEventListener("pointermove", mv); split.removeEventListener("pointerup", up); split.removeEventListener("pointercancel", up);
+                if (!moved) setAi(!sOpen);
+                else { setAi(aiOpen); const v = parseInt(panel.style.getPropertyValue("--ce-ai-h"), 10); if (v && aiOpen) safe(() => localStorage.setItem("ce-ai-h", String(v))); }
+                if (view) view.requestMeasure();
+            };
+            split.addEventListener("pointermove", mv); split.addEventListener("pointerup", up); split.addEventListener("pointercancel", up);
+        });
+        split.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAi(!aiOpen); }
+            else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && aiOpen) { e.preventDefault(); const v = Math.min(80, Math.max(15, (parseInt(panel.style.getPropertyValue("--ce-ai-h"), 10) || 38) + (e.key === "ArrowUp" ? 5 : -5))); panel.style.setProperty("--ce-ai-h", v + "%"); safe(() => localStorage.setItem("ce-ai-h", String(v))); if (view) view.requestMeasure(); }
+        });
+        // A double tap on the divider puts it back in the middle
+        $(".ce-grip").addEventListener("dblclick", () => { root.style.removeProperty("--ce-w"); safe(() => { localStorage.removeItem("ce-w"); localStorage.removeItem("ce-h"); }); layout(); if (view) view.requestMeasure(); window.dispatchEvent(new Event("resize")); });
+        $(".ce-grip").addEventListener("keydown", (e) => {
+            if (root.classList.contains("ce-stack")) {
+                if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                e.preventDefault();
+                safe(() => localStorage.setItem("ce-h", String(Math.round(Math.min(Math.max(stackH() + (e.key === "ArrowUp" ? 32 : -32), 260), innerHeight - 120)))));
+                layout();
+                return;
+            }
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); const w = Math.min(Math.max((parseInt(getComputedStyle(root).getPropertyValue("--ce-w"), 10) || innerWidth / 2) + (e.key === "ArrowLeft" ? 24 : -24), 380), Math.round(innerWidth * 0.72)); root.style.setProperty("--ce-w", w + "px"); safe(() => localStorage.setItem("ce-w", String(w))); window.dispatchEvent(new Event("resize")); });
         window.addEventListener("resize", () => { if (!closed) layout(); });
         if (window.visualViewport) { window.visualViewport.addEventListener("resize", () => { if (!closed) layout(); }); window.visualViewport.addEventListener("scroll", () => { if (!closed) layout(); }); }
         document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && tSave) persist(true); });

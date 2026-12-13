@@ -4718,24 +4718,51 @@ html.pane-on .hl-tool.is-dock { left: calc((100vw - var(--pane-w)) / 2); }
     --ce-ai-h: 38%;
     position: fixed; z-index: 950; top: var(--ce-vt, 0px); right: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; height: var(--ce-vh, 100dvh); background: var(--bg); color: var(--fg); border-left: 1px solid var(--border-strong); box-shadow: -10px 0 30px rgba(0, 0, 0, 0.18); }
 .ce[hidden] { display: none; }
-html.ce-dock .ce { width: var(--ce-w); grid-template-rows: auto minmax(120px, 1fr) 8px minmax(96px, var(--ce-ai-h)); }
+html.ce-dock .ce { width: var(--ce-w); grid-template-rows: auto minmax(120px, 1fr) 16px minmax(96px, var(--ce-ai-h)); }
+/* Tablets in portrait: the problem above, the editor below, a divider on the editor's top edge */
+html.ce-stack .ce { top: var(--ce-st-top, 45vh); left: 0; right: 0; width: auto; height: var(--ce-st-h, 55vh); border-left: 0; border-top: 1px solid var(--border-strong); box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.18); grid-template-rows: auto minmax(120px, 1fr) 16px minmax(96px, var(--ce-ai-h)); }
+html.ce-stack body { padding-bottom: var(--ce-st-h, 55vh); }
+html.ce-stack .locked--wide:has(.locked__content:not([hidden])) { margin-inline: 0; max-width: none; }
+html.ce-stack .bk-layout { grid-template-columns: minmax(0, 1fr); }
+html.ce-stack .bk-side, html.ce-stack .bk-otp, html.ce-stack .bk-mpager, html.ce-stack .app-tabs, html.ce-stack .ink-fab, html.ce-stack .back-to-top, html.ce-stack .fc-chip, html.ce-stack .hl-pins { display: none !important; }
+html.ce-stack .ce-grip { display: block; position: absolute; z-index: 6; left: 0; right: 0; top: -14px; height: 28px; cursor: row-resize; touch-action: none; }
+html.ce-stack .ce-grip::after { content: ""; position: absolute; left: 50%; top: 9px; width: 64px; height: 8px; margin-left: -32px; border-radius: 4px; background: var(--border-strong); }
+html.ce-stack .ce-grip:hover::after, html.ce-drag.ce-stack .ce-grip::after { background: var(--accent); }
+html.ce-dock .hl-tool.is-dock { left: calc((100vw - var(--ce-w)) / 2); }
+/* Rough paper with the editor open: its Paper tab stays on the right edge above the editor, and once it slides in it
+   covers the editor (the editor drops under it; nothing is closed), so the problem, the paper and its pen all work as usual */
+html.ce-on .rp-tab { z-index: 955; }
+html.ce-on.rp-open .ce { z-index: 118; }
+html.ce-stack .hl-tool.is-dock { bottom: calc(var(--ce-st-h, 55vh) + 0.75rem); }
 html.ce-dock body { margin-right: var(--ce-w); }
 /* the page keeps only its text column beside the editor: chapter list and On this page come back when it closes */
 html.ce-dock .bk-layout { grid-template-columns: minmax(0, 1fr); }
 html.ce-dock .bk-side, html.ce-dock .bk-otp { display: none; }
+/* The wide-page margins are worked out from the whole screen; beside a docked pane they pushed the page off the left
+   edge, so there the page simply fills its own column (the same for the Ask AI / flashcards pane) */
+html.ce-dock .locked--wide:has(.locked__content:not([hidden])), html.pane-on .locked--wide:has(.locked__content:not([hidden])) { margin-inline: 0; max-width: none; }
+html.ce-dock .site-main { padding-top: 1.5rem; }
+/* The site menu doesn't fit in the narrower column: the name, search and theme stay */
+html.ce-dock .site-nav__link, html.ce-dock .brand__last { display: none; }
+html.ce-dock .site-header__inner { gap: 0.5rem; }
 html.ce-full .ce { left: 0; width: auto; border-left: 0; box-shadow: none; padding-top: env(safe-area-inset-top); }
 html.ce-full.ce-on:not(.ce-peek) body { overflow: hidden; }
 html.ce-peek .ce { display: none; }
 html.ce-peek .ce-fab { display: inline-flex; }
 .ce-fab { display: none; position: fixed; z-index: 951; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); align-items: center; gap: 0.4rem; padding: 0.7rem 1.1rem; border: 0; border-radius: var(--radius-pill); background: var(--accent); color: #fff; font: inherit; font-weight: 600; box-shadow: var(--shadow-lg, var(--shadow)); cursor: pointer; }
-html.ce-on .rp-tab, html.ce-full .bk-mpager, html.ce-full .app-tabs, html.ce-full .ink-fab, html.ce-full .back-to-top, html.ce-full .fc-chip, html.ce-full .hl-pins { display: none !important; }
+html.ce-full .bk-mpager, html.ce-full .app-tabs, html.ce-full .ink-fab, html.ce-full .back-to-top, html.ce-full .fc-chip, html.ce-full .hl-pins { display: none !important; }
 html.ce-dock .ink-ui:not(.ink-ui--panel) { right: var(--ce-w); }
 html.ce-dock .ink-fab, html.ce-dock .back-to-top, html.ce-dock .fc-chip { right: calc(var(--ce-w) + 1rem); }
 html.ce-dock .bk-mpager { left: calc((100vw - var(--ce-w)) / 2); }
 html.ce-dock .hl-pins { left: calc((100vw - var(--ce-w)) / 2); width: min(680px, calc(100vw - var(--ce-w) - 16px)); }
 .ce-grip { display: none; }
-html.ce-dock .ce-grip { display: block; position: absolute; z-index: 2; left: -5px; top: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; }
-html.ce-dock .ce-grip::after { content: ""; position: absolute; left: 3px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: var(--border-strong); }
+html.ce-dock .ce-grip { display: block; position: absolute; z-index: 6; left: -9px; top: 0; bottom: 0; width: 18px; cursor: col-resize; touch-action: none; }
+html.ce-dock .ce-grip::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background 0.15s ease; }
+html.ce-dock .ce-grip::after { content: ""; position: absolute; left: 6px; top: 50%; width: 6px; height: 56px; margin-top: -28px; border-radius: 3px; background: var(--border-strong); }
+html.ce-dock .ce-grip:hover::before, html.ce-drag .ce-grip::before { background: var(--accent); }
+html.ce-drag, html.ce-drag body { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+html.ce-drag body { transition: none !important; }
+@media (pointer: coarse) { html.ce-dock .ce-grip { left: -14px; width: 28px; } html.ce-dock .ce-grip::before { left: 13px; } html.ce-dock .ce-grip::after { left: 10px; width: 8px; height: 64px; margin-top: -32px; border-radius: 4px; } }
 .ce-grip:hover::after, .ce-grip:focus-visible::after, .ce-split:hover::after, .ce-split:focus-visible::after { background: var(--accent); }
 .ce-head { display: flex; align-items: center; gap: 0.5rem; min-height: 46px; padding: 0.35rem 0.5rem 0.35rem 0.75rem; border-bottom: 1px solid var(--border); }
 .ce-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: var(--fs-sm); }
@@ -4750,7 +4777,7 @@ html.ce-full .ce-head { justify-content: space-between; }
 .ce-ib:disabled { opacity: 0.4; cursor: default; }
 .ce-x { font-size: 1.5rem; line-height: 1; }
 /* The code side */
-.ce-code { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; background: var(--ce-bg); color: var(--ce-fg); position: relative; }
+.ce-code { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; background: var(--ce-bg); color: var(--ce-fg); position: relative; }
 html.ce-full .ce { grid-template-rows: auto minmax(0, 1fr); }
 html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .ce-ai, html.ce-full .ce-split { display: none; }
 .ce-tabsbar { display: flex; align-items: stretch; gap: 2px; padding: 0.3rem 0.4rem 0; background: var(--ce-bg2); border-bottom: 1px solid var(--ce-line); }
@@ -4781,14 +4808,27 @@ html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .c
 .ce-main { position: relative; min-height: 0; overflow: hidden; }
 .ce-ed { height: 100%; }
 .ce-load { margin: 0; padding: 1rem; color: var(--ce-dim); font-size: var(--fs-sm); }
-.ce-ta { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; margin: 0; padding: 0.6rem 0.75rem 3rem; border: 0; outline: 0; resize: none; background: var(--ce-bg); color: var(--ce-fg); caret-color: var(--accent); font-family: "JetBrains Mono", "JetBrains Mono Fallback", monospace; line-height: 1.6; tab-size: 4; white-space: pre; overflow: auto; }
-.ce-ta[wrap="soft"] { white-space: pre-wrap; }
+/* Write mode: the textarea's own text is see-through; .ce-hl behind it draws the same code in colour, and .ce-gut the line
+   numbers (both follow its scrolling in components.js). Font, size, padding, tab size and wrapping must match exactly. */
+.ce-main { --ce-gw: 0px; }
+.ce-ta, .ce-hl, .ce-gut { box-sizing: border-box; margin: 0; padding: 0.6rem 0.75rem 3rem; font-family: "JetBrains Mono", "JetBrains Mono Fallback", monospace; font-size: 15px; font-weight: 400; font-variant-ligatures: none; letter-spacing: 0; line-height: 1.6; tab-size: 4; -moz-tab-size: 4; white-space: pre; }
+.ce-ta { position: absolute; z-index: 1; top: 0; bottom: 0; left: var(--ce-gw); width: calc(100% - var(--ce-gw)); height: 100%; border: 0; outline: 0; resize: none; background: transparent; color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--accent); overflow: auto; overscroll-behavior: contain; }
+.ce-ta::selection { background: var(--ce-sel); color: transparent; -webkit-text-fill-color: transparent; }
+.ce-ta[wrap="soft"], .ce-hl.is-soft { white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; }
+.ce-wl { position: absolute; inset: 0; background: var(--ce-bg); pointer-events: none; }
+.ce-wl[hidden] { display: none; }
+.ce-hl { position: absolute; top: 0; left: var(--ce-gw); overflow: hidden; border: 0; background: transparent; color: var(--ce-fg); }
+.ce-gut { position: absolute; top: 0; left: 0; bottom: 0; width: var(--ce-gw); overflow: hidden; padding-left: 0; padding-right: 0.5ch; border-right: 1px solid var(--ce-line); color: var(--ce-dim); text-align: right; user-select: none; }
+.ce-gut[hidden] { display: none; }
+.ce-tk { color: var(--ce-kw); } .ce-tc, .ce-tn { color: var(--ce-num); } .ce-tt { color: var(--ce-type); } .ce-tf { color: var(--ce-fn); }
+.ce-tp { color: var(--ce-prop); } .ce-ts { color: var(--ce-str); } .ce-tm { color: var(--ce-com); font-style: italic; } .ce-to { color: var(--ce-op); }
+.ce-tv { color: var(--ce-self); } .ce-td { color: var(--ce-type); }
 .ce.is-write .ce-ed { visibility: hidden; }
-.ce.is-write .ce-main::before { content: "Write mode: a plain box for S Pen and handwriting. Tap Write again for colours and suggestions."; position: absolute; z-index: 1; right: 0.6rem; bottom: 0.5rem; max-width: 70%; padding: 0.25rem 0.6rem; border-radius: var(--radius-pill); background: rgba(110, 168, 255, 0.16); color: #cfe0ff; font-size: 0.7rem; pointer-events: none; }
+.ce.is-write .ce-main::before { content: "Write mode: a plain box for S Pen handwriting. Tap Write again for suggestions and line hints."; z-index: 2; position: absolute; z-index: 1; right: 0.6rem; bottom: 0.5rem; max-width: 70%; padding: 0.25rem 0.6rem; border-radius: var(--radius-pill); background: rgba(110, 168, 255, 0.16); color: #cfe0ff; font-size: 0.7rem; pointer-events: none; }
 /* CodeMirror inside */
 .ce .cm-editor { height: 100%; background: var(--ce-bg); color: var(--ce-fg); }
 .ce .cm-editor.cm-focused { outline: none; }
-.ce .cm-scroller { font-family: "JetBrains Mono", "JetBrains Mono Fallback", monospace; line-height: 1.6; overscroll-behavior: contain; }
+.ce .cm-scroller { font-family: "JetBrains Mono", "JetBrains Mono Fallback", monospace; font-variant-ligatures: none; line-height: 1.6; overscroll-behavior: contain; }
 .ce .cm-content { padding: 0.5rem 0 4rem; caret-color: var(--accent); }
 .ce .cm-cursor, .ce .cm-dropCursor { border-left: 2px solid var(--accent); }
 .ce .cm-gutters { background: var(--ce-bg); color: var(--ce-dim); border-right: 1px solid var(--ce-line); }
@@ -4818,15 +4858,17 @@ html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .c
 .ce-hint__row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
 .ce-hint__row button { min-height: 30px; padding: 0 0.7rem; border: 1px solid var(--ce-line); border-radius: var(--radius-pill); background: var(--ce-bg2); color: var(--ce-fg); font: inherit; font-size: 0.85em; cursor: pointer; }
 .ce-hint__row button:hover { border-color: var(--accent); }
-/* Code keys above the on-screen keyboard (touch screens only) */
-.ce-keys { display: none; gap: 4px; padding: 5px 6px calc(5px + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; background: var(--ce-bg2); border-top: 1px solid var(--ce-line); }
-.ce-keys::-webkit-scrollbar { display: none; }
-@media (pointer: coarse) { .ce-keys { display: flex; } }
-.ce-keys button { flex: none; min-width: 40px; height: 40px; padding: 0 0.5rem; border: 1px solid var(--ce-line); border-radius: 8px; background: var(--ce-bg); color: var(--ce-fg); font-family: "JetBrains Mono", "JetBrains Mono Fallback", monospace; font-size: 1rem; cursor: pointer; touch-action: manipulation; }
-.ce-keys button:active { background: rgba(110, 168, 255, 0.22); }
 /* The assistant */
-.ce-split { position: relative; cursor: row-resize; touch-action: none; background: var(--bg); border-top: 1px solid var(--border); }
-.ce-split::after { content: ""; position: absolute; left: 50%; top: 2px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--border-strong); }
+.ce-split { position: relative; display: flex; align-items: flex-end; justify-content: center; cursor: row-resize; touch-action: none; user-select: none; -webkit-user-select: none; background: var(--bg); border-top: 1px solid var(--border); }
+.ce-split::after { content: ""; position: absolute; left: 50%; top: 4px; width: 48px; height: 5px; margin-left: -24px; border-radius: 3px; background: var(--border-strong); }
+.ce-split__l { display: none; }
+/* AI help folded: only a bar with its handle and name; a tap or a drag up opens it */
+html.ce-dock .ce.ai-min, html.ce-stack .ce.ai-min { grid-template-rows: auto minmax(120px, 1fr) 34px 0; }
+html.ce-dock .ce.ai-min .ce-ai, html.ce-stack .ce.ai-min .ce-ai { display: none; }
+.ce.ai-min .ce-split { cursor: pointer; }
+.ce.ai-min .ce-split__l { display: inline-flex; align-items: center; gap: 0.35rem; padding-bottom: 5px; color: var(--fg-muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.01em; }
+.ce.ai-min .ce-split__l::after { content: "\25B4"; font-size: 0.8em; }
+.ce.ai-min .ce-split:hover .ce-split__l { color: var(--fg); }
 .ce-ai { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--bg); }
 .ce-chips { display: flex; gap: 0.35rem; padding: 0.45rem 0.6rem; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); }
 .ce-chips::-webkit-scrollbar { display: none; }

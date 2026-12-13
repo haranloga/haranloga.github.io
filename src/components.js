@@ -3695,7 +3695,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         let list = null;
         mdBlocks(t).forEach((b) => {
             if (b.k !== "li") list = null;
-            if (b.code != null) { const pre = document.createElement("pre"); pre.textContent = b.code; codeColor.colorEl(pre, b.lang); host.appendChild(pre); return; }
+            if (b.code != null) { const pre = document.createElement("pre"); pre.textContent = b.code; if (b.lang) pre.dataset.lang = String(b.lang).slice(0, 20); codeColor.colorEl(pre, b.lang); host.appendChild(pre); return; }
             if (b.table) { const w = document.createElement("div"); w.className = "md-tw"; w.appendChild(mdTable(b)); host.appendChild(w); return; }
             if (b.k === "li") {
                 const want = b.mark === "\u2022" ? "UL" : "OL";
@@ -4489,7 +4489,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         panel.hidden = true;
         panel.setAttribute("aria-label", "Code editor");
         panel.innerHTML = `<div class="ce-grip" role="separator" aria-orientation="vertical" aria-label="Resize the editor" tabindex="0"></div>
-<div class="ce-head"><div class="ce-views" role="tablist" aria-label="View"><button type="button" role="tab" data-view="problem">Problem</button><button type="button" role="tab" data-view="code" aria-selected="true">Code</button><button type="button" role="tab" data-view="ai">Assistant</button></div><span class="ce-title">${esc(clip(String(c.title || ""), 60))}</span>${extLinks}<button type="button" class="ce-swap" data-a="swap" aria-pressed="false" title="Swap the places of the question and the AI help"><span aria-hidden="true">&#8644;</span> Swap</button><button type="button" class="ce-ib ce-x" data-a="close" aria-label="Close the editor" title="Close (Esc)">&times;</button></div>
+<div class="ce-head"><div class="ce-views" role="tablist" aria-label="View"><button type="button" role="tab" data-view="problem">Problem</button><button type="button" role="tab" data-view="code" aria-selected="true">Code</button><button type="button" role="tab" data-view="ai">Assistant</button></div><span class="ce-title">${esc(clip(String(c.title || ""), 60))}</span>${extLinks}<button type="button" class="ce-swap" data-a="swap" aria-pressed="false" title="Swap the places of the question and the AI help"><svg class="ce-swap__i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h10M10 2.5 12.5 5 10 7.5M13.5 11h-10M6 8.5 3.5 11 6 13.5"/></svg><span class="ce-swap__t">Swap</span></button><button type="button" class="ce-ib ce-x" data-a="close" aria-label="Close the editor" title="Close (Esc)">&times;</button></div>
 <div class="ce-code"><div class="ce-tabsbar"><div class="ce-tabs" role="tablist" aria-label="Solutions"></div><button type="button" class="ce-ib ce-add" data-a="add" aria-label="New solution" title="New solution">+</button></div>
 <div class="ce-tools"><label class="sr-only" for="ce-lang-${esc(c.slug)}">Language</label><select class="ce-lang" id="ce-lang-${esc(c.slug)}">${Object.keys(CE_LANGS).map((k) => `<option value="${k}">${CE_LANGS[k].name}</option>`).join("")}</select>
 <button type="button" class="ce-ib" data-a="undo" aria-label="Undo" title="Undo">&#8630;</button><button type="button" class="ce-ib" data-a="redo" aria-label="Redo" title="Redo">&#8631;</button>
@@ -4502,7 +4502,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
 <div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><div class="ce-wl" aria-hidden="true" hidden><div class="ce-gut"></div><pre class="ce-hl"></pre></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
 </div>
 <div class="ce-split" role="button" aria-expanded="false" aria-label="AI help: tap to open or close, drag to resize" tabindex="0"><span class="ce-split__l">AI help</span></div>
-<div class="ce-ai"><div class="ce-aihead"><span class="ce-aihead__t">AI help</span><button type="button" class="ce-swap" data-a="swap" title="Put the question back here and the AI help under the code"><span aria-hidden="true">&#8644;</span> Swap back</button></div><div class="ce-chips" role="tablist" aria-label="AI help">${CHAT_TABS.map((k) => `<button type="button" role="tab" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-ct="${k}" aria-selected="false" tabindex="-1">${k === "ask" ? "Ask" : CE_TASKS[k].label}<span class="ce-chip__d" aria-hidden="true"></span></button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
+<div class="ce-ai"><div class="ce-aihead"><span class="ce-aihead__t">AI help</span><button type="button" class="ce-swap" data-a="swap" title="Put the question back here and the AI help under the code"><svg class="ce-swap__i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h10M10 2.5 12.5 5 10 7.5M13.5 11h-10M6 8.5 3.5 11 6 13.5"/></svg><span class="ce-swap__t">Swap back</span></button></div><div class="ce-chips" role="tablist" aria-label="AI help">${CHAT_TABS.map((k) => `<button type="button" role="tab" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-ct="${k}" aria-selected="false" tabindex="-1">${k === "ask" ? "Ask" : CE_TASKS[k].label}<span class="ce-chip__d" aria-hidden="true"></span></button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
 <div class="ce-chatbar"><button type="button" class="ce-run" data-a="run">Get the approach</button><button type="button" class="ce-clear" data-a="clearchat" hidden>Clear this chat</button></div>
 <div class="ce-log" aria-live="polite"></div>
 <form class="ce-ask"><label class="sr-only" for="ce-q-${esc(c.slug)}">Ask about your code</label><textarea id="ce-q-${esc(c.slug)}" rows="1" maxlength="1200" placeholder="Ask anything about this problem or your code" autocomplete="off"></textarea><button type="submit" class="btn btn-primary">Send</button><button type="button" class="btn ce-stop" data-a="stop" hidden>Stop</button></form></div>
@@ -4971,12 +4971,15 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             e.innerHTML = `<p class="ce-msg__h"></p><div class="ce-msg__b"></div><div class="ce-msg__row"><button type="button" data-m="copy">Copy</button><button type="button" data-m="pin">Add to question</button>${again}</div>`;
             e.querySelector(".ce-msg__h").textContent = [m.sub, m.by, m.ts ? ago(m.ts) : ""].filter(Boolean).join(" · ");
             codeCopyBtns(mdRender(e.querySelector(".ce-msg__b"), m.t));
+            e.querySelectorAll(".ce-msg__b .md-code").forEach((w) => { const pb = document.createElement("button"); pb.type = "button"; pb.className = "md-code__put"; pb.dataset.m = "put"; pb.textContent = "Put in code"; pb.title = "Put this code into your editor at the right place, with a preview first"; w.appendChild(pb); });
             e.dataset.text = m.t;
             if (m.x) { // the next line itself stays hidden until asked for
                 const sb = document.createElement("button"); sb.type = "button"; sb.dataset.m = "line"; sb.textContent = "Show the line";
                 const pre = document.createElement("pre"); pre.className = "ce-msg__line"; pre.hidden = true; pre.textContent = m.x; codeColor.colorEl(pre, m.lang || "");
                 e.querySelector(".ce-msg__b").after(pre);
                 e.querySelector(".ce-msg__row").prepend(sb);
+                const pb = document.createElement("button"); pb.type = "button"; pb.dataset.m = "putline"; pb.textContent = "Put in code"; pb.title = "Put this line into your editor under the line it was for";
+                sb.after(pb);
                 e.dataset.text = m.t + "\n\n```" + (m.lang || "") + "\n" + m.x + "\n```";
             }
             return e;
@@ -5148,6 +5151,273 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const now = Date.now();
             chatAdd(k, [{ id: mid(), ts: now, r: "q", t: qText }, { id: mid(), ts: now + 1, r: "a", t: kind === "next" ? ceParseNext(r.text).hint || r.text : r.text, x: kind === "next" ? ceParseNext(r.text).line : "", lang: t.lang, by: r.by, sub: tLabel(k) }]);
         };
+        // ── Put in code: an answer's code, or a hint's line, goes into the editor at the right place ──
+        // The AI is asked where the code belongs in the code as it is now, and which of my lines it corrects. A preview
+        // shows the lines that go and the lines that come; Apply makes it one undo step. A next-line hint goes straight
+        // under its line (or over a half-written or wrong version of it), with Undo beside it.
+        const CE_FENCE = { py: "python", python: "python", python3: "python", java: "java", go: "go", golang: "go", rust: "rust", rs: "rust", js: "javascript", javascript: "javascript", jsx: "javascript", node: "javascript", mjs: "javascript", ts: "typescript", typescript: "typescript", tsx: "typescript" };
+        const CE_BIG = 12000; // longer code: the AI sees the lines around the spot, not all of it
+        let placeCtl = null, placeCur = null, placeLast = null, placeT = 0;
+        const codeNow = () => { const t = cur(); if (!t) return ""; if (writeMode || !view) { clearTimeout(taT); taSync(); } return t.code; };
+        const caretLine = () => {
+            if (writeMode || !view) { const ta = $(".ce-ta"); return ta.value.slice(0, ta.selectionStart).split("\n").length; }
+            return view.state.doc.lineAt(view.state.selection.main.head).number;
+        };
+        const normL = (s) => String(s).replace(/\s+/g, " ").trim();
+        const indOf = (s) => (String(s).match(/^[ \t]*/) || [""])[0];
+        const lev = (a, b) => {
+            let p = Array.from({ length: b.length + 1 }, (x, i) => i);
+            for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; }
+            return p[b.length];
+        };
+        // A line I started or got slightly wrong: the same line, a start of it, or close to it
+        const nearSame = (a, b) => {
+            a = normL(a); b = normL(b);
+            if (!a || !b) return false;
+            if (a === b || (a.length >= 3 && b.startsWith(a))) return true;
+            if (Math.max(a.length, b.length) > 200) return false;
+            return 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.6;
+        };
+        const snipLines = (s) => {
+            let L = ceNorm(String(s || "")).replace(/\t/g, (x) => x).split("\n");
+            while (L.length && !L[0].trim()) L.shift();
+            while (L.length && !L[L.length - 1].trim()) L.pop();
+            // Line numbers copied from my code by the AI ("12| x = 1") are not part of it
+            if (L.length && L.filter((x) => x.trim()).every((x) => /^\s*\d+\s?\|/.test(x))) L = L.map((x) => x.replace(/^\s*\d+\s?\| ?/, ""));
+            return L;
+        };
+        // Where the non-blank lines of want stand one after another in lines, ignoring blank lines and spacing (1-based, 0 if not)
+        const findRun = (lines, want) => {
+            const w = want.map(normL).filter(Boolean), idx = [];
+            if (!w.length) return 0;
+            lines.forEach((l, i) => { if (normL(l)) idx.push(i); });
+            for (let s0 = 0; s0 + w.length <= idx.length; s0++) {
+                let ok = true;
+                for (let j = 0; j < w.length && ok; j++) if (normL(lines[idx[s0 + j]]) !== w[j]) ok = false;
+                if (ok) return idx[s0] + 1;
+            }
+            return 0;
+        };
+        // The one place where these exact lines are (1-based), or 0 when they are nowhere or in more than one place
+        const onlyAt = (lines, seq) => {
+            let at = 0;
+            for (let i = 0; i + seq.length <= lines.length; i++) {
+                let ok = true;
+                for (let j = 0; j < seq.length && ok; j++) if (lines[i + j] !== seq[j]) ok = false;
+                if (ok) { if (at) return 0; at = i + 1; }
+            }
+            return at;
+        };
+        // Lines that stay the same at either end are not part of the change
+        const shrink = (p) => {
+            while (p.old.length && p.add.length && p.old[0] === p.add[0]) { p.old.shift(); p.add.shift(); p.s++; }
+            while (p.old.length && p.add.length && p.old[p.old.length - 1] === p.add[p.add.length - 1]) { p.old.pop(); p.add.pop(); p.e--; }
+            return p;
+        };
+        // Indent a block of lines to start at ind, keeping its own inner indentation
+        const reIndent = (L, ind) => {
+            const min = Math.min(...L.filter((x) => x.trim()).map((x) => indOf(x).length));
+            return L.map((x) => (x.trim() ? ind + x.slice(Math.min(min, indOf(x).length)) : ""));
+        };
+        const opens = (s) => /[:{([]\s*$/.test(String(s).replace(/\s+(#|\/\/).*$/, ""));
+        const unitOf = () => CE_LANGS[cur().lang].unit;
+        // A plan at my cursor: over a blank line, or under the line I'm on
+        const planAtCaret = (add, lines, ln) => {
+            const A = lines[ln - 1] != null ? lines[ln - 1] : "";
+            if (!A.trim()) {
+                let ind = indOf(A);
+                if (!ind) { let k = ln - 2; while (k >= 0 && !lines[k].trim()) k--; if (k >= 0) ind = indOf(lines[k]) + (opens(lines[k]) ? unitOf() : ""); }
+                return { s: ln, e: ln, old: [A], add: reIndent(add, ind) };
+            }
+            return { s: ln + 1, e: ln, old: [], add: reIndent(add, indOf(A) + (opens(A) ? unitOf() : "")) };
+        };
+        const placeBox = () => {
+            let b = $(".ce-place");
+            if (!b) { b = document.createElement("div"); b.className = "ce-place"; b.setAttribute("role", "region"); b.setAttribute("aria-label", "Put in code"); b.setAttribute("aria-live", "polite"); $(".ce-code").appendChild(b); }
+            b.hidden = false;
+            return b;
+        };
+        const placeClose = () => {
+            clearTimeout(placeT);
+            if (placeCtl) { placeCtl.abort(); placeCtl = null; }
+            placeCur = null;
+            const b = $(".ce-place");
+            if (b) { b.hidden = true; b.textContent = ""; }
+        };
+        // o: { title, note, warn, plan, btns: [[action, label, kind]] }
+        const placeShow = (o) => {
+            clearTimeout(placeT);
+            const b = placeBox();
+            b.textContent = "";
+            b.classList.toggle("is-busy", !!o.busy);
+            const h = document.createElement("p"); h.className = "ce-place__h"; h.textContent = o.title; b.appendChild(h);
+            if (o.note) { const n = document.createElement("p"); n.className = "ce-place__n"; n.textContent = o.note; b.appendChild(n); }
+            if (o.warn) { const n = document.createElement("p"); n.className = "ce-place__n ce-place__w"; n.textContent = o.warn; b.appendChild(n); }
+            if (o.plan) b.appendChild(diffEl(o.plan));
+            const row = document.createElement("div"); row.className = "ce-place__row";
+            (o.btns || []).forEach(([a, label, kind]) => { const x = document.createElement("button"); x.type = "button"; x.dataset.pl = a; x.textContent = label; if (kind) x.className = kind === "p" ? "btn btn-primary" : "ce-place__q"; row.appendChild(x); });
+            b.appendChild(row);
+            const first = row.querySelector(".btn-primary") || row.querySelector("button");
+            const ae = document.activeElement;
+            if (first && !(ae && ae.closest && ae.closest(".cm-editor, .ce-ta"))) first.focus({ preventScroll: true }); // typing in the code keeps the keyboard
+            return b;
+        };
+        // What goes and what comes, with the line numbers, and two lines either side
+        const diffEl = (p) => {
+            const lines = p.snap.split("\n"), box = document.createElement("div"), MAX = 40;
+            box.className = "ce-diff";
+            const row = (cls, n, t) => { const r = document.createElement("div"); r.className = "ce-diff__r " + cls; const g = document.createElement("span"); g.className = "ce-diff__n"; g.textContent = n; const c = document.createElement("span"); c.className = "ce-diff__t"; c.textContent = t === "" ? " " : t; r.append(g, c); box.appendChild(r); };
+            const more = (n, w) => { const r = document.createElement("div"); r.className = "ce-diff__r is-more"; r.textContent = "… " + n + " more " + w; box.appendChild(r); };
+            for (let i = Math.max(1, p.s - 2); i < p.s && i <= lines.length; i++) row("is-ctx", i, lines[i - 1]);
+            p.old.slice(0, MAX).forEach((t, i) => row("is-del", "−" + (p.s + i), t));
+            if (p.old.length > MAX) more(p.old.length - MAX, "lines go");
+            p.add.slice(0, MAX).forEach((t) => row("is-add", "+", t));
+            if (p.add.length > MAX) more(p.add.length - MAX, "lines come");
+            for (let i = p.e + 1; i <= Math.min(lines.length, p.e + 2); i++) if (!(i === lines.length && lines[i - 1] === "")) row("is-ctx", i, lines[i - 1]);
+            return box;
+        };
+        const where = (p) => (!p.old.length ? (p.s <= 1 ? "Adds " + p.add.length + (p.add.length === 1 ? " line" : " lines") + " at the top" : "Adds " + p.add.length + (p.add.length === 1 ? " line" : " lines") + " after line " + (p.s - 1))
+            : !p.add.length ? "Removes " + (p.s === p.e ? "line " + p.s : "lines " + p.s + " to " + p.e)
+            : "Replaces " + (p.s === p.e ? "line " + p.s : "lines " + p.s + " to " + p.e) + " with " + p.add.length + (p.add.length === 1 ? " line" : " lines"));
+        const jumpTo = (ln) => {
+            if (writeMode || !view) { const ta = $(".ce-ta"), lh = parseFloat(getComputedStyle(ta).lineHeight) || 20; ta.scrollTop = Math.max(0, (ln - 1) * lh - ta.clientHeight / 3); if (writeMode) wPaint(); return; }
+            const d = view.state.doc, pos = d.line(Math.max(1, Math.min(d.lines, ln))).from;
+            view.dispatch({ effects: CM.EditorView.scrollIntoView(pos, { y: "center" }) });
+        };
+        const preview = (p, note) => {
+            placeCur = p;
+            const big = p.old.length >= 15 || (p.old.length > 3 && p.old.length > 2 * p.add.length + 2);
+            placeShow({ title: where(p), note, warn: big ? "This takes out " + p.old.length + " of your lines. Check them above before you apply it." : "", plan: p, btns: [["apply", "Apply", "p"], ["cancel", "Cancel"]] });
+            jumpTo(p.s);
+        };
+        // Put it in. The code may have changed since the preview: then the same lines are looked for, and if they are
+        // not in exactly one place nothing is changed.
+        const placeApply = (p) => {
+            if (!p) return;
+            if (!st.tabs.some((x) => x.id === p.tab)) { placeShow({ title: "That solution was deleted, so there's nowhere to put this.", btns: [["cancel", "Close"]] }); return; }
+            if (st.act !== p.tab) switchTo(p.tab);
+            const code = codeNow(), lines = code.split("\n");
+            let s = p.s, e = p.e;
+            if (code !== p.snap) {
+                const was = p.snap.split("\n");
+                if (p.old.length) { const at = onlyAt(lines, p.old); s = at; e = at + p.old.length - 1; }
+                else if (p.s <= 1) { s = 1; e = 0; }
+                else { const at = was[p.s - 2] && was[p.s - 2].trim() ? onlyAt(lines, [was[p.s - 2]]) : 0; s = at ? at + 1 : 0; e = at; }
+                if (!s) { placeShow({ title: "Your code changed since, so this wasn't put in.", note: "Tap Put in code again to place it in the code as it is now.", btns: [["cancel", "Close"]] }); return; }
+            }
+            const ls = (i) => { let o = 0; for (let k = 0; k < i - 1; k++) o += lines[k].length + 1; return o; };
+            let from, to, insert = p.add.join("\n");
+            if (e >= s) { from = ls(s); to = ls(e) + lines[e - 1].length; }
+            else if (s <= lines.length) { from = to = ls(s); insert += "\n"; }
+            else { from = to = code.length; insert = (code.length ? "\n" : "") + insert; }
+            const len = p.add.join("\n").length, at = insert.startsWith("\n") && e < s && s > lines.length ? from + 1 : from;
+            if (writeMode || !view) {
+                const ta = $(".ce-ta"), h = wh(p.tab);
+                h.last = 0;
+                ta.setRangeText(insert, from, to, "end");
+                try { ta.setSelectionRange(at, at + len); } catch (x) { /* hidden */ }
+                taSync(); h.last = 0;
+            } else {
+                view.dispatch({ changes: { from, to, insert }, selection: CM.EditorSelection.range(at, at + len), userEvent: "input.ai", effects: CM.EditorView.scrollIntoView(at, { y: "center" }) });
+            }
+            const t = cur();
+            placeLast = { tab: p.tab, code: t.code };
+            const n0 = s, n1 = s + Math.max(p.add.length, 1) - 1;
+            jumpTo(n0);
+            placeCur = null;
+            placeShow({ title: (p.add.length ? (n0 === n1 ? "Put in at line " + n0 : "Put in at lines " + n0 + " to " + n1) : "Removed") + (p.old.length && p.add.length ? ", over " + p.old.length + (p.old.length === 1 ? " line of yours" : " lines of yours") : "") + ".", note: "Undo puts your code back as it was.", btns: [["undo", "Undo"], ["cancel", "Close"]] });
+            placeT = setTimeout(() => { const b = $(".ce-place"); if (b && !b.hidden && !placeCur && !placeCtl && !b.contains(document.activeElement)) placeClose(); }, 9000);
+        };
+        const placeUndo = () => {
+            const l = placeLast, t = cur();
+            placeLast = null;
+            if (!l || !t || t.id !== l.tab || codeNow() !== l.code) { placeShow({ title: "Your code changed after it was put in.", note: "Use Undo in the toolbar to step back.", btns: [["cancel", "Close"]] }); return; }
+            if (writeMode || !view) wStep(true); else CM.undo(view);
+            placeShow({ title: "Taken out again. Your code is as it was.", btns: [["cancel", "Close"]] });
+            placeT = setTimeout(placeClose, 4000);
+        };
+        const toCode = () => { if (!wide()) setView("code"); };
+        // The AI works out the spot in my code as it is now
+        const placeByAi = async (add, why, near) => {
+            const t = cur(), snap = codeNow(), lines = snap.split("\n"), n = lines.length, L = CE_LANGS[t.lang].name, caret = caretLine();
+            const fallback = (note) => { const p = planAtCaret(add, lines, Math.min(near || caret, n)); p.tab = t.id; p.snap = snap; shrink(p); if (!p.old.length && !p.add.length) return placeShow({ title: "That's already in your code.", btns: [["cancel", "Close"]] }); preview(p, note); };
+            if (window.__aiReady && !(await window.__aiReady())) return fallback("Without an AI key I can't tell where it belongs, so it goes at your cursor. Move it if it belongs elsewhere.");
+            if (placeCtl) placeCtl.abort();
+            const ctl = placeCtl = new AbortController();
+            placeShow({ title: "Finding the right place in your code...", busy: 1, btns: [["cancel", "Stop"]] });
+            let lo = 1, hi = n;
+            if (snap.length > CE_BIG) { const c0 = near || caret; lo = Math.max(1, c0 - 110); hi = Math.min(n, c0 + 110); }
+            const shown = lines.slice(lo - 1, hi).map((l, i) => lo + i + "| " + l).join("\n");
+            const prompt = `I am practising "${String(c.title || "").slice(0, 120)}" in ${L}. I want to put this ${L} code into my code${why ? " (" + why + ")" : ""}:\n"""\n${add.join("\n").slice(0, 6000)}\n"""\n\nMy code now, with line numbers added that are not part of the code${lo > 1 || hi < n ? `. Only lines ${lo} to ${hi} of ${n} are shown` : ""}:\n"""\n${shown || "(empty)"}\n"""\n${near ? `It is meant to go just after line ${near}.\n` : ""}My cursor is on line ${caret}.\n\nWork out where it belongs and which of my lines it should replace. If some of my lines there try to do the same thing but are wrong or half written, replace them so that the result is correct. Never remove or change my lines that have nothing to do with it, and don't add anything else. Fit it to my code: the same indentation and my variable names where it clearly means them.\nReply in exactly this form and nothing else:\nSTART: the first line number to replace\nEND: the last line number to replace, or START minus 1 to insert before line START without replacing anything\n\`\`\`\nthe final lines that go there, indented as they will be in my code, without line numbers\n\`\`\``;
+            const r = await window.__aiStream(prompt, { signal: ctl.signal });
+            if (ctl !== placeCtl) return;
+            placeCtl = null;
+            if (r.stop) return placeClose();
+            if (codeNow() !== snap || cur().id !== t.id) return placeShow({ title: "Your code changed while I was looking.", note: "Tap Put in code again to place it in the code as it is now.", btns: [["cancel", "Close"]] });
+            const tx = String(r.text || ""), mS = tx.match(/START:\s*(\d+)/i), mE = tx.match(/END:\s*(-?\d+)/i), mC = tx.match(/```[^\n]*\n([\s\S]*?)```/);
+            let s = mS ? +mS[1] : 0, e = mE ? +mE[1] : -9;
+            const got = mC ? snipLines(mC[1]) : [];
+            if (!r.text) return fallback((r.msg === "nokey" ? "Without an AI key" : "The AI didn't answer, so") + " it goes at your cursor. Move it if it belongs elsewhere.");
+            if (!s || e < s - 1 || s < lo || s > hi + 1 || e > hi || !got.length) return fallback("I couldn't work out the best place, so it goes at your cursor. Move it if it belongs elsewhere.");
+            const p = { tab: t.id, snap, s, e, old: lines.slice(s - 1, e), add: got };
+            shrink(p);
+            if (!p.old.length && !p.add.length) return placeShow({ title: "That's already in your code.", note: "Nothing would change.", btns: [["cancel", "Close"]] });
+            preview(p, r.by ? "Placed by " + r.by + ". Check it before you apply it." : "");
+        };
+        // An answer's code block (or a hint's line) to put in
+        const placeCode = async (text, lang, near, why) => {
+            const t = cur();
+            if (!t) return;
+            placeClose();
+            toCode();
+            const add = snipLines(text);
+            if (!add.length) return placeShow({ title: "There's no code in that to put in.", btns: [["cancel", "Close"]] });
+            if (add.join("\n").length > CE_CODE_MAX) return placeShow({ title: "That's too long to put in.", btns: [["cancel", "Close"]] });
+            const k = CE_FENCE[String(lang || "").toLowerCase()];
+            if (k && k !== t.lang) {
+                placeCur = { lang: k, text, near, why };
+                return placeShow({ title: "This is " + CE_LANGS[k].name + " code, and this tab is " + CE_LANGS[t.lang].name + ".", btns: [["newtab", "Put it in a new " + CE_LANGS[k].name + " tab", "p"], ["here", "Put it in this tab anyway"], ["cancel", "Cancel"]] });
+            }
+            const snap = codeNow(), lines = snap.split("\n");
+            if (!snap.trim()) { const p = { tab: t.id, snap, s: 1, e: lines.length, old: lines, add: reIndent(add, "") }; return preview(p, "Your editor is empty, so this becomes your code."); }
+            const whole = add.length >= 3 && /^\s*(class |def |func |fn |function |public |impl |type |const \w+ = \(|var \w+ = function)/m.test(add.join("\n"));
+            if (isStarter(t) && whole) { const p = { tab: t.id, snap, s: 1, e: lines.length, old: lines, add }; return preview(p, "Your tab has only the starter code, so this takes its place."); }
+            const there = findRun(lines, add);
+            if (there) { placeCur = { text, near, why, force: 1 }; jumpTo(there); return placeShow({ title: "That's already in your code" + (add.length > 1 ? ", from line " : ", at line ") + there + ".", btns: [["cancel", "Close", "p"], ["again", "Place it again anyway"]] }); }
+            await placeByAi(add, why, near);
+        };
+        // A next-line hint: straight under its line, or over a blank line or a half-written or wrong version of it
+        const placeNext = (line, ln, viaAi) => {
+            const t = cur();
+            if (!t) return;
+            placeClose();
+            toCode();
+            const want = snipLines(line);
+            if (want.length !== 1) return placeCode(line, "", ln, "the next line after line " + ln);
+            const snap = codeNow(), lines = snap.split("\n"), A = lines[ln - 1], B = lines[ln];
+            if (A == null) return placeCode(line, "", null, "the next line I should write");
+            if (B != null && normL(B) === normL(want[0])) { jumpTo(ln + 1); return placeShow({ title: "That line is already there, at line " + (ln + 1) + ".", btns: [["cancel", "Close"]] }); }
+            let p;
+            const own = indOf(want[0]);
+            if (!A.trim()) p = planAtCaret(want, lines, ln);
+            else if (B != null && B.trim() && nearSame(B, want[0])) p = { s: ln + 1, e: ln + 1, old: [B], add: [indOf(B) + want[0].trim()] };
+            else if (B != null && !B.trim()) p = { s: ln + 1, e: ln + 1, old: [B], add: [(own || indOf(A) + (opens(A) ? unitOf() : "")) + want[0].trim()] };
+            else p = { s: ln + 1, e: ln, old: [], add: [(own || indOf(A) + (opens(A) ? unitOf() : "")) + want[0].trim()] };
+            p.tab = t.id; p.snap = snap;
+            if (viaAi) return preview(p);
+            placeApply(p);
+        };
+        const placeAct = (a) => {
+            const p = placeCur;
+            if (a === "cancel") return placeClose();
+            if (a === "apply") return placeApply(p);
+            if (a === "undo") return placeUndo();
+            if (a === "keys" && window.__aiKeys) return window.__aiKeys();
+            if (!p) return placeClose();
+            if (a === "newtab") { placeClose(); const nt = addTab(p.lang, ""); if (!nt) return; return placeCode(p.text, "", p.near, p.why); }
+            if (a === "here") { placeClose(); return placeCode(p.text, "", p.near, p.why); }
+            if (a === "again") { placeClose(); toCode(); return placeByAi(snipLines(p.text), p.why, p.near); }
+        };
         // ── Pins: answers added to the problem page ──
         const pinsBox = document.createElement("section");
         pinsBox.className = "ce-pins";
@@ -5253,9 +5523,9 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             else if (a === "show") putHints(hints().map((x) => (x.id === id ? Object.assign({}, x, { show: 1 }) : x)));
             else if (a === "insert") {
                 const line = ceParseNext(h.text).line, at = view.state.doc.lineAt(Math.min(h.pos, view.state.doc.length));
-                view.dispatch({ changes: { from: at.to, insert: "\n" + line }, selection: { anchor: at.to + 1 + line.length }, userEvent: "input.paste", scrollIntoView: true });
                 putHints(hints().filter((x) => x.id !== id));
-                view.focus();
+                placeNext(line, at.number);
+                if (!coarse()) view.focus();
             } else if (a === "again") { putHints(hints().filter((x) => x.id !== id)); askLine("next"); }
         };
         // Line by line: after a new line and a short pause, a hint for the next one (at most every 20 s)
@@ -5309,6 +5579,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             persist(true);
             keepState();
             if (lineCtl) lineCtl.abort(); lineCtl = null; // a chat answer still being written keeps going and is saved
+            placeClose();
             clearTimeout(coachT);
             closed = true; if (ceNow === api) ceNow = null;
             panel.hidden = true; fab.hidden = true;
@@ -5345,6 +5616,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (pk) { pk.classList.toggle("is-on"); pk.setAttribute("aria-checked", String(pk.classList.contains("is-on"))); pickCount(pk.closest(".ce-msg")); return; }
             const sw = e.target.closest("button[data-pc]");
             if (sw) { const msg = sw.closest(".ce-msg"); msg.dataset.pcol = sw.dataset.pc; msg.querySelectorAll("[data-pc]").forEach((x) => x.setAttribute("aria-checked", String(x === sw))); return; }
+            const pl = e.target.closest("[data-pl]");
+            if (pl) { placeAct(pl.dataset.pl); return; }
             const m = e.target.closest("[data-m]");
             if (m) {
                 const box = m.closest(".ce-msg");
@@ -5354,6 +5627,16 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 else if (m.dataset.m === "pinadd" && box) pickAdd(box);
                 else if (m.dataset.m === "pincancel" && box) pickClose(box);
                 else if (m.dataset.m === "retry" && box) retry(box.dataset.id);
+                else if (m.dataset.m === "put") { const pre = m.parentElement.querySelector("pre"); if (pre) placeCode(pre.textContent, pre.dataset.lang || "", null, ""); }
+                else if (m.dataset.m === "putline" && box) {
+                    const list = chatLive(chat, box.dataset.k), i = list.findIndex((x) => x.id === box.dataset.id), msg = list[i], q = i > 0 ? list.slice(0, i).reverse().find((x) => x.r === "q") : null;
+                    if (msg && msg.x) {
+                        const mm = q && q.t.split("\n")[0].match(/^After line (\d+)(?:: (.*?))?(?: \(line by line\))?$/), n = mm ? +mm[1] : 0, ln = codeNow().split("\n")[n - 1];
+                        if (msg.lang && msg.lang !== (cur() || {}).lang) placeCode(msg.x, msg.lang, null, "the next line I should write");
+                        else if (n && ln != null && clip(ln.trim(), 120) === (mm[2] || "")) placeNext(msg.x, n);
+                        else placeCode(msg.x, "", null, "the next line I should write");
+                    }
+                }
                 else if (m.dataset.m === "line" && box) { const pre = box.querySelector(".ce-msg__line"); if (pre) { pre.hidden = !pre.hidden; m.textContent = pre.hidden ? "Show the line" : "Hide the line"; } }
                 return;
             }
@@ -5437,6 +5720,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         panel.addEventListener("keydown", (e) => {
             if (e.key === "Escape" && !e.defaultPrevented) {
                 if (!$(".ce-menu").hidden) { $(".ce-menu").hidden = true; return; }
+                { const pb = $(".ce-place"); if (pb && !pb.hidden) { placeClose(); return; } }
                 if (view && e.target.closest && e.target.closest(".cm-editor") && (document.querySelector(".cm-tooltip-autocomplete") || panel.querySelector(".cm-search"))) return; // closing the suggestions or search first
                 e.stopPropagation(); close();
             }

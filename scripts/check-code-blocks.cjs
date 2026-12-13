@@ -22,6 +22,10 @@
 //      has valid meta.json, no placeholder text left from scripts/new-tldr.cjs,
 //      at least one item, only https:// or /site links, and no link twice.
 //   8. Every post on the Start here page (src/start/meta.json) exists and is published.
+//   10. No file in src/vendor/ holds the template marks "<" + "%" or "%" + ">". blargh runs
+//       every .js, .css, .html and .md file as a template, so one such file fails to compile
+//       and the rest of src/vendor/ is silently left out of the site. Write the % in a
+//       string as \x25 (scripts/vendor-unmark.cjs does it).
 // Rules 1 to 5 apply to TL;DR weeks too.
 
 const fs = require("fs");
@@ -195,6 +199,18 @@ if (fs.existsSync(lockedDir)) {
     };
     walk("src/locked", lockedDir, 0);
 }
+// 10. Vendored files must not contain template marks (see the rules at the top)
+(function vendorMarks(dir) {
+    if (!fs.existsSync(dir)) return;
+    for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, f.name);
+        if (f.isDirectory()) { vendorMarks(full); continue; }
+        if (!/\.(js|css|html|md)$/.test(f.name)) continue;
+        const text = fs.readFileSync(full, "utf8");
+        if (text.includes("<" + "%") || text.includes("%" + ">")) problems.push(`${path.relative(root, full)}  holds a template mark, so blargh drops src/vendor/ from the site. Fix: node scripts/vendor-unmark.cjs ${path.relative(root, full)}`);
+    }
+})(path.join(root, "src/vendor"));
+
 try {
     const tracked = require("child_process").execSync("git ls-files private", { cwd: root, encoding: "utf8" }).trim();
     if (tracked) problems.push(`private/ files are in git (their plain text is public): ${tracked.split("\n").slice(0, 3).join(", ")}. Run: git rm --cached -r private`);

@@ -329,7 +329,7 @@ window.__codeColor = codeColor;
 // search and copying work as before. Turned off with the card's "Hide term pop-ups" (localStorage gl-off).
 const glossary = (() => {
     let terms = null, re = null, loading = null, card = null, cur = null, pinned = false, tOpen = 0, tClose = 0;
-    const SKIP = "pre, code, kbd, samp, a, button, input, textarea, select, label, svg, script, style, h1, h2, h3, h4, h5, h6, .gl, .hl-ai, .hl-tool, .hl-pop, .katex, .mindmap, .mock-bar, .nb-bar, .bk-foot, .locked__answers, .locked__cards, .ai-card, .fc, [contenteditable]";
+    const SKIP = "pre, code, kbd, samp, a, button, input, textarea, select, label, svg, script, style, h1, h2, h3, h4, h5, h6, .gl, .hl-ai, .ce-pins, .hl-tool, .hl-pop, .katex, .mindmap, .mock-bar, .nb-bar, .bk-foot, .locked__answers, .locked__cards, .ai-card, .fc, [contenteditable]";
     const isOff = () => { try { return localStorage.getItem("gl-off") === "1"; } catch (e) { return false; } };
     const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     function build(data) {
@@ -1353,7 +1353,7 @@ document.addEventListener("DOMContentLoaded", () => {
 //    moves those entries across. Older versions kept everything in
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
-    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|rough:|scratch-list$|fc-settings$)/;
+    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|ncchat:|rough:|scratch-list$|fc-settings$)/;
     const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
@@ -3683,7 +3683,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // Kept per page in the local database ("hl:/locked/<page>/"), encrypted with the
     // page's key (AES-GCM), so they can only be read while unlocked. Anchored
     // by the quoted text and a little context either side, so small edits survive.
-    const HL_SKIP = "pre, code, svg, button, input, textarea, select, label, script, style, kbd, .heading-anchor, .nb-bar, .nb-hl, .bk-foot, .bk-ckicker, .locked__answers, .locked__cards, .mindmap, .katex, .hl-tool, .hl-pop, .hl-ai";
+    const HL_SKIP = "pre, code, svg, button, input, textarea, select, label, script, style, kbd, .heading-anchor, .nb-bar, .nb-hl, .bk-foot, .bk-ckicker, .locked__answers, .locked__cards, .mindmap, .katex, .hl-tool, .hl-pop, .hl-ai, .ce-pins";
     const hlPath = (p) => String(p || location.pathname).replace(/\/?$/, "/");
     const hlKey = (p) => "hl:" + hlPath(p);
     const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0, c: [1, 2, 3, 4, 5].includes(+h.c) ? +h.c : 0, ai: h.ai ? 1 : 0, code: h.code ? 1 : 0, pin: h.pin ? 1 : 0, v: h.v === "c" ? "c" : "b", sq: String(h.sq || "").slice(0, 600) }));
@@ -4285,7 +4285,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const ceProblem = (main) => {
         if (!main) return "";
         const c = main.cloneNode(true);
-        c.querySelectorAll(".nc-pbar, .mock-bar, .hl-ai, .hl-cm, .hl-slot, .heading-anchor, script, style, button, .ce-open").forEach((x) => x.remove());
+        c.querySelectorAll(".nc-pbar, .mock-bar, .hl-ai, .hl-cm, .hl-slot, .ce-pins, .heading-anchor, script, style, button, .ce-open").forEach((x) => x.remove());
         const hs = [...c.querySelectorAll("h2, h3")];
         const q = hs.find((h) => /^(question|problem|description|statement)\b/i.test(h.textContent.trim()));
         let text = "";
@@ -4295,17 +4295,77 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     };
     const ceLines = (code, from, to) => code.split("\n").map((l, i) => i + 1 + "| " + l).slice(from || 0, to || undefined).join("\n");
     const CE_STYLE = "Reply in plain language, short and friendly, like a patient tutor. Put code in fenced code blocks. Use **bold** for a key term when it helps. No headings, and do not use dashes as punctuation.";
+    // Said before every task: being right matters more than being quick or sounding sure
+    const CE_RULES = (L) => `Rules for every answer: be correct above all. Read my code exactly as written, using the line numbers given, and never assume code that is not there. Before you state that something works or fails, check it against the problem's examples and constraints in your head. Answer in ${L} only. If something is unclear or you are not sure, say so in one short sentence instead of guessing.`;
     // What each assistant button asks. code: whole code with line numbers; line: the cursor's line
     const CE_TASKS = {
         approach: { label: "Approach", ask: (x) => `Suggest how to approach this problem, building on what my code already does (if anything). Give the pattern or data structure as a hint and the key observation as a question or pointer, then two or three short numbered steps in words. Do not write the solution code.` },
         next: { label: "Next line", inline: 1, ask: (x) => `I am on line ${x.line}. Give a hint for only the NEXT line I should write after line ${x.line}. Reply in exactly this form:\nHINT: what the next line should do, in one or two sentences, without code.\nLINE: the single line of ${x.L} code itself, indented to fit.\nNo other text.` },
         line: { label: "Explain line", inline: 1, ask: (x) => `Explain what line ${x.line} does (\`${x.lineText.trim().slice(0, 200)}\`) in one or two sentences, and say in one more sentence if it looks wrong or has an edge case problem, as a hint.` },
-        walk: { label: "Explain my code", ask: (x) => `Walk through my code line by line, briefly: one short sentence per meaningful line or small block, written as "Line N: ...". Point out any line that looks wrong as a hint, without rewriting the code.` },
+        walk: { label: "Explain my code", ask: (x) => `Walk through my code line by line, briefly: one short sentence per meaningful line or small block, written as "Line N: ...". Then trace the first example from the problem through it in two or three sentences, saying what it returns. Point out any line that looks wrong as a hint, without rewriting the code.` },
         cx: { label: "Complexity", ask: (x) => `Give the time and space complexity of the code in the editor (not of the best solution), each as Big O with a one sentence reason that points at the lines responsible. Then say in one sentence whether a better complexity is possible, as a hint, without code.` },
-        review: { label: "Check my code", ask: (x) => `Check my code for bugs and missed edge cases (empty input, one element, duplicates, negatives, overflow, off by one). List up to four problems as hints that name the line, without writing the fix. If it looks correct, say so and suggest one test case to try by hand.` },
-        answer: { label: "Show solution", ask: (x) => `Give a clean, correct ${x.L} solution with short comments, then its time and space complexity. Keep my approach if it can work.` },
+        review: { label: "Check my code", ask: (x) => `Check my code for bugs and missed edge cases (empty input, one element, duplicates, negatives, overflow, off by one). First trace the problem's examples through it. List only real problems, up to four, as hints that name the line, without writing the fix. If it is correct, say so plainly, and suggest one tricky test case to try by hand.` },
+        answer: { label: "Show solution", ask: (x) => `Give a clean, correct ${x.L} solution with short comments, then its time and space complexity. Keep my approach if it can work. Before you answer, check the solution against every example in the problem; then in one sentence say what it returns for the first example.` },
     };
     const ceParseNext = (t) => { const h = t.match(/HINT:\s*([\s\S]*?)(?:\n\s*LINE:|$)/i), l = t.match(/LINE:\s*(?:```[a-z]*\n?)?([^\n`]*)/i); return { hint: (h ? h[1] : t.replace(/LINE:[\s\S]*$/i, "")).trim(), line: l ? l[1].replace(/\s+$/, "") : "" }; };
+
+    // Saved AI chats per problem: ncchat:<book>:<slug>, encrypted like highlights:
+    // {v, ch: {tab: [{id, ts, r: "q"|"a", t, by, sub, x, lang} | {id, ts, del}]}, pins: [{id, ts, t, c, from} | {id, ts, del}]}.
+    // Lists of records with ids, so sync joins two devices' messages instead of keeping one side. A removed one is kept as
+    // {id, ts, del} so another device's copy does not bring it back.
+    const CHAT_TABS = ["approach", "next", "line", "walk", "cx", "review", "answer", "ask"];
+    const CHAT_KEEP = 40, PIN_MAX = 60, PIN_TEXT_MAX = 12000, PIN_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
+    const CHAT_EMPTY = {
+        approach: "The approach as a hint: the pattern and the key idea, not the code.",
+        next: "A hint for the line after the one your cursor is on. The line itself stays hidden until you ask for it.",
+        line: "What the line your cursor is on does, and whether it has a problem.",
+        walk: "Your code explained line by line, with the first example traced through it.",
+        cx: "The time and space complexity of your code, and whether it can be better.",
+        review: "Bugs and missed edge cases in your code, as hints.",
+        answer: "A full, correct solution. Trying a hint first usually sticks better.",
+        ask: "Ask anything about this problem or your code. Everything here is one conversation, so you can follow up.",
+    };
+    const chatKeyOf = (b, s2) => "ncchat:" + b + ":" + s2;
+    // Notes on the problem page are grouped by the chat they came from ("code" is your own code, added from the editor)
+    const PIN_GROUPS = ["approach", "next", "line", "walk", "cx", "review", "answer", "ask", "code"];
+    const pinGroupName = (k) => ({ approach: "Approach", next: "Next line", line: "Explain line", walk: "Explain my code", cx: "Complexity", review: "Check my code", answer: "Solution", ask: "Questions", code: "My code" })[k] || "AI help";
+    const CHAT_ID = /^[a-z0-9]{4,20}$/;
+    const chatMsg = (m) => {
+        if (!m || typeof m !== "object" || typeof m.id !== "string" || !CHAT_ID.test(m.id)) return null;
+        if (m.del) return { id: m.id, ts: +m.ts || 0, del: 1 };
+        if ((m.r !== "q" && m.r !== "a") || typeof m.t !== "string") return null;
+        const o = { id: m.id, ts: +m.ts || 0, r: m.r, t: m.t.slice(0, 16000) };
+        if (m.by) o.by = String(m.by).slice(0, 80);
+        if (m.sub) o.sub = String(m.sub).slice(0, 80);
+        if (typeof m.x === "string" && m.x) { o.x = m.x.slice(0, 400); o.lang = m.lang in CE_LANGS ? m.lang : ""; }
+        return o;
+    };
+    const chatPin = (p) => {
+        if (!p || typeof p !== "object" || typeof p.id !== "string" || !CHAT_ID.test(p.id)) return null;
+        if (p.del) return { id: p.id, ts: +p.ts || 0, del: 1 };
+        if (typeof p.t !== "string" || !p.t.trim()) return null;
+        return { id: p.id, ts: +p.ts || 0, t: p.t.slice(0, PIN_TEXT_MAX), c: [1, 2, 3, 4, 5].includes(+p.c) ? +p.c : 1, k: PIN_GROUPS.includes(p.k) ? p.k : "ask" };
+    };
+    const chatUniq = (arr, f) => { const m = new Map(); (Array.isArray(arr) ? arr : []).map(f).filter(Boolean).forEach((x) => { const o = m.get(x.id); if (!o || x.ts >= o.ts) m.set(x.id, x); }); return [...m.values()].sort((a, b) => a.ts - b.ts); };
+    const chatClean = (d) => {
+        const out = { v: 1, ch: {}, pins: [] };
+        if (!d || typeof d !== "object" || Array.isArray(d)) return out;
+        const ch = d.ch && typeof d.ch === "object" ? d.ch : {};
+        CHAT_TABS.forEach((k) => { const l = chatUniq(ch[k], chatMsg); if (l.length) out.ch[k] = l; });
+        out.pins = chatUniq(d.pins, chatPin);
+        return out;
+    };
+    // Keeps the newest CHAT_KEEP messages of each tab and PIN_MAX pins; removed ones past 200 are forgotten
+    const chatTrim = (x) => {
+        const cut = (l, keep) => { const live = l.filter((m) => !m.del), dead = l.filter((m) => m.del); const drop = new Set(live.slice(0, Math.max(0, live.length - keep)).map((m) => m.id)); return l.filter((m) => !drop.has(m.id) && (!m.del || dead.indexOf(m) >= dead.length - 200)); };
+        Object.keys(x.ch).forEach((k) => { x.ch[k] = cut(x.ch[k], CHAT_KEEP); });
+        x.pins = cut(x.pins, PIN_MAX);
+        return x;
+    };
+    const chatLive = (x, k) => (x.ch[k] || []).filter((m) => !m.del);
+    const chatEmpty = (x) => !Object.keys(x.ch).some((k) => x.ch[k].some((m) => !m.del)) && !x.pins.some((p) => !p.del);
+    // One block of an answer back as Markdown, so a part added to the page keeps its lists and code
+    const blockMd = (b) => (b.code != null ? "```" + (b.lang || "") + "\n" + b.code + "\n```" : b.table ? b.raw : "  ".repeat(b.depth || 0) + (b.pre || "") + b.text);
 
     window.__code = { open: () => false, close: () => {}, langs: CE_LANGS, clean: ceClean, norm: ceNorm, parseNext: ceParseNext };
     let ceNow = null; // the open editor, if any
@@ -4315,7 +4375,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const root = document.documentElement;
         let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null;
         let tSave = 0, writing = false, dirty = new Set(), gone = new Set(), mode = "code", writeMode = false, coach = false, coachT = 0, coachLast = 0;
-        let aiCtl = null, lineCtl = null, unwatch = null, closed = true, failed = "";
+        let lineCtl = null, unwatch = null, closed = true, failed = "";
         const panel = document.createElement("section");
         panel.className = "ce";
         panel.hidden = true;
@@ -4328,13 +4388,14 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
 <button type="button" class="ce-tb" data-a="write" aria-pressed="false" title="A plain text box for S Pen handwriting">Write</button>
 <button type="button" class="ce-tb" data-a="copy">Copy</button><button type="button" class="ce-ib" data-a="more" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">&#8943;</button>
 <span class="ce-st" role="status" aria-live="polite"></span></div>
-<div class="ce-menu" role="menu" hidden><button type="button" role="menuitem" data-a="rename">Rename</button><button type="button" role="menuitem" data-a="dup">Duplicate</button><button type="button" role="menuitem" data-a="left">Move left</button><button type="button" role="menuitem" data-a="right">Move right</button><button type="button" role="menuitem" data-a="wrap">Wrap lines</button><button type="button" role="menuitem" data-a="fs-">Smaller text</button><button type="button" role="menuitem" data-a="fs+">Bigger text</button><button type="button" role="menuitem" data-a="find">Find and replace</button><button type="button" role="menuitem" data-a="reset">Start over</button><button type="button" role="menuitem" class="is-danger" data-a="del">Delete this solution</button></div>
+<div class="ce-menu" role="menu" hidden><button type="button" role="menuitem" data-a="rename">Rename</button><button type="button" role="menuitem" data-a="dup">Duplicate</button><button type="button" role="menuitem" data-a="left">Move left</button><button type="button" role="menuitem" data-a="right">Move right</button><button type="button" role="menuitem" data-a="wrap">Wrap lines</button><button type="button" role="menuitem" data-a="fs-">Smaller text</button><button type="button" role="menuitem" data-a="fs+">Bigger text</button><button type="button" role="menuitem" data-a="find">Find and replace</button><button type="button" role="menuitem" data-a="pincode">Add code to the question</button><button type="button" role="menuitem" data-a="reset">Start over</button><button type="button" role="menuitem" class="is-danger" data-a="del">Delete this solution</button></div>
 <div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><div class="ce-wl" aria-hidden="true" hidden><div class="ce-gut"></div><pre class="ce-hl"></pre></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
 </div>
 <div class="ce-split" role="button" aria-expanded="false" aria-label="AI help: tap to open or close, drag to resize" tabindex="0"><span class="ce-split__l">AI help</span></div>
-<div class="ce-ai"><div class="ce-chips">${Object.keys(CE_TASKS).map((k) => `<button type="button" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-t="${k}">${CE_TASKS[k].label}</button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
-<div class="ce-log" aria-live="polite"><p class="ce-empty">Ask for the approach, a hint for the next line, or what a line does. Hints come first; the full solution only when you ask.</p></div>
-<form class="ce-ask"><label class="sr-only" for="ce-q-${esc(c.slug)}">Ask about your code</label><input id="ce-q-${esc(c.slug)}" type="text" maxlength="600" placeholder="Ask anything about this problem or your code" autocomplete="off"><button type="submit" class="btn btn-primary">Ask</button><button type="button" class="btn ce-stop" data-a="stop" hidden>Stop</button></form></div>`;
+<div class="ce-ai"><div class="ce-chips" role="tablist" aria-label="AI help">${CHAT_TABS.map((k) => `<button type="button" role="tab" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-ct="${k}" aria-selected="false" tabindex="-1">${k === "ask" ? "Ask" : CE_TASKS[k].label}<span class="ce-chip__d" aria-hidden="true"></span></button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
+<div class="ce-chatbar"><button type="button" class="ce-run" data-a="run">Get the approach</button><button type="button" class="ce-clear" data-a="clearchat" hidden>Clear this chat</button></div>
+<div class="ce-log" aria-live="polite"></div>
+<form class="ce-ask"><label class="sr-only" for="ce-q-${esc(c.slug)}">Ask about your code</label><textarea id="ce-q-${esc(c.slug)}" rows="1" maxlength="1200" placeholder="Ask anything about this problem or your code" autocomplete="off"></textarea><button type="submit" class="btn btn-primary">Ask</button><button type="button" class="btn ce-stop" data-a="stop" hidden>Stop</button></form></div>`;
         const $ = (s) => panel.querySelector(s);
         const say = (t) => { const e = $(".ce-st"); if (e) e.textContent = t; };
         const cur = () => st && st.tabs.find((t) => t.id === st.act);
@@ -4458,7 +4519,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const newTab = (lang, code) => ({ id: ceId(), lang, name: "", code: code == null ? CE_LANGS[lang].start : code, t: Date.now() });
         const drawTabs = () => {
             const box = $(".ce-tabs");
-            box.innerHTML = st.tabs.map((t) => `<button type="button" role="tab" class="ce-tab" data-tab="${t.id}" aria-selected="${t.id === st.act}" title="${esc(label(t))}"><span class="ce-tab__lang" data-l="${t.lang}">${esc(CE_LANGS[t.lang].ext)}</span>${esc(clip(label(t), 22))}</button>`).join("");
+            box.innerHTML = st.tabs.map((t) => `<button type="button" role="tab" class="ce-tab" data-tab="${t.id}" aria-selected="${t.id === st.act}" title="${esc(label(t))}"><span class="ce-tab__lang" data-l="${t.lang}">${esc(CE_LANGS[t.lang].ext)}</span>${esc(clip(label(t), 22))}${t.id === st.act && st.tabs.length > 1 ? '<span class="ce-tab__x" data-a="del" role="button" aria-label="Delete this solution" title="Delete this solution">&times;</span>' : ""}</button>`).join("");
             const on = box.querySelector('[aria-selected="true"]');
             if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
             $(".ce-lang").value = cur() ? cur().lang : "python";
@@ -4577,14 +4638,14 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         };
         const showTab = () => {
             const t = cur();
-            if (!t || !view) return;
-            view.setState(states.get(t.id) || makeState(t));
-            if (writeMode) { $(".ce-ta").value = t.code; wPaint(); }
+            if (!t) return;
+            if (view) view.setState(states.get(t.id) || makeState(t));
+            if (writeMode || !view) { const ta = $(".ce-ta"); clearTimeout(taT); ta.value = t.code; wLines = -1; wPaintNow(); }
             drawTabs();
-            status();
+            if (view) status();
         };
         const keepState = () => { const t = cur(); if (t && view) states.set(t.id, view.state); };
-        const switchTo = (id) => { if (!st.tabs.some((t) => t.id === id) || id === st.act) return; keepState(); st.act = id; dirty.add(id); persist(); showTab(); if (!coarse()) view.focus(); };
+        const switchTo = (id) => { if (!st.tabs.some((t) => t.id === id) || id === st.act) return; keepState(); st.act = id; dirty.add(id); persist(); showTab(); if (view && !writeMode && !coarse()) view.focus(); };
         const addTab = (lang, code) => {
             if (st.tabs.length >= CE_MAX) { if (window.__toast) window.__toast("You can keep up to " + CE_MAX + " solutions for one problem."); return null; }
             keepState();
@@ -4597,12 +4658,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const changeLang = (lang) => {
             const t = cur();
             if (!t || !CE_LANGS[lang] || t.lang === lang) return;
-            if (isStarter(t)) { t.lang = lang; t.code = CE_LANGS[lang].start; states.delete(t.id); touch(t); showTab(); return; }
-            // Code already written stays in its own tab; the new language gets a new one (or an empty one of that language)
-            const empty = st.tabs.find((x) => x.lang === lang && isStarter(x));
-            if (empty) { switchTo(empty.id); if (window.__toast) window.__toast("Your " + CE_LANGS[t.lang].name + " code is kept in its tab."); return; }
-            if (addTab(lang)) { if (window.__toast) window.__toast("Your " + CE_LANGS[t.lang].name + " code is kept in its tab. Started a " + CE_LANGS[lang].name + " one."); }
-            else $(".ce-lang").value = t.lang;
+            // The menu sets this tab's language. An empty tab gets that language's starter; code already written is kept as it is
+            const was = t.lang;
+            if (writeMode || !view) { clearTimeout(taT); taSync(); }
+            if (isStarter(t)) { if (t.code !== CE_LANGS[lang].start) { wRec(t); t.code = CE_LANGS[lang].start; } }
+            else if (window.__toast) window.__toast("This tab is now " + CE_LANGS[lang].name + ". Your " + CE_LANGS[was].name + " code was kept as it is; + starts a new tab.");
+            t.lang = lang; states.delete(t.id); touch(t); showTab();
         };
         // ── Handwriting box: a plain text field, which S Pen handwriting and keyboard handwriting fill most reliably ──
         // The box itself has see-through text; a coloured copy of the code (.ce-hl) and the line numbers (.ce-gut) sit behind
@@ -4653,8 +4714,26 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const v = ceNorm(ta.value);
             if (v !== ta.value) { const p = ta.selectionStart; ta.value = v; try { ta.setSelectionRange(p, p); } catch (e) { /* gone */ } }
             if (v.length > CE_CODE_MAX) { say("Too long to save: keep a solution under 200 KB."); return; }
-            if (v !== t.code) { t.code = v; states.delete(t.id); touch(t); if (view) view.setState(makeState(t)); }
+            if (v !== t.code) { wRec(t); t.code = v; states.delete(t.id); touch(t); if (view) view.setState(makeState(t)); }
             wPaint();
+        };
+        // Undo and redo in the Write box: its own history per solution, since code put in by the buttons and the
+        // handwriting fixes would confuse the browser's. Edits within 0.7 s of each other undo together.
+        const wHist = new Map();
+        const wh = (id) => { let h = wHist.get(id); if (!h) wHist.set(id, (h = { u: [], r: [], last: 0 })); return h; };
+        function wRec(t) { const h = wh(t.id), now = Date.now(); if (now - h.last > 700 || !h.u.length) { h.u.push(t.code); if (h.u.length > 200) h.u.shift(); } h.last = now; h.r = []; }
+        const wStep = (back) => {
+            const ta = $(".ce-ta"), t = cur();
+            if (!t) return;
+            clearTimeout(taT); taSync();
+            const h = wh(t.id), from = back ? h.u : h.r, to = back ? h.r : h.u;
+            if (!from.length) { say(back ? "Nothing to undo" : "Nothing to redo"); return; }
+            to.push(t.code);
+            const v = from.pop();
+            t.code = v; states.delete(t.id); touch(t); if (view) view.setState(makeState(t));
+            h.last = 0;
+            ta.value = v; wPaintNow();
+            ta.focus({ preventScroll: true });
         };
         // ── Keys for touch screens (no Tab or brackets on most on-screen keyboards) ──
         const keyPress = (k) => {
@@ -4683,61 +4762,163 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const x = { L, line: ln.number, lineText: ln.text };
             const prob = ceProblem(main);
             const ask = typeof task === "string" ? task : task.ask(x);
-            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n\nMy ${L} code (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_STYLE}` };
+            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
         };
         const log = $(".ce-log");
-        const addEntry = (title) => {
+        // ── Saved chats: one per kind of help, per problem (ncchat:<book>:<slug>) ──
+        // Each tab of the AI help (Approach, Next line, ...) is its own conversation. Answers are saved, so opening the
+        // tab again shows them without asking again, and a question typed under a tab is a follow-up that sends that
+        // tab's earlier messages along. Pins are answers (or parts of one) added to the problem page in a coloured box.
+        const chatK = chatKeyOf(book, c.slug);
+        let chat = chatClean(null), chatTab = CHAT_TABS.includes(safe(() => localStorage.getItem("ce-chat-tab"))) ? localStorage.getItem("ce-chat-tab") : "approach", chatBad = false;
+        const lives = {}; // tab -> { ctl, q, text, by, wait } while an answer streams in
+        const chatLoad = async () => { if (!palKey) return; try { chat = chatClean(await encRead(chatK)); chatBad = false; } catch (e) { chat = chatClean(null); chatBad = true; } drawChat(); drawPins(); };
+        const chatSave = (fn) => {
+            if (chatBad) { if (window.__toast) window.__toast("The AI chats for this problem were saved under a different password, so new ones can't be added."); return Promise.resolve(null); }
+            return encUpdate(chatK, (d) => { const x = chatClean(d); fn(x); return chatTrim(x); }, chatEmpty).then((r) => { if (r) { chat = chatClean(r); drawChat(); drawPins(); } else if (r === undefined) { chat = chatClean(null); drawChat(); drawPins(); } return r; });
+        };
+        const chatAdd = (k, msgs) => chatSave((x) => { (x.ch[k] = x.ch[k] || []).push(...msgs); });
+        const mid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const tLabel = (k) => (k === "ask" ? "Ask" : CE_TASKS[k].label);
+        const runLabel = (k) => ({ approach: "Get the approach", next: "Hint for the next line", line: "Explain the line I'm on", walk: "Explain my code", cx: "Work out the complexity", review: "Check my code", answer: "Show the full solution" })[k] || "";
+        const ago = (ts) => { const d = new Date(ts), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" }); };
+        // One message as elements: a question bubble, or an answer with Copy and Add to question
+        const msgEl = (m, k) => {
             const e = document.createElement("div");
+            if (m.r === "q") { e.className = "ce-msg ce-msg--q"; const p = document.createElement("p"); p.textContent = m.t; e.appendChild(p); return e; }
             e.className = "ce-msg";
-            e.innerHTML = `<p class="ce-msg__h"></p><div class="ce-msg__b"><p class="ce-wait">Thinking...</p></div><div class="ce-msg__row"><button type="button" data-m="copy">Copy</button></div>`;
-            e.querySelector(".ce-msg__h").textContent = title;
-            const empty = log.querySelector(".ce-empty");
-            if (empty) empty.remove();
-            log.appendChild(e);
-            while (log.children.length > 30) log.firstElementChild.remove();
-            log.scrollTop = log.scrollHeight;
+            e.dataset.id = m.id || ""; e.dataset.k = k;
+            e.innerHTML = `<p class="ce-msg__h"></p><div class="ce-msg__b"></div><div class="ce-msg__row"><button type="button" data-m="copy">Copy</button><button type="button" data-m="pin">Add to question</button></div>`;
+            e.querySelector(".ce-msg__h").textContent = [m.sub, m.by, m.ts ? ago(m.ts) : ""].filter(Boolean).join(" · ");
+            mdRender(e.querySelector(".ce-msg__b"), m.t);
+            e.dataset.text = m.t;
+            if (m.x) { // the next line itself stays hidden until asked for
+                const sb = document.createElement("button"); sb.type = "button"; sb.dataset.m = "line"; sb.textContent = "Show the line";
+                const pre = document.createElement("pre"); pre.className = "ce-msg__line"; pre.hidden = true; pre.textContent = m.x; codeColor.colorEl(pre, m.lang || "");
+                e.querySelector(".ce-msg__b").after(pre);
+                e.querySelector(".ce-msg__row").prepend(sb);
+                e.dataset.text = m.t + "\n\n```" + (m.lang || "") + "\n" + m.x + "\n```";
+            }
             return e;
         };
-        const running = (on) => { panel.querySelectorAll(".ce-chip[data-t], .ce-ask [type=submit]").forEach((b) => { b.disabled = on; }); $(".ce-stop").hidden = !on; };
-        const noKey = (e, bad) => {
-            const b = e.querySelector(".ce-msg__b");
-            b.innerHTML = "";
-            const p = document.createElement("p");
-            p.textContent = (bad ? bad + " " : "") + "The assistant needs a free Groq or Gemini key, the same one Ask AI uses.";
-            const k = document.createElement("button");
-            k.type = "button"; k.className = "btn btn-primary"; k.dataset.m = "keys"; k.textContent = "Add a key";
-            b.append(p, k);
+        let drawn = "";
+        const drawChat = (keepScroll) => {
+            panel.querySelectorAll(".ce-chips [data-ct]").forEach((b) => { const k = b.dataset.ct, on = k === chatTab; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; b.classList.toggle("has-chat", chatLive(chat, k).length > 0); b.classList.toggle("is-busy", !!lives[k]); });
+            const k = chatTab, list = chatLive(chat, k), lv = lives[k];
+            const run = $(".ce-run"), inp = $(".ce-ask textarea");
+            run.hidden = k === "ask"; run.textContent = runLabel(k); run.disabled = !!lv;
+            run.classList.toggle("ce-run--warn", k === "answer");
+            $(".ce-clear").hidden = !list.length || !!lv;
+            inp.placeholder = k === "ask" ? "Ask anything about this problem or your code" : list.length ? "Ask a follow-up about " + tLabel(k).toLowerCase() : "Ask about " + tLabel(k).toLowerCase();
+            $(".ce-ask [type=submit]").disabled = !!lv; $(".ce-stop").hidden = !lv;
+            const sig = k + "|" + list.map((m) => m.id).join(",") + "|" + (lv ? "live" : "");
+            const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+            if (sig === drawn && !lv) return;
+            drawn = sig;
+            const prevTop = log.scrollTop;
+            log.textContent = "";
+            if (chatBad) { const p = document.createElement("p"); p.className = "ce-empty"; p.textContent = "The AI chats for this problem were saved under a different password, so they can't be opened here. Nothing was changed."; log.appendChild(p); }
+            else if (!list.length && !lv) { const p = document.createElement("p"); p.className = "ce-empty"; p.textContent = CHAT_EMPTY[k]; log.appendChild(p); }
+            list.forEach((m) => log.appendChild(msgEl(m, k)));
+            if (lv) {
+                if (lv.q) log.appendChild(msgEl({ r: "q", t: lv.q }, k));
+                const e = document.createElement("div");
+                e.className = "ce-msg ce-msg--live";
+                e.innerHTML = `<p class="ce-msg__h"></p><div class="ce-msg__b"><p class="ce-wait"></p></div>`;
+                e.querySelector(".ce-msg__h").textContent = lv.sub || tLabel(k);
+                e.querySelector(".ce-wait").textContent = lv.wait || "Thinking...";
+                log.appendChild(e);
+                liveDraw(k);
+            }
+            log.scrollTop = keepScroll && !atEnd ? prevTop : log.scrollHeight;
         };
-        const askPanel = async (task, title, extra) => {
-            if (!cur()) return;
-            if (aiCtl) aiCtl.abort();
-            const ctl = aiCtl = new AbortController();
-            const { prompt } = ctx(task, extra);
-            const e = addEntry(title);
+        let liveRaf = 0;
+        const liveDraw = (k) => {
+            if (k !== chatTab) return;
+            const lv = lives[k], e = log.querySelector(".ce-msg--live");
+            if (!lv || !e) return;
+            const b = e.querySelector(".ce-msg__b");
+            if (lv.text) { b.textContent = ""; mdRender(b, lv.text); b.classList.add("is-live"); }
+            else { const w = b.querySelector(".ce-wait"); if (w) w.textContent = lv.wait || "Thinking..."; }
+            const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+            if (atEnd) log.scrollTop = log.scrollHeight;
+        };
+        const setTab = (k, auto) => {
+            if (!CHAT_TABS.includes(k)) return;
+            chatTab = k; safe(() => localStorage.setItem("ce-chat-tab", k));
+            drawn = "";
+            drawChat();
+            if (wide() && !aiOpen) setAi(true, true);
+            // An empty tab asks its question straight away; one with answers just shows them
+            if (auto && k !== "ask" && !chatLive(chat, k).length && !lives[k] && !chatBad) runTab(k);
+        };
+        const tellErr = (k, text, keys, bad) => {
+            if (k !== chatTab) { if (window.__toast) window.__toast(keys ? "The assistant needs a free Groq or Gemini key." : text); return; }
+            const e = document.createElement("div");
+            e.className = "ce-msg ce-msg--err";
+            const b = document.createElement("div"); b.className = "ce-msg__b";
+            const p = document.createElement("p"); p.className = keys ? "" : "ce-err";
+            p.textContent = keys ? (bad ? bad + " " : "") + "The assistant needs a free Groq or Gemini key, the same one Ask AI uses." : text;
+            b.appendChild(p);
+            if (keys) { const kb = document.createElement("button"); kb.type = "button"; kb.className = "btn btn-primary"; kb.dataset.m = "keys"; kb.textContent = "Add a key"; b.appendChild(kb); }
+            e.appendChild(b);
+            log.appendChild(e);
+            log.scrollTop = log.scrollHeight;
+        };
+        // Earlier messages of this tab, for a follow-up (newest last, about 7000 characters at most)
+        const history = (k) => {
+            const out = [];
+            let n = 0;
+            for (const m of chatLive(chat, k).slice().reverse()) {
+                const t = (m.r === "q" ? "Me: " : "You (tutor): ") + clip(m.t, 2400);
+                if (n + t.length > 7000 && out.length) break;
+                out.unshift(t); n += t.length;
+            }
+            return out.join("\n\n");
+        };
+        // Ask in a tab: q is a typed question (a follow-up when the tab has messages), or nothing for the tab's own task
+        const askChat = async (k, q, extra) => {
+            if (!cur() || chatBad) return;
+            if (lives[k]) lives[k].ctl.abort();
+            const ctl = new AbortController();
+            let prompt, qText, sub;
+            if (q) {
+                const h = history(k);
+                const t = h ? `Answer my follow-up question: ${q}\nKeep to what I ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : k === "ask" ? q : `${q} (this is about: ${tLabel(k)})`;
+                prompt = ctx(t, (extra || "") + (h ? `Our conversation so far in "${tLabel(k)}" (my code may have changed since; the code above is my code now):\n"""\n${h}\n"""\n` : "")).prompt;
+                qText = q; sub = h ? "Follow-up" : tLabel(k);
+            } else {
+                const r = ctx(CE_TASKS[k], extra);
+                prompt = r.prompt; qText = ""; sub = tLabel(k) + " · code as of " + ago(Date.now());
+            }
+            const lv = lives[k] = { ctl, q: qText, text: "", by: "", sub, wait: "Thinking..." };
             if (mode === "code" && !wide()) setView("ai");
             if (wide() && !aiOpen) setAi(true, true); // opened for this answer; it still starts folded next time
-            running(true);
-            let raf = 0, live = "";
-            const draw = () => { raf = 0; const b = e.querySelector(".ce-msg__b"); if (!live) return; mdRender(b, live); b.classList.add("is-live"); };
-            const r = await window.__aiStream(prompt, { signal: ctl.signal, onPart: (t) => { live = t; if (!raf) raf = requestAnimationFrame(draw); }, onStatus: (s) => { const w = e.querySelector(".ce-wait"); if (w) w.textContent = s; } });
-            if (raf) cancelAnimationFrame(raf);
-            if (ctl !== aiCtl) { if (!r.text) e.remove(); return; }
-            aiCtl = null; running(false);
-            const b = e.querySelector(".ce-msg__b");
-            b.classList.remove("is-live");
-            if (r.stop) { if (live) { mdRender(b, live); e.dataset.text = live; } else e.remove(); return; }
-            if (r.msg === "nokey") return noKey(e, r.bad);
-            if (!r.text) { b.innerHTML = ""; const p = document.createElement("p"); p.className = "ce-err"; p.textContent = r.msg || "No answer."; b.appendChild(p); return; }
-            mdRender(b, r.text);
-            e.dataset.text = r.text;
-            const h = e.querySelector(".ce-msg__h"); h.textContent = title + " · " + r.by;
-            if (r.msg) { const p = document.createElement("p"); p.className = "ce-err"; p.textContent = r.msg; b.appendChild(p); }
-            e.scrollIntoView({ block: "nearest" });
+            drawn = ""; drawChat();
+            const r = await window.__aiStream(prompt, { deep: true, signal: ctl.signal, onPart: (t, by) => { lv.text = t; lv.by = by; if (!liveRaf) liveRaf = requestAnimationFrame(() => { liveRaf = 0; liveDraw(k); }); }, onStatus: (s) => { lv.wait = s; liveDraw(k); } });
+            if (lives[k] !== lv) return; // replaced by a newer question in this tab
+            delete lives[k];
+            const fail = () => { drawn = ""; drawChat(); if (q) { const i = $(".ce-ask textarea"); if (k === chatTab && !i.value) i.value = q; } };
+            if (r.stop) { if (lv.text.trim().length > 40) { await chatAdd(k, [...(q ? [{ id: mid(), ts: Date.now(), r: "q", t: q }] : []), { id: mid(), ts: Date.now() + 1, r: "a", t: lv.text.trim() + "\n\n(stopped)", by: lv.by, sub }]); } else fail(); return; }
+            if (r.msg === "nokey") { fail(); return tellErr(k, "", true, r.bad); }
+            if (!r.text) { fail(); return tellErr(k, r.msg || "No answer."); }
+            const now = Date.now(), msgs = [];
+            if (q) msgs.push({ id: mid(), ts: now, r: "q", t: q });
+            msgs.push({ id: mid(), ts: now + 1, r: "a", t: r.text + (r.msg ? "\n\n(" + r.msg + ")" : ""), by: r.by, sub });
+            const saved = await chatAdd(k, msgs);
+            if (!saved) { drawn = ""; drawChat(); }
         };
-        // A hint or explanation on one line, drawn under that line
+        const runTab = (k) => {
+            if (k === "next" || k === "line") return askLine(k);
+            if (k === "answer" && !window.confirm("Show a full solution? Trying with a hint first usually sticks better.")) return;
+            return askChat(k);
+        };
+        const askPanel = (task, title, extra) => (typeof task === "string" ? (setTab("ask"), askChat("ask", task, extra)) : askChat(Object.keys(CE_TASKS).find((k) => CE_TASKS[k] === task) || "ask", "", extra));
+        // A hint or explanation on one line, drawn under that line, and kept in its tab
         const askLine = async (kind, auto) => {
             const t = cur();
-            if (!t || !view) return;
+            if (!t) return;
+            if (!view) { if (writeMode && CM) setWrite(false); if (!view) { if (window.__toast) window.__toast("Line hints need the full editor. It didn't load, so use Approach or Ask instead."); return; } }
             if (writeMode) setWrite(false);
             if (lineCtl) lineCtl.abort();
             const ctl = lineCtl = new AbortController();
@@ -4748,14 +4929,109 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const hint = { id, kind, pos: ln.from, title: kind === "next" ? "Hint for the next line" : "Line " + ln.number, text: "", busy: 1, show: 0, by: "" };
             putHints(hints().filter((x) => x.kind !== kind || !auto).filter((x) => x.pos !== ln.from || x.kind !== kind).concat(hint).slice(-6));
             const upd = (o) => { const list = hints().map((x) => (x.id === id ? Object.assign({}, x, o) : x)); if (list.some((x) => x.id === id)) putHints(list); };
-            let raf = 0, live = "";
-            const r = await window.__aiStream(prompt, { signal: ctl.signal, onPart: (tx, by) => { live = tx; if (!raf) raf = requestAnimationFrame(() => { raf = 0; upd({ text: live, by }); }); } });
+            const k = kind === "next" ? "next" : "line", qText = (kind === "next" ? "After line " : "Line ") + ln.number + (ln.text.trim() ? ": " + clip(ln.text.trim(), 120) : "") + (auto ? " (line by line)" : "");
+            const lv = lives[k] = { ctl, q: qText, text: "", by: "", sub: tLabel(k), wait: "Thinking..." };
+            if (k === chatTab) { drawn = ""; drawChat(); }
+            let raf = 0, liveT = "";
+            const r = await window.__aiStream(prompt, { deep: !auto, signal: ctl.signal, onPart: (tx, by) => { liveT = tx; lv.text = kind === "next" ? ceParseNext(tx).hint : tx; lv.by = by; if (!raf) raf = requestAnimationFrame(() => { raf = 0; upd({ text: liveT, by }); liveDraw(k); }); } });
             if (raf) cancelAnimationFrame(raf);
-            if (ctl !== lineCtl) return;
+            if (lives[k] === lv) delete lives[k];
+            if (ctl !== lineCtl) { drawn = ""; drawChat(); return; }
             lineCtl = null;
-            if (r.stop) { putHints(hints().filter((x) => x.id !== id)); return; }
-            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide()) setAi(true, true); return noKey(addEntry(task.label), r.bad); }
+            if (r.stop) { putHints(hints().filter((x) => x.id !== id)); drawn = ""; drawChat(); return; }
+            if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide()) setAi(true, true); setTab(k); return tellErr(k, "", true, r.bad); }
             upd({ text: r.text || r.msg || "No answer.", by: r.by || "", busy: 0 });
+            if (!r.text) { drawn = ""; drawChat(); return; }
+            const now = Date.now();
+            chatAdd(k, [{ id: mid(), ts: now, r: "q", t: qText }, { id: mid(), ts: now + 1, r: "a", t: kind === "next" ? ceParseNext(r.text).hint || r.text : r.text, x: kind === "next" ? ceParseNext(r.text).line : "", lang: t.lang, by: r.by, sub: tLabel(k) }]);
+        };
+        // ── Pins: answers added to the problem page ──
+        const pinsBox = document.createElement("section");
+        pinsBox.className = "ce-pins";
+        pinsBox.setAttribute("aria-label", "Your notes from AI help");
+        pinsBox.hidden = true;
+        // Below the question (after its examples and constraints), before the page's own next section
+        const pinSpot = () => {
+            const q = [...main.querySelectorAll("h2, h3")].find((h) => /^(question|problem|description|statement)\b/i.test(h.textContent.trim()));
+            if (!q) { const bar = main.querySelector(".nc-pbar"); if (bar) bar.after(pinsBox); else main.prepend(pinsBox); return; }
+            const lvl = +q.tagName[1];
+            let n = q.nextElementSibling;
+            while (n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl && !/^(example|constraint)/i.test(n.textContent.trim()))) n = n.nextElementSibling;
+            if (n === pinsBox) return;
+            if (n) n.before(pinsBox); else q.parentElement.appendChild(pinsBox);
+        };
+        const drawPins = () => {
+            const list = chat.pins.filter((p) => !p.del);
+            pinsBox.hidden = !list.length;
+            pinsBox.textContent = "";
+            if (!list.length) { if (pinsBox.isConnected) pinsBox.remove(); return; }
+            pinSpot();
+            // One section per chat the notes came from, in the order of the AI help tabs
+            PIN_GROUPS.forEach((g) => {
+                const mine = list.filter((p) => p.k === g);
+                if (!mine.length) return;
+                const sec = document.createElement("div");
+                sec.className = "ce-pins__sec";
+                const h = document.createElement("p"); h.className = "ce-pins__h"; h.textContent = pinGroupName(g); sec.appendChild(h);
+                mine.forEach((p) => {
+                    const e = document.createElement("div");
+                    e.className = "ce-pin ce-pin--c" + p.c; e.dataset.pin = p.id;
+                    e.innerHTML = `<div class="ce-pin__body"></div><div class="ce-pin__top"><span class="ce-pin__sw" role="group" aria-label="Colour">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="ce-sw ce-sw--c${n}" data-pa="c${n}" aria-label="${PIN_NAMES[n - 1]}" aria-pressed="${n === p.c}"></button>`).join("")}</span><button type="button" class="ce-pin__b" data-pa="copy">Copy</button><button type="button" class="ce-pin__b" data-pa="del">Remove</button></div>`;
+                    mdRender(e.querySelector(".ce-pin__body"), p.t);
+                    sec.appendChild(e);
+                });
+                pinsBox.appendChild(sec);
+            });
+        };
+        pinsBox.addEventListener("click", (e) => {
+            const b = e.target.closest("[data-pa]"), box = e.target.closest("[data-pin]");
+            if (!b || !box) return;
+            const id = box.dataset.pin, p = chat.pins.find((x) => x.id === id), a = b.dataset.pa;
+            if (!p) return;
+            if (a === "copy") { if (navigator.clipboard) navigator.clipboard.writeText(mdPlain(p.t)).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
+            else if (a === "del") { if (window.confirm("Remove this from the problem page? The answer stays in its AI chat.")) chatSave((x) => { x.pins = x.pins.map((y) => (y.id === id ? { id, ts: Date.now(), del: 1 } : y)); }); }
+            else if (/^c[1-5]$/.test(a)) { const n = +a[1]; safe(() => localStorage.setItem("ce-pin-c", String(n))); chatSave((x) => { x.pins = x.pins.map((y) => (y.id === id && !y.del ? Object.assign({}, y, { c: n, ts: Date.now() }) : y)); }); }
+        });
+        // Choosing what to add: tap the parts of an answer (or keep none for the whole answer), pick a colour, Add
+        const pickOpen = (msg) => {
+            const k = msg.dataset.k, text = msg.dataset.text || "";
+            if (!text) return;
+            const sel = window.getSelection && window.getSelection(), body = msg.querySelector(".ce-msg__b");
+            const selText = sel && !sel.isCollapsed && body.contains(sel.anchorNode) && body.contains(sel.focusNode) ? sel.toString().trim() : "";
+            log.querySelectorAll(".ce-msg.is-picking").forEach((m) => pickClose(m));
+            msg.classList.add("is-picking");
+            body.textContent = "";
+            const blocks = mdBlocks(text);
+            if (!selText) blocks.forEach((b, i) => { const w = document.createElement("div"); w.className = "ce-pk"; w.dataset.i = i; w.setAttribute("role", "checkbox"); w.setAttribute("aria-checked", "false"); w.tabIndex = 0; mdRender(w, blockMd(b)); body.appendChild(w); });
+            else { const w = document.createElement("div"); w.className = "ce-pk is-on"; w.dataset.sel = "1"; mdRender(w, selText); body.appendChild(w); msg.dataset.sel = selText; }
+            let c0 = +safe(() => localStorage.getItem("ce-pin-c")) || 1;
+            if (c0 < 1 || c0 > 5) c0 = 1;
+            const bar = document.createElement("div");
+            bar.className = "ce-pickbar";
+            bar.innerHTML = `<p class="ce-pickbar__t">${selText ? "Your selection will be added." : "Tap the parts to add, or add the whole answer."}</p><div class="ce-pickbar__row"><span class="ce-pin__sw" role="radiogroup" aria-label="Colour">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="ce-sw ce-sw--c${n}" role="radio" data-pc="${n}" aria-label="${PIN_NAMES[n - 1]}" aria-checked="${n === c0}"></button>`).join("")}</span><button type="button" class="btn btn-primary" data-m="pinadd">${selText ? "Add selection" : "Add whole answer"}</button><button type="button" class="btn" data-m="pincancel">Cancel</button></div>`;
+            msg.querySelector(".ce-msg__row").hidden = true;
+            msg.appendChild(bar);
+            msg.dataset.pcol = c0;
+        };
+        const pickClose = (msg) => {
+            msg.classList.remove("is-picking");
+            const bar = msg.querySelector(".ce-pickbar"); if (bar) bar.remove();
+            const row = msg.querySelector(".ce-msg__row"); if (row) row.hidden = false;
+            const b = msg.querySelector(".ce-msg__b"); b.textContent = ""; mdRender(b, msg.dataset.text || "");
+            delete msg.dataset.sel;
+        };
+        const pickCount = (msg) => {
+            const n = msg.querySelectorAll(".ce-pk.is-on:not([data-sel])").length, add = msg.querySelector('[data-m="pinadd"]');
+            if (add && !msg.dataset.sel) add.textContent = n ? "Add " + n + " part" + (n === 1 ? "" : "s") : "Add whole answer";
+        };
+        const pickAdd = (msg) => {
+            const k = msg.dataset.k, text = msg.dataset.text || "", blocks = mdBlocks(text);
+            const on = [...msg.querySelectorAll(".ce-pk.is-on:not([data-sel])")].map((w) => blocks[+w.dataset.i]).filter(Boolean);
+            const md = msg.dataset.sel || (on.length ? on.map((b, i) => (i && b.k === "li" && on[i - 1].k === "li" ? "\n" : i ? "\n\n" : "") + blockMd(b)).join("") : text);
+            const pc = Math.min(5, Math.max(1, +msg.dataset.pcol || 1));
+            safe(() => localStorage.setItem("ce-pin-c", String(pc)));
+            pickClose(msg);
+            chatSave((x) => { x.pins.push({ id: mid(), ts: Date.now(), t: md.slice(0, PIN_TEXT_MAX), c: pc, k }); }).then((r) => { if (r && window.__toast) window.__toast("Added below the question, under " + pinGroupName(k) + "."); });
         };
         const onHintClick = (e) => {
             const b = e.target.closest("[data-h]"), d = e.target.closest(".ce-hint");
@@ -4794,6 +5070,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const ah = +safe(() => localStorage.getItem("ce-ai-h"));
             if (ah) panel.style.setProperty("--ce-ai-h", Math.min(Math.max(ah, 15), 80) + "%");
             setView("code");
+            drawn = ""; drawChat();
             layout();
             window.dispatchEvent(new Event("resize"));
             unwatch = LS.watch ? LS.watch(onWatch) : null;
@@ -4820,7 +5097,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (closed) return;
             persist(true);
             keepState();
-            if (aiCtl) aiCtl.abort(); if (lineCtl) lineCtl.abort(); aiCtl = lineCtl = null;
+            if (lineCtl) lineCtl.abort(); lineCtl = null; // a chat answer still being written keeps going and is saved
             clearTimeout(coachT);
             closed = true; if (ceNow === api) ceNow = null;
             panel.hidden = true; fab.hidden = true;
@@ -4837,6 +5114,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             close(true);
             if (view) { view.destroy(); view = null; }
             states.clear(); st = null; dirty.clear(); gone.clear();
+            Object.keys(lives).forEach((k) => { lives[k].ctl.abort(); delete lives[k]; });
+            chat = chatClean(null); pinsBox.remove(); log.textContent = "";
             panel.remove(); fab.remove();
         };
         const api = { open, close, wipe, panel, get state() { return st; }, get view() { return view; }, setWrite, keyPress, askLine, askPanel, persist, switchTo, changeLang };
@@ -4848,18 +5127,22 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const v = e.target.closest(".ce-views [data-view]");
             if (v) { setView(v.dataset.view); if (v.dataset.view === "problem") fab.hidden = false; return; }
             const tab = e.target.closest("[data-tab]");
-            if (tab) { switchTo(tab.dataset.tab); return; }
-            const ch = e.target.closest("[data-t]");
-            if (ch) {
-                const k2 = ch.dataset.t;
-                if (CE_TASKS[k2].inline) return askLine(k2 === "next" ? "next" : "line");
-                if (k2 === "answer" && !window.confirm("Show a full solution? Trying with a hint first usually sticks better.")) return;
-                return askPanel(CE_TASKS[k2], CE_TASKS[k2].label);
-            }
+            if (tab && !e.target.closest(".ce-tab__x")) { switchTo(tab.dataset.tab); return; }
+            const ch = e.target.closest("[data-ct]");
+            if (ch) { setTab(ch.dataset.ct, true); return; }
+            const pk = e.target.closest(".ce-pk:not([data-sel])");
+            if (pk) { pk.classList.toggle("is-on"); pk.setAttribute("aria-checked", String(pk.classList.contains("is-on"))); pickCount(pk.closest(".ce-msg")); return; }
+            const sw = e.target.closest("button[data-pc]");
+            if (sw) { const msg = sw.closest(".ce-msg"); msg.dataset.pcol = sw.dataset.pc; msg.querySelectorAll("[data-pc]").forEach((x) => x.setAttribute("aria-checked", String(x === sw))); return; }
             const m = e.target.closest("[data-m]");
             if (m) {
-                if (m.dataset.m === "copy") { const box = m.closest(".ce-msg"); const t = box && (box.dataset.text ? mdPlain(box.dataset.text) : ""); if (t && navigator.clipboard) navigator.clipboard.writeText(t).then(() => { m.textContent = "Copied"; setTimeout(() => { m.textContent = "Copy"; }, 1200); }, () => {}); }
+                const box = m.closest(".ce-msg");
+                if (m.dataset.m === "copy") { const t = box && (box.dataset.text ? mdPlain(box.dataset.text) : ""); if (t && navigator.clipboard) navigator.clipboard.writeText(t).then(() => { m.textContent = "Copied"; setTimeout(() => { m.textContent = "Copy"; }, 1200); }, () => {}); }
                 else if (m.dataset.m === "keys" && window.__aiKeys) window.__aiKeys();
+                else if (m.dataset.m === "pin" && box) pickOpen(box);
+                else if (m.dataset.m === "pinadd" && box) pickAdd(box);
+                else if (m.dataset.m === "pincancel" && box) pickClose(box);
+                else if (m.dataset.m === "line" && box) { const pre = box.querySelector(".ce-msg__line"); if (pre) { pre.hidden = !pre.hidden; m.textContent = pre.hidden ? "Show the line" : "Hide the line"; } }
                 return;
             }
             const b = e.target.closest("[data-a]");
@@ -4867,12 +5150,14 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const a = b.dataset.a, t = cur(), menu = $(".ce-menu");
             if (a !== "more" && !menu.hidden) { menu.hidden = true; $('[data-a="more"]').setAttribute("aria-expanded", "false"); }
             if (a === "close") close();
-            else if (a === "stop") { if (aiCtl) aiCtl.abort(); }
+            else if (a === "stop") { const lv = lives[chatTab]; if (lv) lv.ctl.abort(); if ((chatTab === "next" || chatTab === "line") && lineCtl) lineCtl.abort(); }
+            else if (a === "run") { if (!lives[chatTab]) runTab(chatTab); }
+            else if (a === "clearchat") { if (window.confirm("Clear the " + tLabel(chatTab) + " chat for this problem? Anything you added to the problem page stays.")) { const k = chatTab, now = Date.now(); chatSave((x) => { x.ch[k] = (x.ch[k] || []).map((y) => ({ id: y.id, ts: now, del: 1 })); }); } }
             else if (a === "coach") { coach = !coach; b.setAttribute("aria-pressed", String(coach)); b.textContent = "Line by line: " + (coach ? "on" : "off"); if (coach && window.__toast) window.__toast("After each new line, a hint for the next one shows under it."); }
             else if (!st || !t) return;
             else if (a === "add") addTab($(".ce-lang").value in CE_LANGS ? $(".ce-lang").value : t.lang);
-            else if (a === "undo" && view) { CM.undo(view); view.focus(); }
-            else if (a === "redo" && view) { CM.redo(view); view.focus(); }
+            else if (a === "undo") { if (writeMode || !view) wStep(true); else { CM.undo(view); view.focus(); } }
+            else if (a === "redo") { if (writeMode || !view) wStep(false); else { CM.redo(view); view.focus(); } }
             else if (a === "write") setWrite(!writeMode);
             else if (a === "copy") { if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.code).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
             else if (a === "more") { menu.hidden = !menu.hidden; b.setAttribute("aria-expanded", String(!menu.hidden)); if (!menu.hidden) { const w = menu.querySelector('[data-a="wrap"]'); w.textContent = (wrapOn() ? "Don't wrap" : "Wrap") + " lines"; menu.querySelector('[data-a="left"]').disabled = st.tabs[0] === t; menu.querySelector('[data-a="right"]').disabled = st.tabs[st.tabs.length - 1] === t; menu.querySelector('[data-a="dup"]').disabled = st.tabs.length >= CE_MAX; } }
@@ -4882,6 +5167,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             else if (a === "wrap") { safe(() => localStorage.setItem("ce-wrap", wrapOn() ? "0" : "1")); states.clear(); if (view) view.dispatch({ effects: wrapComp.reconfigure(wrapOn() ? CM.EditorView.lineWrapping : []) }); $(".ce-ta").setAttribute("wrap", wrapOn() ? "soft" : "off"); wLines = -1; wPaint(); }
             else if (a === "fs-" || a === "fs+") { const n = Math.min(24, Math.max(11, fs() + (a === "fs+" ? 1 : -1))); safe(() => localStorage.setItem("ce-fs", String(n))); states.clear(); if (view) view.dispatch({ effects: fsComp.reconfigure(theme(n)) }); $(".ce-ta").style.fontSize = n + "px"; wPaint(); }
             else if (a === "find" && view) { CM.openSearchPanel(view); }
+            else if (a === "pincode") {
+                const sel = view ? view.state.selection.main : null, part = sel && !sel.empty ? view.state.sliceDoc(sel.from, sel.to) : "", code = (part || t.code).replace(/\s+$/, "");
+                if (!code.trim()) return;
+                let pc = +safe(() => localStorage.getItem("ce-pin-c")) || 3; if (pc < 1 || pc > 5) pc = 3;
+                chatSave((x) => { x.pins.push({ id: mid(), ts: Date.now(), t: "```" + t.lang + "\n" + code.slice(0, PIN_TEXT_MAX - 40) + "\n```", c: pc, k: "code" }); }).then((r) => { if (r && window.__toast) window.__toast((part ? "The selected code was" : "Your code was") + " added below the question, under My code."); });
+            }
             else if (a === "reset") { if (isStarter(t) || window.confirm("Start this solution over? Its code is cleared (Undo brings it back).")) { if (view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: CE_LANGS[t.lang].start }, userEvent: "delete" }); else { t.code = CE_LANGS[t.lang].start; touch(t); } } }
             else if (a === "del") {
                 if (!isStarter(t) && !window.confirm("Delete “" + label(t) + "”? Its code can't be brought back.")) return;
@@ -4893,10 +5184,22 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 if (window.__toast) window.__toast("Solution deleted.");
             }
         });
+        // Double tap a tab to rename it
+        panel.addEventListener("dblclick", (e) => { const tb = e.target.closest("[data-tab]"); if (tb && tb.dataset.tab === (st && st.act)) { const r = panel.querySelector('[data-a="rename"]'); if (r) r.click(); } });
+        panel.addEventListener("keydown", (e) => {
+            const pk = e.target.closest && e.target.closest(".ce-pk:not([data-sel])");
+            if (pk && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pk.click(); return; }
+            const tb = e.target.closest && e.target.closest("[data-ct]");
+            if (tb && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); const i = CHAT_TABS.indexOf(tb.dataset.ct), k = CHAT_TABS[(i + (e.key === "ArrowRight" ? 1 : CHAT_TABS.length - 1)) % CHAT_TABS.length]; setTab(k); const nb = panel.querySelector('[data-ct="' + k + '"]'); if (nb) nb.focus(); }
+        });
         // Keys on the bar must not take focus away from the editor, or the on-screen keyboard would close
         panel.addEventListener("pointerdown", (e) => { if (e.target.closest(".ce-tools .ce-ib")) e.preventDefault(); });
         panel.addEventListener("change", (e) => { if (e.target.classList.contains("ce-lang")) { safe(() => localStorage.setItem("ce-lang", e.target.value)); changeLang(e.target.value); } });
-        panel.addEventListener("submit", (e) => { e.preventDefault(); const i = panel.querySelector(".ce-ask input"), v = i.value.trim(); if (!v) return; i.value = ""; askPanel(v, "You asked: " + clip(v, 50)); });
+        const askBox = $(".ce-ask textarea");
+        const grow = () => { askBox.style.height = "auto"; askBox.style.height = Math.min(askBox.scrollHeight + 2, 140) + "px"; };
+        panel.addEventListener("submit", (e) => { e.preventDefault(); const v = askBox.value.replace(/\s+$/, "").trim(); if (!v || lives[chatTab]) return; askBox.value = ""; grow(); askChat(chatTab, ceNorm(v)); });
+        askBox.addEventListener("input", grow);
+        askBox.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $(".ce-ask").requestSubmit(); } });
         panel.querySelector(".ce-ta").addEventListener("input", () => { wPaint(); clearTimeout(taT); taT = setTimeout(taSync, 250); });
         panel.querySelector(".ce-ta").addEventListener("scroll", wScroll, { passive: true });
         panel.querySelector(".ce-ta").addEventListener("blur", () => { clearTimeout(taT); taSync(); });
@@ -4985,7 +5288,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         btn.innerHTML = '<span aria-hidden="true">&lt;/&gt;</span> Code editor';
         btn.addEventListener("click", () => (closed ? open(true) : close()));
         api.btn = btn;
-        const start = () => { if (safe(() => localStorage.getItem("ce-open")) === "1") open(false); };
+        // The saved chats and the notes on the page load with the page, open editor or not; another device's or tab's changes come in too
+        const chatWatch = LS.watch ? LS.watch((k) => { if (k === chatK && !Object.keys(lives).length) chatLoad(); }) : null;
+        lockHooks.add(() => { if (chatWatch) chatWatch(); });
+        const start = () => { chatLoad(); if (safe(() => localStorage.getItem("ce-open")) === "1") open(false); };
         if (document.prerendering) document.addEventListener("prerenderingchange", start, { once: true }); else start();
         return api;
     };
@@ -5107,6 +5413,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             } else if (k.startsWith("ncode:")) {
                 const m2 = k.match(/^ncode:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
                 if (doc) ceClean(doc).tabs.forEach((t) => { if (t.code.trim()) out.push({ kind: "Code", text: t.code.slice(0, 4000), note: (t.name || CE_LANGS[t.lang].name), page: nameOf("/locked/" + m2[1] + "/" + m2[2] + "/"), href: "/locked/" + m2[1] + "/" + m2[2] + "/" }); });
+            } else if (k.startsWith("ncchat:")) {
+                const m2 = k.match(/^ncchat:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
+                if (doc) {
+                    const p = "/locked/" + m2[1] + "/" + m2[2] + "/", x = chatClean(doc);
+                    x.pins.forEach((q) => { if (!q.del) out.push({ kind: "Note from AI", text: mdPlain(q.t), note: pinGroupName(q.k), page: nameOf(p), href: p }); });
+                    Object.keys(x.ch).forEach((t) => chatLive(x, t).forEach((q) => { if (q.r === "a") out.push({ kind: "AI chat", text: mdPlain(q.t), note: t === "ask" ? "Ask" : CE_TASKS[t].label, page: nameOf(p), href: p }); }));
+                }
             } else if (k.startsWith("ink:")) {
                 const p = k.slice(4), doc = await encSafe(k);
                 const ro = p.startsWith("/locked/rough/"), ri = ro ? sheetOf.get(p.split("/")[3]) : null;
@@ -5200,7 +5513,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const toPageY = (cy) => cy - view.top + sY();
         const toClientY = (py) => py - sY() + view.top;
         const HEAD = "h1[id], h2[id], h3[id], h4[id]";
-        const BLOCK = "p, li, pre, blockquote, table, figure", BLOCK_SKIP = ".hl-ai, .mock-bar, .bk-foot, .bk-pager, .bk-mpager, .nb-bar, .nb-hl, .hl-pins, .ai-card, .bk-ckicker";
+        const BLOCK = "p, li, pre, blockquote, table, figure", BLOCK_SKIP = ".hl-ai, .ce-pins, .mock-bar, .bk-foot, .bk-pager, .bk-mpager, .nb-bar, .nb-hl, .hl-pins, .ai-card, .bk-ckicker";
         const prefs = Object.assign({ tool: "pen", snap: true, pen: { c: "#ef4444", w: 3 }, hl: { c: "#facc15", w: 18 } }, load("ink-prefs", {}));
         if (!["pen", "hl", "erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen";
         let strokes = [], notes = [], sel = new Set(), undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
@@ -6221,7 +6534,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const AI_GROQ = "https://api.groq.com/openai/v1/chat/completions", AI_GROQ_MODELS = "https://api.groq.com/openai/v1/models";
         // Groq retires and adds models often, so the list is asked for (and kept for 12 hours); these are the ones preferred, best first
         const GROQ_PREF = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
-        const GROQ_EXTRA = (m) => (/gpt-oss/.test(m) ? { reasoning_effort: "low" } : /qwen3/.test(m) ? { reasoning_effort: "none" } : {});
+        const GROQ_EXTRA = (m, deep) => (/gpt-oss/.test(m) ? { reasoning_effort: deep ? "medium" : "low" } : /qwen3/.test(m) ? { reasoning_effort: "none" } : {});
         const AI_P = { groq: { name: "Groq", store: "ai-key-groq" }, gemini: { name: "Gemini", store: AI_KEY } };
         const AI_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
         const AI_NOTE_MAX = 12000;
@@ -6454,8 +6767,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!aiAnyKey()) return { msg: "nokey" };
             const ctl = { signal };
             const chain = [];
-            if (aiKeyOf("groq")) { const ms = await groqModels(signal); ms.forEach((m) => chain.push({ p: "groq", m, id: "groq:" + m })); }
-            if (aiKeyOf("gemini")) chain.push({ p: "gemini", id: "gemini" });
+            if (aiKeyOf("groq")) { const ms = await groqModels(signal); ms.forEach((m) => chain.push({ p: "groq", m, id: "groq:" + m, deep: !!opt.deep })); }
+            if (aiKeyOf("gemini")) chain.push({ p: "gemini", id: "gemini", deep: !!opt.deep });
             let todo = chain.filter((a) => !cooled(a.id));
             if (!todo.length) todo = chain;
             let limitMs = 0, lastKind = "", off = "";
@@ -6509,8 +6822,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             try {
                 let r;
                 try {
-                    if (at.p === "groq") r = await fetch(AI_GROQ, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + aiKeyOf("groq") }, body: JSON.stringify(Object.assign({ model: at.m, messages: [{ role: "user", content: prompt }], temperature: 0.4, max_completion_tokens: 1500, stream: !at.whole }, at.plain ? {} : GROQ_EXTRA(at.m))) });
-                    else r = await fetch(at.whole ? AI_URL : AI_URL.replace(":generateContent", ":streamGenerateContent?alt=sse"), { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": aiKeyOf("gemini") }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 2000, thinkingConfig: { thinkingBudget: 0 } } }) }); // no hidden thinking: faster, and none of the answer budget is spent on it
+                    if (at.p === "groq") r = await fetch(AI_GROQ, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + aiKeyOf("groq") }, body: JSON.stringify(Object.assign({ model: at.m, messages: [{ role: "user", content: prompt }], temperature: at.deep ? 0.2 : 0.4, max_completion_tokens: at.deep ? 6000 : 1500, stream: !at.whole }, at.plain ? {} : GROQ_EXTRA(at.m, at.deep))) });
+                    else r = await fetch(at.whole ? AI_URL : AI_URL.replace(":generateContent", ":streamGenerateContent?alt=sse"), { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": aiKeyOf("gemini") }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: at.deep ? 0.2 : 0.4, maxOutputTokens: at.deep ? 8000 : 2000, thinkingConfig: { thinkingBudget: at.deep ? 2048 : 0 } } }) }); // no hidden thinking for quick notes; code help (deep) thinks first, which makes it more accurate
                 } catch (e) { throw fail(ctl.signal.aborted ? "stop" : ac.signal.aborted ? "slow" : "net"); }
                 const type = (r.headers && r.headers.get && r.headers.get("content-type")) || "";
                 if (r.ok && /event-stream/i.test(type) && r.body && r.body.getReader) {
@@ -8398,7 +8711,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // page group); a page under another password keeps its own key
         const m = location.pathname.match(/^\/locked\/[a-z0-9-]+\//);
         if (!m) return;
-        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k.startsWith("ncode:" + m[0].split("/")[2] + ":") || k === "scratch-list" || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
+        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k.startsWith("ncode:" + m[0].split("/")[2] + ":") || k.startsWith("ncchat:" + m[0].split("/")[2] + ":") || k === "scratch-list" || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
         for (const name of names) {
             const v = safe(() => JSON.parse(LS.getItem(name)));
             if (!v || !v.iv || !v.ct) continue;

@@ -1435,6 +1435,7 @@ const LS = (() => {
             cache.set(m.k, m.v == null ? null : m.v);
             stamp.set(m.k, m.t);
             fire(m.k, m.v == null ? null : m.v);
+            changed(m.k, true);
         } else if (m.c === "req" && leader && OPS.has(m.op)) {
             wcall(m.op, m.a).then(
                 (r) => chan.postMessage({ c: "res", id: m.id, to: m.from, ok: true, r }),
@@ -1696,7 +1697,7 @@ const LS = (() => {
     };
     // ── For sync: every entry with the time of its last change, and a way to take in changes from another device ──
     const watchers = new Set();
-    const changed = (k) => watchers.forEach((f) => { try { f(k); } catch (e) { /* a watcher failed */ } });
+    const changed = (k, remote) => watchers.forEach((f) => { try { f(k, !!remote); } catch (e) { /* a watcher failed */ } });
     // [key, value or null when deleted, time]. Null in a tab that cannot save (sync must not run there).
     async function entries() {
         await start();
@@ -1730,6 +1731,7 @@ const LS = (() => {
                 jw(k, { t, l: 1 });
             }
             fire(k, v);
+            changed(k, true); // open editors and chats take in what another device wrote
         }
         if (mode === "sqlite" && dirty.size) schedule(0);
         return skipped;
@@ -1852,9 +1854,14 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         }
         // ── Sync across devices (window.__sync, next to the search index) ──
         const SYNC_ERR = {
-            TOKEN: "GitHub no longer accepts the token. It may have expired. Your notes are safe here: paste a new token to carry on.",
+            TOKEN: "GitHub no longer accepts the token. It has probably expired or been deleted. Your notes are safe here: make a new fine-grained token on GitHub, then tap Change token and paste it.",
+            PERM: "The token can't write to this repository. On GitHub, give the token Contents: Read and write for it, or make a new one, then tap Change token.",
+            NOREPO: "GitHub can't find the repository with this token. The repository may have been renamed or deleted, or the token no longer includes it. Check it on GitHub, then tap Change token.",
             OFFLINE: "You're offline. Your notes are safe here, and it syncs again when you're back online.",
-            NET: "GitHub couldn't be reached. Your notes are safe here, and it tries again later.",
+            NOREACH: "This device can't reach GitHub right now. Check the internet connection. A VPN, an ad blocker, Private DNS or a work or school network can also block api.github.com. Your notes are safe here, and it tries again by itself.",
+            NET: "GitHub stopped answering partway through. This is usually a weak connection. Your notes are safe here, and it tries again by itself.",
+            BIGUP: "GitHub dropped a large upload, usually because the connection is slow or weak. Try Sync now on Wi-Fi. Your notes are safe here.",
+            SLOW: "GitHub took too long to answer, so sync stopped waiting. Your notes are safe here, and it tries again by itself.",
             DOWN: "GitHub is having problems. Your notes are safe here, and it tries again later.",
             RATE: "GitHub asked to wait a while. It tries again later.",
             WRONGKEY: "The copy on GitHub was saved under another password, so it can't be opened here. Nothing was changed on either side.",
@@ -1879,7 +1886,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             }
             if (!st.ready) { syncForm = true; box.innerHTML = head + `<p class="ldb__p is-bad">The sync settings were saved under an older password. Paste the token again.</p>` + form + note; return; }
             const last = st.last ? "Last synced " + new Date(st.last).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + "." : "Not synced yet.";
-            box.innerHTML = head + `<p class="ldb__p">Syncing with the private repository <b>${esc(st.repo)}</b>. ${esc(st.running ? "Syncing now..." : last)}</p>${st.err ? `<p class="ldb__p is-bad">${esc(syncMsg(st.err))}</p>` : ""}
+            box.innerHTML = head + `<p class="ldb__p">Syncing with the private repository <b>${esc(st.repo)}</b>. ${esc(st.running ? "Syncing now..." : last)}</p>${st.err && !st.running ? `<p class="ldb__p is-bad">${esc(syncMsg(st.err))}${st.err.at ? ` <small class="ldb__det">(${esc(new Date(st.err.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }))}${st.err.det ? ", " + esc(st.err.det) : ""})</small>` : ""}</p>` : ""}
 <div class="ldb__acts"><button type="button" class="lib-tool" data-sy="now"${st.running ? " disabled" : ""}>Sync now</button><button type="button" class="lib-tool" data-sy="token">Change token</button>${st.err && st.err.code === "WRONGKEY" ? `<button type="button" class="lib-tool" data-sy="replace">Replace the GitHub copy</button>` : ""}<button type="button" class="lib-tool" data-sy="forget">Stop syncing here</button></div>` + note;
         }
         const syDone = (r) => r && (r.down || r.up) ? `Synced: ${r.down} change${r.down === 1 ? "" : "s"} brought in${r.joined ? ", " + r.joined + " joined" : ""}, ${r.up} file${r.up === 1 ? "" : "s"} sent.` : "Synced. Everything was already the same.";
@@ -3896,8 +3903,13 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             d.push(i ? x - px : x, i ? y - py : y, i ? p - pp : p);
             px = x; py = y; pp = p;
         });
-        return { id: s.id, k: s.k, c: s.c, w: s.w, h: s.h, d };
+        return Object.assign({ id: s.id, k: s.k, c: s.c, w: s.w, h: s.h, d }, s.a ? { a: s.a } : {});
     };
+    // The character a stroke was written next to: block key, character offset, where the stroke starts from that
+    // character's top left (px) and the page width it was drawn at (its points are fractions of that width)
+    const inkAnchor = (a) => (a && typeof a.k === "string" && /^(b\d{1,5}|n[\w-]{1,40}\.\d{1,4})$/.test(a.k) && Number.isInteger(a.o) && a.o >= 0 && a.o < 1e6
+        && Number.isFinite(a.x) && Math.abs(a.x) < 5000 && Number.isFinite(a.y) && Math.abs(a.y) < 5000 && Number.isFinite(a.W) && a.W >= 50 && a.W <= 6000
+        ? { k: a.k, o: a.o, x: a.x, y: a.y, W: a.W } : null);
     const inkUnpack = (o) => {
         if (!o || typeof o.id !== "string" || !/^[a-z0-9]{4,16}$/.test(o.id) || (o.k !== "p" && o.k !== "h") || typeof o.c !== "string" || !/^#[0-9a-f]{6}$/i.test(o.c)) return null;
         if (typeof o.w !== "number" || !(o.w >= 0.5 && o.w <= 60) || typeof o.h !== "string" || o.h.length > 200) return null;
@@ -3909,7 +3921,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             x = i ? x + d[i] : d[i]; y = i ? y + d[i + 1] : d[i + 1]; p = i ? p + d[i + 2] : d[i + 2];
             pts.push([x / 10000, y / 4, Math.max(0, Math.min(1, p / 100))]);
         }
-        return { id: o.id, k: o.k, c: o.c.toLowerCase(), w: o.w, h: o.h, pts };
+        const a = inkAnchor(o.a);
+        return Object.assign({ id: o.id, k: o.k, c: o.c.toLowerCase(), w: o.w, h: o.h, pts }, a ? { a } : {});
     };
     const NOTE_COLORS = ["#fde68a", "#bbf7d0", "#bae6fd", "#fbcfe8"];
     const INK_MAX_NOTES = 200;
@@ -4120,6 +4133,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 if (ce && ce.btn) bar.querySelector(".nc-pbar__row").prepend(ce.btn);
             };
             draw();
+            // A re-solve recorded on another device (through sync) or in another tab: show it, unless the approach box is open here
+            const unw = LS.watch ? LS.watch((k, remote) => { if (!bar.isConnected) { if (unw) unw(); return; } if (remote && k === ncKey(book) && !bar.contains(document.activeElement) && (!bar.querySelector(".nc-note") || bar.querySelector(".nc-note").hidden)) draw(); }) : null;
             ce = window.__ncCode ? window.__ncCode(main, book, c) : null;
             if (ce && ce.btn) bar.querySelector(".nc-pbar__row").prepend(ce.btn);
             let noteLoaded = false, tSave = 0;
@@ -5677,6 +5692,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const topOfBox = toPageY(r.top);
             heads.unshift({ id: "", top: topOfBox });
             dirty = false;
+            reproject();
         };
         const headTop = (id) => { if (dirty) measure(); if (!id) return heads[0].top; const h = heads.find((x) => x.id === id); if (h) return h.top; const t = hid.get(id); return t != null ? t : heads[0].top; };
         const hidden = (id) => { if (dirty) measure(); return !!id && hid.has(id); };
@@ -5684,6 +5700,98 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         // Page position of a stored point
         const toScreen = (s, q, top) => [boxR.left + q[0] * boxR.width, toClientY(top + q[1])];
         const layout = () => { dirty = true; if (scr) fit(); schedule(); };
+
+        // ── Pen marks that stay beside the same words ──
+        // Each stroke also remembers the character it was written next to (its block and the character's place in it),
+        // where it started from that character in pixels, and its shape in pixels. When the text reflows (the tablet is
+        // turned, a narrower window, another device, a note added above) the stroke is drawn again beside that same
+        // character. truth holds this for the strokes in memory; on disk it is the stroke's a. A stroke with no text
+        // near it keeps the older anchoring (nearest block above, x as a share of the width).
+        const truth = new WeakMap();
+        const TXT_SKIP = "button, svg, script, style, .heading-anchor, .hl-cm, .hl-ai__more, .hl-ai__cp";
+        let blocks = null, posCache = new Map();
+        const anchorBlocks = () => {
+            if (blocks) return blocks;
+            blocks = new Map();
+            if (scr) return blocks;
+            let bi = 0;
+            box.querySelectorAll(BLOCK).forEach((el) => { if (!el.closest(BLOCK_SKIP)) blocks.set("b" + bi++, el); }); // the same numbering as measure()
+            box.querySelectorAll(".hl-ai[data-for]").forEach((n) => { const id = n.dataset.for; if (!/^[\w-]{1,40}$/.test(id)) return; let j = 0; n.querySelectorAll(BLOCK).forEach((el) => blocks.set("n" + id + "." + j++, el)); }); // inside an AI note
+            return blocks;
+        };
+        const textsOf = (el) => {
+            const own = el.closest(".hl-ai, .ce-pins"), out = [];
+            const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (t) => { const p = t.parentElement; return !p || p.closest(TXT_SKIP) || p.closest(".hl-ai, .ce-pins") !== own ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; } });
+            for (let t = w.nextNode(); t; t = w.nextNode()) out.push(t);
+            return out;
+        };
+        const rng = document.createRange();
+        const charRect = (t, i) => { rng.setStart(t, i); rng.setEnd(t, Math.min(t.length, i + 1)); const rs = rng.getClientRects(); return rs.length ? rs[0] : null; };
+        // Where a remembered character is now: { x: its left edge on screen, y: its top on the page }, or null
+        const charPos = (k, o) => {
+            const ck = k + "@" + o;
+            if (posCache.has(ck)) return posCache.get(ck);
+            let res = null;
+            const el = anchorBlocks().get(k);
+            if (el && el.isConnected) { let n = o; for (const t of textsOf(el)) { if (n < t.length) { const r = charRect(t, n); if (r && (r.width || r.height)) res = { x: r.left, y: toPageY(r.top) }; break; } n -= t.length; } }
+            posCache.set(ck, res);
+            return res;
+        };
+        const distTo = (r, x, y) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+        const distUp = (r, x, y) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(3 * (r.top - y), 0, y - r.bottom)); // text below the point counts three times as far
+        const ANCHOR_NEAR = 160;
+        // The character nearest the start of a stroke, as it is on screen now
+        const anchorFor = (s) => {
+            if (scr || !s.pts.length || hidden(s.h)) return null;
+            const ht = headTop(s.h), q = s.pts[0], X = boxR.left + q[0] * boxR.width, Y = toClientY(ht + q[1]);
+            // Look from the middle of the stroke: an underline belongs to the words above it, a circle to the words inside
+            let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+            s.pts.forEach((p) => { const px = boxR.left + p[0] * boxR.width, py = toClientY(ht + p[1]); x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); });
+            const CX = (x0 + x1) / 2, CY = (y0 + y1) / 2;
+            const cands = [];
+            anchorBlocks().forEach((el, k) => { const r = el.getBoundingClientRect(); if (!r.width && !r.height) return; const d = distTo(r, CX, CY); if (d < ANCHOR_NEAR) cands.push({ k, el, d, a: r.width * r.height }); });
+            cands.sort((a, b) => a.d - b.d || a.a - b.a);
+            let best = null;
+            for (const c of cands.slice(0, 4)) {
+                if (best && c.d > best.d + 40) break;
+                let off = 0;
+                for (const t of textsOf(c.el)) {
+                    rng.selectNodeContents(t);
+                    const rs = [...rng.getClientRects()];
+                    const nd = rs.length ? Math.min(...rs.map((r) => distUp(r, CX, CY))) : 1e9;
+                    if (!best || nd < best.d) {
+                        const txt = t.data;
+                        for (let i = 0; i < txt.length; i++) {
+                            if (/\s/.test(txt[i])) continue;
+                            const r = charRect(t, i);
+                            if (!r || (!r.width && !r.height)) continue;
+                            const d = distUp(r, CX, CY);
+                            if (!best || d < best.d) best = { d, k: c.k, o: off + i, r };
+                        }
+                    }
+                    off += t.length;
+                }
+            }
+            if (!best || best.d > ANCHOR_NEAR) return null;
+            return { k: best.k, o: best.o, x: Math.round((X - best.r.left) * 10) / 10, y: Math.round((Y - best.r.top) * 10) / 10, W: Math.round(boxR.width), h: s.h, pts: s.pts.map((p) => p.slice()) };
+        };
+        // After a layout change: put every remembered stroke back beside its character
+        function reproject() {
+            blocks = null; posCache = new Map();
+            if (scr) return;
+            strokes.forEach((s) => {
+                const a = truth.get(s);
+                if (!a) return;
+                const p = charPos(a.k, a.o);
+                if (!p) return; // its text is not on the page (or hidden): leave it where it was
+                const P = a.pts, X0 = p.x + a.x, Y0 = p.y + a.y;
+                let hd = heads[0];
+                for (const x of heads) { if (x.top <= Y0) hd = x; else break; }
+                s.h = hd.id;
+                s.pts = P.map((q) => [(X0 + (q[0] - P[0][0]) * a.W - boxR.left) / boxR.width, Y0 + (q[1] - P[0][1]) - hd.top, q[2]]);
+            });
+        }
+        const adopt = (list) => list.forEach((s) => { if (s.a) { truth.set(s, Object.assign({}, s.a, { h: s.h, pts: s.pts.map((p) => p.slice()) })); delete s.a; } });
 
         // ── Drawing ──
         const fit = () => {
@@ -6103,8 +6211,15 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         cv.addEventListener("lostpointercapture", finish);
 
         // ── Saving ──
-        const persist = () => { const snap = strokes.slice(), nsnap = notes.map((n) => Object.assign({}, n)); writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
-        const reload = () => inkRead(path).then((d) => { if (!box.isConnected) return; strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
+        const persist = () => {
+            if (!scr && loaded) { // new or changed strokes (and older ones, a few at a time) learn their character
+                if (dirty) measure();
+                blocks = null; posCache = new Map(); // notes may have been drawn again since the last measure
+                let n = 0;
+                for (let i = strokes.length - 1; i >= 0 && n < 60; i--) { const s = strokes[i]; if (!truth.has(s) && !hidden(s.h)) { truth.set(s, anchorFor(s)); n++; } }
+            }
+            const snap = strokes.map((s) => { const a = truth.get(s); return a ? Object.assign({}, s, { h: a.h, pts: a.pts, a: { k: a.k, o: a.o, x: a.x, y: a.y, W: a.W } }) : s; }), nsnap = notes.map((n) => Object.assign({}, n)); writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
+        const reload = () => inkRead(path).then((d) => { if (!box.isConnected) return; adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
             if (e.key === inkKey(path) && !cur && !notesLayer.contains(document.activeElement)) reload(); // drawn in another tab
@@ -6197,7 +6312,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (!mod && !e.altKey && /^[bhelt]$/i.test(e.key)) { prefs.tool = { b: "pen", h: "hl", e: "erase", l: "lasso", t: "note" }[e.key.toLowerCase()]; if (prefs.tool !== "lasso") sel = new Set(); savePrefs(); refresh(); schedule(); }
         };
         document.addEventListener("keydown", onKey);
-        const onResize = () => { if (!box.isConnected) return cleanup(); if (on) fit(); dirty = true; schedule(); };
+        const onResize = () => { if (!box.isConnected) return cleanup(); fit(); dirty = true; schedule(); }; // the canvas follows the window even with the pen off, or marks beyond the old size are cut off
         const onScroll = () => { if (on || strokes.length || notes.length) schedule(); };
         window.addEventListener("resize", onResize);
         (scr || window).addEventListener("scroll", onScroll, { passive: true });
@@ -7286,7 +7401,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             S.persisted().then((ok) => (ok ? true : S.persist())).catch(() => {});
         } catch (e) { /* storage blocked */ }
     };
-    window.__studyUnlocked = (key, salt, older) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; palOlder = typeof older === "function" ? older : null; keepSafe(); if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
+    window.__studyUnlocked = (key, salt, older) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; palOlder = typeof older === "function" ? older : null; keepSafe(); try { window.dispatchEvent(new Event("sync-state")); } catch (e) { /* old browser */ } if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
     window.__studyLocked = () => { const was = palKey; [...preLock].forEach((f) => { try { f(was); } catch (e) { /* already gone */ } }); palKey = null; palData = null; palSalt = ""; palOlder = null; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
     window.__paletteReady = () => !!palKey;
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -7456,7 +7571,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     const syFile = (i) => "s" + i.toString(16) + ".bin";
     const syErr = (code, msg) => Object.assign(new Error(msg), { code });
     let syMem = null, syRun = null, syTimer = 0, syAgain = false;
-    lockHooks.add(() => { syMem = null; clearTimeout(syTimer); syTimer = 0; });
+    lockHooks.add(() => { syMem = null; clearTimeout(syTimer); syTimer = 0; syFirst = 0; setTimeout(syEmit, 0); });
     async function sySeal(text) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, palKey, new TextEncoder().encode(text)));
@@ -7475,22 +7590,50 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         return null;
     }
     // One GitHub call. Errors carry a code the Data dialog explains
+    // When the page is put away (another app, a locked screen) the browser may freeze it and cut its requests. That is
+    // not GitHub's fault and not worth an error: the run stops quietly and starts again when the page is back
+    let syHid = 0;
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") syHid = Date.now(); });
+    document.addEventListener("freeze", () => { syHid = Date.now(); });
     async function gh(cfg, method, path, body, accept) {
+        const t0 = Date.now(), where = method + " " + (path.replace(/^\/repos\/[^/]+\/[^/]+/, "") || "/");
+        try { return await gh1(cfg, method, path, body, accept, t0); }
+        catch (e) { if (!e.det) e.det = where + (e.status ? " " + e.status : ""); throw e; }
+    }
+    async function gh1(cfg, method, path, body, accept, t0) {
         let r;
+        const data = body ? JSON.stringify(body) : undefined, ac = typeof AbortController === "function" ? new AbortController() : null;
+        const tmo = ac ? setTimeout(() => ac.abort(), method === "PUT" ? 120000 : 60000) : 0;
         try {
-            r = await fetch(SY_API + path, { method, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+            r = await fetch(SY_API + path, { method, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: ac ? ac.signal : undefined,
                 headers: Object.assign({ Authorization: "Bearer " + cfg.token, Accept: accept || "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, body ? { "Content-Type": "application/json" } : {}),
-                body: body ? JSON.stringify(body) : undefined });
-        } catch (e) { throw syErr(navigator.onLine === false ? "OFFLINE" : "NET", "GitHub could not be reached."); }
+                body: data });
+        } catch (e) {
+            if (navigator.onLine === false) throw syErr("OFFLINE", "You're offline.");
+            if (document.visibilityState === "hidden" || syHid >= t0) throw syErr("PAUSED", "The page was put away while syncing.");
+            if (e && e.name === "AbortError") throw syErr("SLOW", "GitHub took too long to answer.");
+            // Find out whether GitHub can be reached at all from here, or only this request failed
+            let open = false;
+            try { const pc = ac ? new AbortController() : null, pt = pc ? setTimeout(() => pc.abort(), 8000) : 0; const z = await fetch(SY_API + "/zen", { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: pc ? pc.signal : undefined }); clearTimeout(pt); open = z.status > 0; } catch (x) { /* not reachable */ }
+            if (!open) throw syErr("NOREACH", "This device can't reach api.github.com.");
+            if (data && data.length > 5 * 1048576) throw syErr("BIGUP", "GitHub dropped an upload of " + (data.length / 1048576).toFixed(1) + " MB.");
+            throw Object.assign(syErr("NET", "GitHub dropped a " + method + " request."), { det2: (e && e.name) || "" });
+        } finally { clearTimeout(tmo); }
         if (r.status === 401) throw syErr("TOKEN", "GitHub did not accept the token.");
         if (r.status === 403 || r.status === 429) {
             let m = ""; try { m = (await r.json()).message || ""; } catch (e) { /* no body */ }
-            if (/rate limit/i.test(m) || r.status === 429) throw syErr("RATE", "GitHub asks to wait a while.");
+            if (/rate limit/i.test(m) || r.status === 429) {
+                const ra = +r.headers.get("retry-after") || 0, rs = +r.headers.get("x-ratelimit-reset") || 0;
+                throw Object.assign(syErr("RATE", "GitHub asks to wait a while."), { wait: ra ? ra * 1000 : rs ? Math.max(60000, rs * 1000 - Date.now()) : 0 });
+            }
             throw syErr("PERM", "The token can't do this.");
         }
+        if (r.status === 413) throw syErr("BIG", "GitHub refused a file because it is too large.");
         if (r.status >= 500) throw syErr("DOWN", "GitHub is having problems.");
         return r;
     }
+    // A reply that isn't one sync expects: say which, so the Data dialog can explain it
+    const syBad = (r, what) => Object.assign(r.status === 404 ? syErr("NOREPO", "GitHub can't find the repository with this token.") : syErr("HTTP", "GitHub answered " + r.status + " while " + what + ". It tries again later."), { status: r.status, det: what + " " + r.status });
     // Checks a token and repository before they are saved: must be a fine-grained token, the repo must be private
     async function syCheck(token, repo) {
         token = String(token || "").trim(); repo = String(repo || "").trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/+$/, "");
@@ -7509,7 +7652,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     async function syList(cfg) {
         const r = await gh(cfg, "GET", "/repos/" + cfg.repo + "/contents/");
         if (r.status === 404) return {};
-        if (!r.ok) throw syErr("NET", "GitHub answered " + r.status + ".");
+        if (!r.ok) throw syBad(r, "listing the sync files");
         const out = {};
         (await r.json()).forEach((f) => { if (f && f.type === "file" && /^s[0-9a-f]\.bin$/.test(f.name)) out[f.name] = f.sha; });
         return out;
@@ -7518,7 +7661,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     async function syGet(cfg, name) {
         const r = await gh(cfg, "GET", "/repos/" + cfg.repo + "/contents/" + name, null, "application/vnd.github.raw+json");
         if (r.status === 404) return { items: {}, sha: null };
-        if (!r.ok) throw syErr("NET", "GitHub answered " + r.status + ".");
+        if (!r.ok) throw syBad(r, "downloading " + name);
         const text = await r.text();
         let o = null, plain = null;
         try { o = JSON.parse(text); } catch (e) { o = null; }
@@ -7550,7 +7693,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (file.length > 40 * 1048576) throw syErr("BIG", "Your notes are too large to sync in one file.");
         const r = await gh(cfg, "PUT", "/repos/" + cfg.repo + "/contents/" + name, Object.assign({ message: "update", content: toB64s(new TextEncoder().encode(file)) }, sha ? { sha } : {}));
         if (r.status === 409 || r.status === 422) return null; // someone else changed it first: download, merge, try again
-        if (!r.ok) throw syErr("NET", "GitHub answered " + r.status + ".");
+        if (!r.ok) throw syBad(r, "saving " + name);
         return (await r.json()).content.sha;
     }
     // Two versions of one entry that both changed: join what can be joined
@@ -7663,30 +7806,70 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         try { localStorage.removeItem(SY.err); } catch (e) { /* blocked */ }
         return stats;
     }
-    // Runs one sync at a time across tabs; failures are remembered for the Data dialog, local data is never touched by them
+    // Runs one sync at a time across tabs; failures are remembered for the Data dialog, local data is never touched by them.
+    // Automatic syncing: soon after a change here (6 s after the last one, at most 30 s after the first), when the page
+    // is opened, shown again or put away, when the device comes back online, and every minute while the page is in
+    // front (one cheap listing of the 16 files when nothing changed). After a failure it waits longer each time;
+    // a problem only you can fix (the token, the repository, another password) stops the automatic runs until you
+    // sync by hand or change the settings.
+    const SY_SOON = 6000, SY_MAXWAIT = 30000, SY_EVERY = 60000;
+    const SY_STOP = new Set(["TOKEN", "PERM", "WRONGKEY", "PUBLIC", "NOREPO", "BADFILE", "BIG", "OLD", "CLASSIC", "SHAPE", "REPO"]);
+    let syFirst = 0, syFails = 0, syHold = 0, syStopped = "";
+    const syEmit = () => { try { window.dispatchEvent(new Event("sync-state")); } catch (e) { /* old browser */ } };
     function syncNow(opts) {
         if (document.prerendering) return new Promise((res, rej) => document.addEventListener("prerenderingchange", () => syncNow(opts).then(res, rej), { once: true }));
         if (syRun) { syAgain = true; return syRun; }
-        const go = () => syncOnce(opts).then((r) => r, (e) => { if (e.code !== "OFF" && e.code !== "LOCKED") syW(SY.err, { code: e.code || "NET", msg: e.message, at: Date.now() }); throw e; });
+        const auto = !!(opts && opts.auto);
+        const go = () => { safe(() => localStorage.setItem("sync-run", String(Date.now()))); syEmit(); return syncOnce(opts).then((r) => { syFails = 0; syHold = 0; syStopped = ""; return r; }, (e) => {
+            if (e.code === "PAUSED") throw e; // put away mid-run: no error, it runs again when the page is back
+            if (e.code !== "OFF" && e.code !== "LOCKED") syW(SY.err, { code: e.code || "NET", msg: e.message, det: String(e.det || "").slice(0, 80), at: Date.now() });
+            if (SY_STOP.has(e.code)) syStopped = e.code;
+            else if (e.code !== "OFF" && e.code !== "LOCKED" && e.code !== "VOLATILE") { syFails++; syHold = Date.now() + Math.min(15 * 60000, (e.wait > 0 ? e.wait : 30000 * Math.pow(2, syFails - 1))); }
+            throw e;
+        }); };
         syRun = (navigator.locks ? navigator.locks.request("locked-sync", go) : go()).finally(() => {
             syRun = null;
+            safe(() => localStorage.removeItem("sync-run"));
+            syEmit();
             if (syAgain) { syAgain = false; syLater(5000); }
         });
+        if (!auto) { syStopped = ""; syHold = 0; } // a sync by hand always runs, and clears a stop once it works
         return syRun;
     }
-    // After a change: wait for the writing to settle, then sync (and once more when the page is put away)
+    const syAutoOk = () => palKey && localStorage.getItem(SY.cfg) && !syStopped && Date.now() >= syHold && navigator.onLine !== false;
+    // After a change: wait for the writing to settle, then sync (and at once when the page is put away)
     function syLater(ms) {
         if (!palKey || !localStorage.getItem(SY.cfg)) return;
+        const now = Date.now();
+        if (!syFirst) syFirst = now;
+        const at = Math.min(now + ms, syFirst + SY_MAXWAIT);
         clearTimeout(syTimer);
-        syTimer = setTimeout(() => { syTimer = 0; syncNow().catch(() => { /* shown in the Data dialog */ }); }, ms);
+        syTimer = setTimeout(() => {
+            syTimer = 0;
+            if (!syAutoOk()) { if (syStopped || !palKey) { syFirst = 0; syEmit(); return; } return syLater(Math.max(5000, syHold - Date.now())); } // offline or waiting after a failure: try again later, the change stays pending
+            syFirst = 0;
+            syncNow({ auto: true }).catch(() => { /* shown by the sync chip and in the Data dialog */ });
+        }, Math.max(0, at - now));
+        syEmit();
     }
-    LS.watch(() => syLater(45000));
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && syTimer) { clearTimeout(syTimer); syTimer = 0; syncNow().catch(() => {}); } else if (document.visibilityState === "visible") syLater(3000); });
-    window.addEventListener("online", () => syLater(2000));
+    const syFlush = () => { if (syTimer && palKey) { clearTimeout(syTimer); syTimer = 0; syFirst = 0; if (navigator.onLine !== false) syncNow({ auto: true }).catch(() => {}); } };
+    LS.watch((k, remote) => { if (!remote) syLater(SY_SOON); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") syFlush(); else if (document.visibilityState === "visible" && syAutoOk()) syLater(1500); });
+    window.addEventListener("pagehide", syFlush);
+    window.addEventListener("focus", () => { if (syAutoOk() && !syRun && Date.now() - (+syJ(SY.last, 0) || 0) > 20000) syLater(1000); });
+    window.addEventListener("online", () => { syHold = 0; syEmit(); syLater(2000); });
+    window.addEventListener("offline", syEmit);
+    setInterval(() => { if (document.visibilityState === "visible" && !document.prerendering && syAutoOk() && !syRun && !syTimer) syncNow({ auto: true }).catch(() => {}); }, SY_EVERY);
     window.__sync = {
         state: async () => {
             const on = !!localStorage.getItem(SY.cfg), cfg = on ? await syCfg() : null;
-            return { on, ready: !!cfg, repo: cfg ? cfg.repo : "", last: +syJ(SY.last, 0) || 0, err: syJ(SY.err, null), running: !!syRun, unlocked: !!palKey };
+            // Another tab syncing: the Web Lock says so exactly. The time mark is only for browsers without it, since a
+            // tab that was closed or reloaded mid-run leaves the mark behind
+            let other = false;
+            if (navigator.locks && navigator.locks.query) { try { const q = await navigator.locks.query(); other = (q.held || []).some((l) => l.name === "locked-sync"); } catch (e) { /* not allowed */ } }
+            else { const t = +(localStorage.getItem("sync-run") || 0); other = t > 0 && Date.now() - t < 120000; }
+            return { on, ready: !!cfg, repo: cfg ? cfg.repo : "", last: +syJ(SY.last, 0) || 0, err: syJ(SY.err, null), running: !!syRun || other, unlocked: !!palKey,
+                pending: !!syTimer, stopped: syStopped, hold: syHold > Date.now() ? syHold : 0, online: navigator.onLine !== false };
         },
         connect: async (token, repo) => {
             if (!palKey) throw syErr("LOCKED", "Unlock the library first.");
@@ -7699,8 +7882,59 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         },
         now: () => syncNow(),
         replace: () => syncNow({ replace: true }),
-        forget: () => { [SY.cfg, SY.base, SY.sha, SY.last, SY.err, SY.salt].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; clearTimeout(syTimer); syTimer = 0; },
+        forget: () => { [SY.cfg, SY.base, SY.sha, SY.last, SY.err, SY.salt].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; clearTimeout(syTimer); syTimer = 0; syFirst = 0; syStopped = ""; syHold = 0; syEmit(); },
     };
+    // The sync chip in the site header (library pages, once sync is set up): synced, syncing, waiting, offline or a problem.
+    // A tap opens the Data dialog at its sync part, where Sync now is.
+    (() => {
+        if (location.pathname.indexOf("/locked/") !== 0) return;
+        const nav = document.querySelector(".site-nav");
+        if (!nav) return;
+        const chip = document.createElement("button");
+        chip.type = "button"; chip.className = "sy-chip"; chip.hidden = true;
+        const tg = nav.querySelector("theme-toggle");
+        if (tg) nav.insertBefore(chip, tg); else nav.append(chip);
+        const ICON = {
+            ok: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/><path d="m9.5 13.5 2 2 3.5-3.5"/>',
+            run: '<path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3.5v3.8h-3.8M5.5 20.5v-3.8h3.8"/>',
+            wait: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/><path d="M12 11v3l2 1"/>',
+            off: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/><path d="M4 4l16 16"/>',
+            bad: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/><path d="M12 10.5v3M12 15.8v.2"/>',
+        };
+        const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); };
+        let last = "";
+        const draw = async () => {
+            if (!window.__sync) return;
+            const st = await window.__sync.state();
+            let k = "", word = "", tip = "";
+            if (!st.on || !st.unlocked || !st.ready) k = "";
+            else if (st.running) { k = "run"; word = "Syncing"; tip = "Syncing your notes with your other devices..."; }
+            else if (!st.online) { k = "off"; word = "Offline"; tip = "Offline. Your changes are kept here and sync when you're back online."; }
+            else if (st.stopped || (st.err && SY_STOP.has(st.err.code) && st.err.at > st.last)) { k = "bad"; word = "Sync stopped"; tip = "Sync needs you: " + ((st.err && st.err.msg) || "open Data to see why") + " Your notes are safe here. Tap to fix it."; }
+            else if (st.pending || st.hold || (st.err && st.err.at > st.last)) { k = "wait"; word = "Waiting"; tip = st.hold || !st.pending ? "GitHub could not be reached, so it tries again soon. Your changes are kept here." : "Your latest changes sync in a few seconds."; }
+            else { k = "ok"; word = "Synced"; tip = st.last ? "Synced " + ago(st.last) + ". Changes sync by themselves. Tap for Sync now." : "Sync is on."; }
+            const sig = k + "|" + tip;
+            if (sig === last) return;
+            last = sig;
+            chip.hidden = !k;
+            if (!k) return;
+            chip.className = "sy-chip is-" + k;
+            chip.title = tip;
+            chip.setAttribute("aria-label", word + ". " + tip);
+            chip.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg><span class="sy-chip__t">${word}</span>`;
+        };
+        chip.addEventListener("click", () => {
+            if (!window.__openData) return;
+            window.__openData();
+            const go = (n) => { const b = document.querySelector(".ldb [data-sync]"); if (b && b.childElementCount) b.scrollIntoView({ block: "start", behavior: "smooth" }); else if (n < 20) setTimeout(() => go(n + 1), 100); };
+            go(0);
+        });
+        window.addEventListener("sync-state", draw);
+        window.addEventListener("storage", (e) => { if (!e.key || /^sync-(last|err|run|cfg)$/.test(e.key)) draw(); });
+        window.addEventListener("online", draw); window.addEventListener("offline", draw);
+        setInterval(() => { if (document.visibilityState === "visible") draw(); }, 30000);
+        setTimeout(draw, 0);
+    })();
     const KIND = { act: "Go to", here: "This page", nb: "Notebook", book: "Book", ch: "Chapter", sec: "Section", txt: "In a book", note: "My notes" };
     const headText = (h) => [...h.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim();
     function entries(lib) {

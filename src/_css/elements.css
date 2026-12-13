@@ -5031,3 +5031,17 @@ html.ce-stack.ce-swapped .ce-ai .ce-ask { padding-right: 2.75rem; } /* the Paper
     .ce-chips { scroll-snap-type: x proximity; scroll-padding-inline: 0.6rem; -webkit-overflow-scrolling: touch; }
     .ce-chip { scroll-snap-align: start; }
 }
+/* Sync chip in the site header (library pages with sync on) */
+.sy-chip { display: inline-flex; align-items: center; gap: 0.35rem; height: 34px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: 99px; background: var(--bg-elev); color: var(--fg-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
+.sy-chip[hidden] { display: none; }
+.sy-chip:hover { border-color: var(--accent); color: var(--fg); }
+.sy-chip.is-ok svg { color: var(--success, #15803d); }
+.sy-chip.is-run svg { color: var(--accent); animation: sy-spin 1.1s linear infinite; }
+.sy-chip.is-wait svg { color: var(--fg-muted); }
+.sy-chip.is-off { color: var(--fg-muted); }
+.sy-chip.is-bad { border-color: var(--danger, #b91c1c); color: var(--danger, #b91c1c); }
+@keyframes sy-spin { to { transform: rotate(360deg); } }
+@media (max-width: 1100px) { .sy-chip { width: 34px; padding: 0; justify-content: center; } .sy-chip__t { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sy-chip.is-run svg { animation: none; } }
+@media print { .sy-chip { display: none !important; } }
+.ldb__det { color: var(--muted, inherit); opacity: 0.75; font-size: var(--fs-2xs, 0.75rem); white-space: nowrap; }

@@ -2183,6 +2183,13 @@ ${ICON.search}
             if (b && n.chapters.length) return b.done / n.chapters.length;
             return n.tasks.total ? n.tasks.done / n.tasks.total : (n.status === "done" ? 1 : 0);
         }
+        function fcMeta(slug) {
+            const s = window.__cardsStat ? window.__cardsStat(slug) : null;
+            if (!s || !(s.total || s.seen)) return "";
+            const n = s.total || s.seen, word = n + " flashcard" + (n === 1 ? "" : "s");
+            const label = s.total ? word + (s.seen && s.seen < s.total ? ", " + s.seen + " studied" : "") : word + " studied";
+            return `<span class="lib-fc" title="${s.due ? s.due + " due for review now" : "None due right now"}">${esc(label)}${s.due ? ` <b class="lib-fc__due">${s.due} due</b>` : ""}</span>`;
+        }
         function card(n, v, pins) {
             const pinned = pins.includes(n.slug);
             const due = isDue(n, v);
@@ -2197,7 +2204,7 @@ ${ICON.search}
 ${n.summary ? `<p class="lib-card__sum">${esc(n.summary)}</p>` : ""}
 ${n.tags.length ? `<div class="lib-card__tags">${n.tags.slice(0, 5).map((t) => `<button type="button" class="lib-tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
 ${pct !== null ? `<div class="lib-progress" title="${pdone} of ${ptotal} ${pword} done"><span class="lib-progress__bar"><span style="width:${pct}%"></span></span><span class="lib-progress__l">${pdone}/${ptotal}${b ? " ch" : ""}</span></div>` : ""}
-<p class="lib-card__meta">${n.kind === "book" ? `<span class="lib-book">${n.chapters.length} chapter${n.chapters.length === 1 ? "" : "s"}</span>` : ""}<span>${n.topics.length} topic${n.topics.length === 1 ? "" : "s"}</span>${n.questions ? `<span>${n.questions} question${n.questions === 1 ? "" : "s"}</span>` : ""}<span>${n.minutes} min</span><span>${v[n.slug] ? "Opened " + esc(rel(v[n.slug])) : n.updated ? "Updated " + esc(rel(n.updated)) : ""}</span>${due ? '<span class="lib-due">Review due</span>' : ""}</p>
+<p class="lib-card__meta">${n.kind === "book" ? `<span class="lib-book">${n.chapters.length} chapter${n.chapters.length === 1 ? "" : "s"}</span>` : ""}<span>${n.topics.length} topic${n.topics.length === 1 ? "" : "s"}</span>${n.questions ? `<span>${n.questions} question${n.questions === 1 ? "" : "s"}</span>` : ""}<span>${n.minutes} min</span>${fcMeta(n.slug)}<span>${v[n.slug] ? "Opened " + esc(rel(v[n.slug])) : n.updated ? "Updated " + esc(rel(n.updated)) : ""}</span>${due && !(window.__cardsDue && window.__cardsDue(n.slug)) ? '<span class="lib-due">Review due</span>' : ""}</p>
 </article>`;
         }
 
@@ -4654,6 +4661,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const GROQ_EXTRA = (m) => (/gpt-oss/.test(m) ? { reasoning_effort: "low" } : /qwen3/.test(m) ? { reasoning_effort: "none" } : {});
         const AI_P = { groq: { name: "Groq", store: "ai-key-groq" }, gemini: { name: "Gemini", store: AI_KEY } };
         const AI_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
+        // Said when a provider refuses because of how the key's project is set up, not because the key is wrong. The key is kept.
+        const AI_OFF = { gemini: "Your Gemini key is saved, but its Google project has the Gemini API turned off or the key is limited to other uses. Turn on the Generative Language API for that project, or make a key in Google AI Studio.", groq: "Your Groq key is saved, but Groq says it can't be used for this. Check the key's settings at Groq." };
         const lsGet = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
         // Keys are stored encrypted with the library unlock key (AES-GCM), so what sits in browser storage is unreadable, and a key
         // only works while the library is unlocked. A copy lives in memory for the open page. An older plain-text key is encrypted on first use.
@@ -4911,6 +4920,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 }
                 const j = await r.json().catch(() => ({}));
                 const why = JSON.stringify(j.error || {});
+                // The key is fine but its Google project has the Gemini API switched off, or the key is limited to other APIs or sites: keep the key, say what to change
+                if ((r.status === 403 || r.status === 400) && /SERVICE_DISABLED|accessNotConfigured|has not been used in project|API has not been enabled|it is disabled|API_KEY_SERVICE_BLOCKED|API_KEY_HTTP_REFERRER_BLOCKED|API_KEY_IP_ADDRESS_BLOCKED|API_KEY_ANDROID_APP_BLOCKED|API_KEY_IOS_APP_BLOCKED/i.test(why)) throw fail("off", 3600000);
                 if (r.status === 401 || ((r.status === 400 || r.status === 403) && /API[ _]KEY|PERMISSION_DENIED|UNAUTHENTICATED|invalid_api_key/i.test(why))) throw fail("auth");
                 if (at.p === "groq" && !at.plain && r.status === 400 && /reasoning|unsupported|unknown (field|parameter)/i.test(why)) { at.plain = true; return aiCall(at, prompt, ctl, onPart); } // a model that does not take the extra setting: ask plainly
                 if (at.p === "groq" && !at.whole && r.status === 400 && /stream/i.test(why)) { at.whole = true; return aiCall(at, prompt, ctl, onPart); } // a model that cannot stream: ask for the whole answer
@@ -4937,7 +4948,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (aiKeyOf("gemini")) chain.push({ p: "gemini", id: "gemini" });
             let todo = chain.filter((a) => !cooled(a.id));
             if (!todo.length) todo = chain; // all were over their limit a moment ago: try anyway, the limit may have reset
-            let got = "", by = "", limitMs = 0, bad = [], tried = 0, lastKind = "", cut = false;
+            let got = "", by = "", limitMs = 0, bad = [], tried = 0, lastKind = "", cut = false, off = "";
             aiLive = null;
             for (let i = 0; i < todo.length && !got; i++) {
                 const at = todo[i];
@@ -4957,6 +4968,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                     else if (e.kind === "limit") { coolSet(at.id, e.ms); limitMs = Math.max(limitMs, e.ms); }
                     else if (e.kind === "server" || e.kind === "slow" || e.kind === "net") coolSet(at.id, 20000);
                     else if (e.kind === "model") coolSet(at.id, 3600000);
+                    else if (e.kind === "off") { coolSet(at.id, e.ms); off = at.p; } // the key stays: only its project needs a change
                 }
             }
             if (ctl !== aiCtl || ai.hidden) return;
@@ -4966,13 +4978,15 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             let msg = "";
             if (!got) {
                 if (bad.length && !aiAnyKey()) return aiSetup(bad.map((p) => AI_P[p].name).join(" and ") + " did not accept the key, so it was removed. Paste a new one.");
-                if (lastKind === "limit" || limitMs) msg = "The free limit is used up for now" + (limitMs >= 3600000 ? " (it resets later today)" : ", try again in about " + Math.max(1, Math.round(limitMs / 60000)) + " min") + ".";
+                if (off && (lastKind === "off" || !limitMs)) msg = AI_OFF[off];
+                else if (lastKind === "limit" || limitMs) msg = "The free limit is used up for now" + (limitMs >= 3600000 ? " (it resets later today)" : ", try again in about " + Math.max(1, Math.round(limitMs / 60000)) + " min") + ".";
                 else if (lastKind === "net") msg = "Could not reach the AI. Check your connection.";
                 else if (lastKind === "slow") msg = "That took too long. Try again.";
                 else if (lastKind === "blocked") msg = "The AI declined to answer that.";
                 else msg = "The AI could not answer. Try again soon.";
                 if (bad.length) msg = AI_P[bad[0]].name + " did not accept its key and it was removed. " + msg;
             } else if (bad.length) { window.__toast && window.__toast(AI_P[bad[0]].name + " did not accept its key and it was removed. Answered with the backup."); }
+            else if (off && window.__toast) window.__toast(AI_OFF[off] + " Answered with the other key.");
             if (cut) msg = "The connection broke before the answer finished, so this is what arrived.";
             wait.textContent = msg;
             if (got) { aiAns.push({ label: label || "Answer", text: got, by }); aiDraw(); }
@@ -5113,7 +5127,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // ── Command palette: Ctrl/Cmd+K on any unlocked page ──
     // The library page is fetched and decrypted with the key already in
     // memory (same password group only). Nothing is stored.
-    let palKey = null, palSalt = "", palData = null, pal = null, palPrev = null;
+    let palKey = null, palSalt = "", palData = null, pal = null, palPrev = null, palOlder = null;
     const lockHooks = new Set(); // page tools that must forget what they decrypted when the library is locked
     // Once a day, on unlock, ask the browser to keep this site's data even when the device runs low on space.
     // Chrome answers without a prompt (it says yes for an installed app or a site used often); the Data dialog shows the result
@@ -5127,8 +5141,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             S.persisted().then((ok) => (ok ? true : S.persist())).catch(() => {});
         } catch (e) { /* storage blocked */ }
     };
-    window.__studyUnlocked = (key, salt) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; keepSafe(); if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
-    window.__studyLocked = () => { palKey = null; palData = null; palSalt = ""; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
+    window.__studyUnlocked = (key, salt, older) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; palOlder = typeof older === "function" ? older : null; keepSafe(); if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
+    window.__studyLocked = () => { palKey = null; palData = null; palSalt = ""; palOlder = null; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
     window.__paletteReady = () => !!palKey;
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
     function libData() {
@@ -5289,7 +5303,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // ids (highlights, strokes, sticky notes, cards) are joined, and a kept value beats a deletion, so nothing is lost.
     // The token (a fine-grained token for that one repository, Contents read and write) is stored encrypted with the
     // library key, like the Ask AI keys, and only works while the library is unlocked.
-    const SY = { cfg: "sync-cfg", base: "sync-base", sha: "sync-sha", last: "sync-last", err: "sync-err" };
+    const SY = { cfg: "sync-cfg", base: "sync-base", sha: "sync-sha", last: "sync-last", err: "sync-err", salt: "sync-salt" };
     const SY_N = 16, SY_API = "https://api.github.com";
     const syJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
     const syW = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
@@ -5364,15 +5378,23 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         let o = null, plain = null;
         try { o = JSON.parse(text); } catch (e) { o = null; }
         if (!o || o.v !== 1 || !o.iv || !o.ct) throw syErr("BADFILE", "A file in the sync repository is not a notes file.");
-        if (o.s !== palSalt) throw syErr("WRONGKEY", "The copy on GitHub was saved under another password.");
+        // Saved under an older password: open it with that password's key if this device still remembers it, and write it back under the new one
+        let k = palKey, old = false;
+        if (o.s !== palSalt) {
+            const ks = palOlder ? await palOlder().catch(() => []) : [];
+            k = null;
+            for (const c of ks) { try { await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(o.iv) }, c, b64(o.ct)); k = c; break; } catch (e) { /* not this one */ } }
+            if (!k) throw syErr("WRONGKEY", "The copy on GitHub was saved under another password.");
+            old = true;
+        }
         try {
-            let bytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(o.iv) }, palKey, b64(o.ct)));
+            let bytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(o.iv) }, k, b64(o.ct)));
             if (o.z) { if (!gz) throw syErr("OLD", "This browser can't unpack the sync files."); bytes = await streamBytes(bytes, DecompressionStream); }
             plain = JSON.parse(new TextDecoder().decode(bytes));
         } catch (e) { if (e.code) throw e; throw syErr("WRONGKEY", "The copy on GitHub can't be opened with this password."); }
         const items = plain && plain.items && typeof plain.items === "object" ? plain.items : {};
-        Object.keys(items).forEach((k) => { const it = items[k]; if (!Array.isArray(it) || !Number.isFinite(it[1]) || (it[0] !== null && typeof it[0] !== "string")) delete items[k]; });
-        return { items };
+        Object.keys(items).forEach((n) => { const it = items[n]; if (!Array.isArray(it) || !Number.isFinite(it[1]) || (it[0] !== null && typeof it[0] !== "string")) delete items[n]; });
+        return { items, old };
     }
     async function syPut(cfg, name, items, sha) {
         let bytes = new TextEncoder().encode(JSON.stringify({ v: 1, items }));
@@ -5440,6 +5462,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (!local) throw syErr("VOLATILE", "This tab can't save right now, so it doesn't sync. Reload the page.");
         const L = new Map(local.map((e) => [e[0], e]));
         let base = replace ? {} : syJ(SY.base, {}), shas = replace ? {} : syJ(SY.sha, {});
+        const resalt = syJ(SY.salt, "") !== palSalt; // first run under this password: look at every file, in case one is still under the old password
         const list = await syList(cfg);
         const stats = { up: 0, down: 0, joined: 0 };
         for (let i = 0; i < SY_N; i++) {
@@ -5450,8 +5473,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 const mine = [...L.values()].filter((e) => syShard(e[0]) === i);
                 const localChange = mine.some((e) => base[e[0]] !== e[2]) || Object.keys(base).some((k) => syShard(k) === i && !L.has(k));
                 const remoteSha = tries ? (await syList(cfg))[name] || null : list[name] || null;
-                if (!replace && remoteSha === (shas[i] || null) && !localChange) break;
-                const R = replace || !remoteSha ? {} : (await syGet(cfg, name)).items;
+                if (!replace && !resalt && remoteSha === (shas[i] || null) && !localChange) break;
+                const got = replace || !remoteSha ? { items: {} } : await syGet(cfg, name), R = got.items;
                 const keys = new Set([...mine.map((e) => e[0]), ...Object.keys(R), ...Object.keys(base).filter((k) => syShard(k) === i)]);
                 const F = {}, applyRows = [];
                 for (const k of keys) {
@@ -5474,7 +5497,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 }
                 const same = Object.keys(F).length === Object.keys(R).length && Object.keys(F).every((k) => R[k] && R[k][0] === F[k][0] && R[k][1] === F[k][1]);
                 let sha = remoteSha;
-                if (!same || !remoteSha && Object.keys(F).length) {
+                if (!same || got.old || (replace && remoteSha) || !remoteSha && Object.keys(F).length) { // replace rewrites every file, even one this device has nothing for, so none is left under the old password
                     sha = await syPut(cfg, name, F, remoteSha);
                     if (sha === null) continue; // changed meanwhile
                     stats.up++;
@@ -5491,6 +5514,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             }
         }
         syW(SY.last, Date.now());
+        syW(SY.salt, palSalt);
         try { localStorage.removeItem(SY.err); } catch (e) { /* blocked */ }
         return stats;
     }
@@ -5530,7 +5554,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         },
         now: () => syncNow(),
         replace: () => syncNow({ replace: true }),
-        forget: () => { [SY.cfg, SY.base, SY.sha, SY.last, SY.err].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; clearTimeout(syTimer); syTimer = 0; },
+        forget: () => { [SY.cfg, SY.base, SY.sha, SY.last, SY.err, SY.salt].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; clearTimeout(syTimer); syTimer = 0; },
     };
     const KIND = { act: "Go to", here: "This page", nb: "Notebook", book: "Book", ch: "Chapter", sec: "Section", txt: "In a book", note: "My notes" };
     const headText = (h) => [...h.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim();
@@ -5830,6 +5854,20 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     const startOfDay = (t) => { const d = new Date(t || Date.now()); d.setHours(0, 0, 0, 0); return d.getTime(); };
     const addDays = (t, n) => { const d = new Date(startOfDay(t)); d.setDate(d.getDate() + n); return d.getTime(); }; // survives daylight saving changes
     const isLive = (p, now) => !(p && (p.x || (p.bu && p.bu > now)));
+    const cardsTotal = (slug, n) => {
+        if (!okSlug(slug) || !Number.isInteger(n) || n <= 0) return;
+        let m = load("library-cards", {});
+        if (!m || typeof m !== "object" || Array.isArray(m)) m = {}; // a damaged map is started again
+        if (m[slug] !== n) { m[slug] = n; save("library-cards", m); }
+    };
+    window.__cardsTotal = cardsTotal;
+    // For the library card: deck size (known once the whole deck was opened on some device), cards studied, cards due now
+    window.__cardsStat = (slug) => {
+        if (!okSlug(slug)) return { total: 0, seen: 0, due: 0 };
+        const now = Date.now(), all = Object.values(cardsOf(slug)).filter((c) => c && c.t && isLive(c, now));
+        const m = load("library-cards", {}), total = m && Number.isInteger(m[slug]) && m[slug] > 0 ? m[slug] : 0;
+        return { total, seen: all.length, due: all.filter((c) => c.due <= now).length };
+    };
     window.__cardsDue = (slug) => { const now = Date.now(); return okSlug(slug) ? Object.values(cardsOf(slug)).filter((c) => c && c.t && c.due <= now && isLive(c, now)).length : 0; };
     const fcSettings = () => {
         const s = load("fc-settings", {});
@@ -5853,12 +5891,27 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const R = Math.pow(1 + FSRS_F * Math.max(0, (now - p.t) / DAY) / s0, -0.5);
         let d = dd + (-w[6] * (g - 3)) * (10 - dd) / 9;
         d = clampN(w[7] * d0(4) + (1 - w[7]) * d, 1, 10);
-        const s = g === 1
+        const el = Math.max(0, (now - p.t) / DAY);
+        // Seen again the same day (a relearning step, or a second look): FSRS's short-term rule, so stability moves a little, not as if a day passed
+        const s = el < 1 && startOfDay(now) === startOfDay(p.t)
+            ? (g >= 3 ? Math.max(s0, s0 * Math.exp(w[17] * (g - 3 + w[18]))) : s0 * Math.exp(w[17] * (g - 3 + w[18])))
+            : g === 1
             ? Math.min(s0, w[11] * Math.pow(d, -w[12]) * (Math.pow(s0 + 1, w[13]) - 1) * Math.exp(w[14] * (1 - R)))
             : s0 * (1 + Math.exp(w[8]) * (11 - d) * Math.pow(s0, -w[9]) * (Math.exp(w[10] * (1 - R)) - 1) * (g === 2 ? w[15] : 1) * (g === 4 ? w[16] : 1));
         return { s: clampN(s, 0.1, 36500), d, r: (p.r || 0) + 1, l: (p.l || 0) + (g === 1 ? 1 : 0) };
     };
-    const ivOf = (s, ret) => Math.max(1, Math.round(s / FSRS_F * (Math.pow(ret, -2) - 1)));
+    const MAX_IV = 36500; // a century: long enough for anything, short enough to stay a real date
+    const ivOf = (s, ret) => Math.min(MAX_IV, Math.max(1, Math.round(s / FSRS_F * (Math.pow(ret, -2) - 1))));
+    // Like Anki: intervals of 3 days and more move by a few percent at random, so cards learned together don't all come back on the same day
+    const fuzzIv = (days, cap) => {
+        if (days < 2.5) return days;
+        let d = 1;
+        [[2.5, 7, 0.15], [7, 20, 0.1], [20, Infinity, 0.05]].forEach(([a, b, f]) => { d += f * Math.max(0, Math.min(days, b) - a); });
+        const lo = Math.max(2, Math.round(days - d)), hi = Math.min(MAX_IV, Math.round(days + d));
+        const v = lo + Math.floor(Math.random() * (hi - lo + 1));
+        return cap ? Math.max(1, Math.min(v, cap)) : v;
+    };
+    const examCap = (set, now) => { if (!set.exam) return 0; const left = Math.ceil((Date.parse(set.exam + "T00:00:00") - startOfDay(now)) / DAY); return left > 1 ? Math.floor(left / 2) : 0; };
     // The four choices with their next interval in days (0 = again in 10 minutes)
     const choices = (p, now, set) => {
         const out = [1, 2, 3, 4].map((g) => { const n = fsrsNext(p, g, now); return { g, n, days: g === 1 ? 0 : ivOf(n.s, set.ret) }; });
@@ -6041,6 +6094,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const cards = [], ids = new Set();
         cards0.forEach((c) => { if (!ids.has(c.id)) { ids.add(c.id); cards.push(c); } });
         const byId = new Map(cards.map((c) => [c.id, c]));
+        // The whole deck's size, for the library card (kept with the notes, so other devices show it too)
+        if (full || opts.whole) cardsTotal(slug, cards.length);
         const prog = cardsOf(slug);
         let set = fcSettings();
         const logKey = "cards-log:" + slug, dayStore = "cards-day:" + slug;
@@ -6135,7 +6190,8 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             const was = prog[c.id] ? JSON.parse(JSON.stringify(prog[c.id])) : null;
             const lk = dayKey(now);
             const l0 = log[lk] ? log[lk].slice() : null;
-            const np = Object.assign({}, prog[c.id] || {}, { s: o.n.s, d: o.n.d, r: o.n.r, l: (p0 ? p0.l || 0 : 0) + (g === 1 ? 1 : 0), t: now, due: g === 1 ? now + 10 * 6e4 : addDays(now, o.days) });
+            const days = g === 1 ? 0 : fuzzIv(o.days, examCap(set, now));
+            const np = Object.assign({}, prog[c.id] || {}, { s: o.n.s, d: o.n.d, r: o.n.r, l: (p0 ? p0.l || 0 : 0) + (g === 1 ? 1 : 0), t: now, due: g === 1 ? now + 10 * 6e4 : addDays(now, days) });
             delete np.b;
             if (np.l >= LEECH) np.lc = 1;
             prog[c.id] = np;
@@ -6571,6 +6627,12 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     // After a password rotation the pages get a new key, but highlights saved
     // on this device are still encrypted with the old one. If an older key is
     // still remembered here, re-encrypt them with the new key so none are lost.
+    // Keys of older passwords still remembered on this device (after a password change), for sync to open its old copy
+    const olderKeys = async (key) => {
+        if (!window.indexedDB) return [];
+        const recs = await idb("readonly", (st) => st.getAll()).catch(() => null);
+        return (recs || []).filter((r) => r && r.key && r.key !== key && r.exp > Date.now()).map((r) => r.key);
+    };
     const rekeyHighlights = async (key) => {
         await LS.ready(); // the database is loaded before any page reads highlights or progress
         if (!window.indexedDB) return;
@@ -6578,6 +6640,26 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         const old = (recs || []).filter((r) => r && r.key && r.exp > Date.now()).map((r) => r.key);
         if (!old.length) return;
         const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+        // The AI keys and the sync settings are sealed with the library key and
+        // kept on this device only: re-lock them with the new key too, so a
+        // password change does not ask for them again
+        for (const name of ["ai-key-groq", "ai-key", "sync-cfg"]) {
+            const v = safe(() => JSON.parse(localStorage.getItem(name)));
+            if (!v || !v.iv || !v.ct) continue;
+            const open = (k) => crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(v.iv) }, k, b64(v.ct));
+            try { await open(key); continue; } catch (e) { /* not this key */ }
+            for (const k of old) {
+                if (k === key) continue;
+                let plain;
+                try { plain = await open(k); } catch (e) { continue; }
+                const iv = crypto.getRandomValues(new Uint8Array(12));
+                const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
+                const o = { v: 1, iv: toB64(iv), ct: toB64(ct) };
+                if (v.s) o.s = payload.s;
+                safe(() => localStorage.setItem(name, JSON.stringify(o)));
+                break;
+            }
+        }
         // Only this notebook's or book's own highlights (same path, so the same
         // page group); a page under another password keeps its own key
         const m = location.pathname.match(/^\/locked\/[a-z0-9-]+\//);
@@ -6768,11 +6850,13 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             fb.className = "btn btn-ghost locked__cards";
             const label = () => { const due = window.__cardsDue ? window.__cardsDue(itemSlug) : 0; fb.textContent = "Flashcards (" + deckNow.length + ")" + (due ? " · " + due + " due" : ""); };
             label();
+            const wholeDeck = location.pathname.split("/").filter(Boolean).length === 2; // a notebook, not one chapter of a book
+            if (wholeDeck && window.__cardsTotal && !document.prerendering) window.__cardsTotal(itemSlug, deckNow.length); // the library card shows the deck size from now on
             const openDeck = async (resume) => {
                 const h1 = out.querySelector("h1");
                 const name = h1 ? [...h1.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim() : "";
                 const mine = window.__customCards ? await window.__customCards(itemSlug).catch(() => []) : [];
-                window.__flashcards(itemSlug, name || itemSlug, window.__cardsFrom(out, "").concat(mine), false, label, { scope: null, resume });
+                window.__flashcards(itemSlug, name || itemSlug, window.__cardsFrom(out, "").concat(mine), false, label, { scope: null, resume, whole: wholeDeck });
             };
             fb.addEventListener("click", () => openDeck(null));
             window.__fcLaunch = (r) => { if (r && r.slug === itemSlug) openDeck(r); };
@@ -6808,7 +6892,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     }
 
     function show(plain, key) {
-        if (window.__studyUnlocked && key) window.__studyUnlocked(key, payload.s);
+        if (window.__studyUnlocked && key) window.__studyUnlocked(key, payload.s, () => olderKeys(key));
         out.innerHTML = new TextDecoder().decode(plain);
         out.hidden = false;
         lock.hidden = false;
@@ -6832,14 +6916,14 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             await migrated;
             const key = await savedKey();
             if (key && out.hidden) {
-                try {
-                    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct));
+                let plain = null;
+                try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct)); }
+                catch (e) { await forget(); } // the page was re-encrypted: this key no longer fits
+                if (plain) {
                     await rekeyHighlights(key).catch(() => {});
-                    show(plain, key);
+                    try { show(plain, key); } catch (e) { console.error(e); } // a tool that fails while drawing does not cost the remembered key
                     held = true;
                     setUntil();
-                } catch (e) {
-                    await forget();
                 }
             }
         } catch (e) { /* show the form */ }
@@ -6862,6 +6946,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         const est = Math.max(300, Math.min(8000, +safe(() => localStorage.getItem("locked-derive-ms")) || 1200));
         submit.innerHTML = '<svg class="unlock-ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="8" style="animation-duration:' + est + 'ms"/></svg>Unlocking...';
         const t0 = performance.now();
+        let opened = false;
         try {
             const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
             // Non-extractable: no script can ever read the key's bytes
@@ -6869,12 +6954,12 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             safe(() => localStorage.setItem("locked-derive-ms", String(Math.round(performance.now() - t0))));
             const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct));
             await rekeyHighlights(key).catch(() => {});
-            show(plain, key);
+            opened = true; // from here on the password was right: a tool that fails while the page is drawn must not say otherwise
+            try { show(plain, key); } catch (x) { console.error(x); }
             await saveKey(key, +keep.value || 0).catch(() => {});
             if (!location.hash) out.focus({ preventScroll: true });
         } catch (x) {
-            fail("Wrong password.");
-            input.select();
+            if (!opened) { fail("Wrong password."); input.select(); }
         }
         busy = false;
         submit.disabled = false;

@@ -4587,3 +4587,6 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
     .locked-app .lib-tool:active, .locked-app .ink-fab:active, .locked-app .fc-chip:active, .locked-app .lib-card:active { transform: none; }
     ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* Flashcards on a library card: deck size, and how many are due now */
+.lib-fc .lib-fc__due { color: var(--diff-medium); font-weight: 600; }

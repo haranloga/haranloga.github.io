@@ -71,15 +71,17 @@ Detail, examples, gotchas.
 
 ## Revise
 
+<!-- Advanced cards only: apply the idea to a new case, an edge case, a trade-off, complexity, or "what breaks if...". No plain "What is X?". -->
+
 <details>
-<summary>Question one?</summary>
+<summary>What breaks if ... and why?</summary>
 
 The answer, in one or two sentences.
 
 </details>
 
 <details>
-<summary>Question two?</summary>
+<summary>When would you pick A over B, and what does it cost?</summary>
 
 The answer.
 

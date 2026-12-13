@@ -28,7 +28,7 @@ Detail, examples, gotchas.
 ## Revise
 
 <details>
-<summary>A question to test yourself</summary>
+<summary>A hard question: an edge case, a trade-off or "what breaks if..."</summary>
 
 The answer.
 </details>

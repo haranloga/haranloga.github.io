@@ -972,8 +972,8 @@ const LS = (() => {
     // Set once the database has worked on this device. If it later cannot start, the data is not in
     // localStorage, so a session that starts from nothing must not be saved over it: changes stay in memory.
     const USED = "ldb-used";
-    let volatile = false;
-    let leader = false, worker = null, chan = null, startP = null;
+    let volatile = false, vWrites = 0, recovered = false;
+    let leader = false, worker = null, chan = null, startP = null, letGo = null, frozeLeader = false;
     let clock = 0;
     const now = () => (clock = Math.max(Date.now(), clock + 1)); // never the same time twice in one tab
     const cache = new Map(); // key -> string, or null once deleted
@@ -1116,18 +1116,45 @@ const LS = (() => {
         leader = true;
         merge(rows);
     }
+    // The lock is held for as long as this tab runs the database; letGo ends that early (the tab is being frozen)
+    const hold = () => new Promise((r) => { letGo = r; });
+    let elect = null;
+    // A tab that could not get the notes (another tab had them and did not answer) finds them free again.
+    // Nothing it showed was real data, so it reloads; if something was typed meanwhile, it asks first.
+    function recover() {
+        if (recovered) return;
+        recovered = true;
+        if (!vWrites) (window.__reloadPage || (() => location.reload()))(); // __reloadPage: only the tests set it
+        else if (window.__toast) window.__toast("Your notes can be opened again. Reload this page to see them. What you changed here since the warning was not saved.");
+    }
+    // Phones and tablets freeze a tab or an installed app left in the background. A frozen tab that runs the
+    // database cannot answer the others, so it lets go first: its unsaved changes are in the dbq: journal and
+    // reach the database from whichever tab runs it next. When it wakes it joins again.
+    document.addEventListener("freeze", () => {
+        if (!leader) return;
+        frozeLeader = true;
+        stopWorker();
+        if (letGo) { const f = letGo; letGo = null; f(); }
+    });
+    document.addEventListener("resume", () => {
+        if (!frozeLeader || !elect) return;
+        frozeLeader = false;
+        elect(async () => { try { await lead(); if (dirty.size) schedule(0); return true; } catch (e) { stopWorker(); return false; } });
+    });
     function start() {
         if (startP) return startP;
         return (startP = new Promise((resolve) => {
-            let to = 0;
+            let to = 0, to2 = 0;
             const settle = (m, w) => {
-                clearTimeout(to);
+                clearTimeout(to); clearTimeout(to2);
                 if (mode === "pending") {
                     mode = m; why = w || "";
                     if (m === "sqlite") { raw.set(USED, "1"); replay(); }
                     else if (raw.get(USED)) {
                         volatile = true;
-                        tell("volatile", "Your saved notes and progress could not be opened right now, so changes in this tab are not saved. Reload the page to try again.");
+                        tell("volatile", w === "slow" || w === "leader"
+                            ? "Your notes are open in another tab or in the installed app, and it isn't answering, so this page can't show or save them yet. Switch to that tab once, or close it: this page then opens them by itself."
+                            : "Your saved notes and progress could not be opened right now, so changes in this tab are not saved. Reload the page to try again.");
                     }
                 }
                 resolve(mode);
@@ -1135,24 +1162,38 @@ const LS = (() => {
             const fall = (w) => { if (mode === "pending") { stopWorker(); settle("local", w); } };
             if (!(window.isSecureContext && window.Worker && navigator.locks && window.BroadcastChannel && navigator.storage && navigator.storage.getDirectory && /^\/locked\//.test(location.pathname))) return settle("local", "unsupported");
             // A page opened ahead of time (prerendered) may have to wait for the visible page to hand over: no deadline until it shows
-            const arm = () => { to = setTimeout(() => fall("slow"), raw.get(USED) ? 12000 : 5000); };
+            // On a device that has saved notes, a tab that does not get them in time first says why and keeps waiting:
+            // usually another tab or the installed app has them and is asleep in the background
+            const arm = () => {
+                if (!raw.get(USED)) { to = setTimeout(() => fall("slow"), 5000); return; }
+                to = setTimeout(() => {
+                    if (mode !== "pending") return;
+                    tell("wait", "Your notes are open in another tab or in the installed app, which isn't answering. Switch to it once, or close it, and this page carries on.");
+                    to2 = setTimeout(() => fall("slow"), 30000);
+                }, 8000);
+            };
             if (document.prerendering) document.addEventListener("prerenderingchange", arm, { once: true }); else arm();
             chan = new BroadcastChannel("locked-db");
             chan.onmessage = (e) => onMsg(e.data || {}, fall);
             // True while this tab runs the database
             const own = async () => {
-                try { await lead(); if (mode === "pending") settle("sqlite"); else if (mode === "local") { stopWorker(); return false; } return true; }
+                try { await lead(); if (mode === "pending") settle("sqlite"); else if (mode === "local") { stopWorker(); if (volatile) recover(); return false; } return true; }
                 catch (e) { stopWorker(); if (chan) chan.postMessage({ c: "local", why: reasonOf(e) }); fall(reasonOf(e)); return false; }
             };
-            const hold = () => new Promise(() => {}); // keeps the lock until the tab closes
-            navigator.locks.request("locked-db-leader", { ifAvailable: true }, async (lock) => {
-                if (lock) { if (await own()) await hold(); return; }
+            elect = (own2) => navigator.locks.request("locked-db-leader", { ifAvailable: true }, async (lock) => {
+                if (lock) { if (await own2()) await hold(); return; }
                 // Another tab runs it: ask that tab for the data, and wait to take over if it closes
-                navigator.locks.request("locked-db-leader", async () => { if (await own()) await hold(); });
-                for (let i = 0; i < 8 && mode === "pending"; i++) {
-                    try { merge(await rpc("dump", {}, 600)); settle("sqlite"); return; } catch (e) { /* it is still starting */ }
+                navigator.locks.request("locked-db-leader", async () => { if (await own2()) await hold(); });
+                // Keep asking while this tab has nothing: a tab asleep in the background answers once it wakes
+                for (let i = 0; (mode === "pending" || (volatile && !recovered)) && i < 400; i++) {
+                    try {
+                        const rows = await rpc("dump", {}, i < 8 ? 600 : 1500);
+                        if (mode === "pending") { merge(rows); settle("sqlite"); } else if (volatile) recover();
+                        return;
+                    } catch (e) { if (i >= 8) await new Promise((r) => setTimeout(r, 1500)); }
                 }
             });
+            elect(own);
         }));
     }
 
@@ -1324,7 +1365,7 @@ const LS = (() => {
             v = String(v);
             if (holding(k, v)) return;
             if (!DATA.test(k)) return localStorage.setItem(k, v);
-            if (volatile) { cache.set(k, v); return; }
+            if (volatile) { cache.set(k, v); vWrites++; return; }
             if (mode !== "sqlite") { localStorage.setItem(k, v); jw(k, { t: now(), l: 1 }); changed(k); return; }
             if (cache.get(k) === v) return;
             const t = now();
@@ -1535,6 +1576,92 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         sync();
     };
     if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+
+// "New version ready": every open page compares its own version (the ?v= on its components.js) with /version.txt,
+// which each deploy writes. When they differ, the page offers a one-tap reload. One tab's check is shared with the
+// others through localStorage (ver-latest), so a dozen open tabs make one request, and a tab that was asleep or
+// offline hears about the update when it wakes. Nothing reloads by itself: a tab may hold an Ask AI answer or a
+// note being typed. The reload first saves what is waiting (the notes database and any ink or highlights being
+// written). The notes database works across versions (an older tab and a newer one share it safely).
+(function () {
+    if (!document.querySelector || !window.fetch) return;
+    const sc = document.querySelector('script[src*="/components.js?v="]');
+    const own = sc && (sc.getAttribute("src").match(/[?&]v=([0-9a-f]{6,40})/) || [])[1];
+    if (!own) return; // a page without a version (dev server, tests): nothing to compare
+    const KEY = "ver-latest", EVERY = 30 * 60 * 1000, FRESH = 5 * 60 * 1000;
+    const rd = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    const wr = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* blocked */ } };
+    const ss = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { return null; } };
+    const latest = () => { try { const o = JSON.parse(rd(KEY) || "null"); return o && /^[0-9a-f]{6,40}$/.test(o.v) && Number.isFinite(o.t) ? o : null; } catch (e) { return null; } };
+    let bar = null, checking = false;
+    // After a reload that did not bring the new version (the page was still cached), wait before offering it again
+    const tried = () => { const t = ss("ver-tried"); if (!t) return false; const [v, at] = t.split(":"); return v && +at && Date.now() - +at < 10 * 60 * 1000 ? v : false; };
+    function consider(v) {
+        if (!v || v === own) { if (bar) hide(); return; }
+        if (ss("ver-later") === v || tried() === v) return;
+        show(v);
+    }
+    function hide() { if (bar) { bar.remove(); bar = null; } }
+    function show(v) {
+        if (bar) { bar.dataset.v = v; return; }
+        if (!document.body) return;
+        bar = document.createElement("div");
+        bar.className = "ver-bar";
+        bar.setAttribute("role", "status");
+        bar.dataset.v = v;
+        bar.innerHTML = '<span class="ver-bar__t">A new version of this site is ready.</span><button type="button" class="ver-bar__go">Reload</button><button type="button" class="ver-bar__x" aria-label="Not now">&times;</button>';
+        const t = bar.querySelector(".ver-bar__t"), go = bar.querySelector(".ver-bar__go");
+        bar.querySelector(".ver-bar__x").addEventListener("click", () => { ss("ver-later", bar.dataset.v); hide(); });
+        go.addEventListener("click", async () => {
+            if (navigator.onLine === false) { t.textContent = "You're offline. Reload once you're back online."; return; }
+            go.disabled = true; go.textContent = "Saving";
+            try {
+                const waits = (window.__saving || []).map((f) => { try { return f(); } catch (e) { return null; } });
+                await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, 3000))]);
+                if (typeof LS !== "undefined" && LS.flushAll) await Promise.race([LS.flushAll(), new Promise((r) => setTimeout(r, 4000))]);
+            } catch (e) { /* the journal keeps anything not saved yet, and it goes in on the next start */ }
+            go.textContent = "Reloading";
+            ss("ver-tried", bar.dataset.v + ":" + Date.now());
+            try { await fetch(location.href, { cache: "reload", credentials: "same-origin" }); } catch (e) { /* offline: the reload below still tries */ }
+            (window.__reloadPage || (() => location.reload()))();
+        });
+        document.body.appendChild(bar);
+    }
+    async function check(force) {
+        if (checking || document.prerendering || document.visibilityState === "hidden") return;
+        const l = latest();
+        // Another tab just looked and found this page's version: nothing to do. A different answer is asked again,
+        // because that tab may have looked just before this page was published
+        if (!force && l && Date.now() - l.t < FRESH && l.v === own) return consider(l.v);
+        if (navigator.onLine === false) { if (l && l.v !== own) consider(l.v); return; } // tapping Reload then says to wait for the connection
+        checking = true;
+        try {
+            const r = await fetch("/version.txt?t=" + Date.now(), { cache: "no-store", credentials: "same-origin" });
+            const v = r.ok ? (await r.text()).trim() : "";
+            if (/^[0-9a-f]{6,40}$/.test(v)) { const p = latest(); if (!p || p.v !== v || Date.now() - p.t > FRESH / 2) wr(KEY, JSON.stringify({ v, t: Date.now() })); consider(v); }
+        } catch (e) { /* offline or blocked: try again later */ } finally { checking = false; }
+    }
+    // A reload that worked: forget the guard
+    const t0 = tried(); if (t0 && t0 === own) ss("ver-tried", null);
+    if (t0 && t0 !== own) { // reloaded, still the old page: say so once, then wait
+        const say = () => window.__toast && window.__toast("The update hasn't reached this page yet. It will be offered again in a few minutes.");
+        setTimeout(say, 1500);
+    }
+    // Only a new answer counts: the same version with a newer time is another tab's routine look
+    addEventListener("storage", (e) => {
+        if (e.key !== KEY) return;
+        const l = latest(); if (!l) return;
+        let was = null; try { was = JSON.parse(e.oldValue || "null"); } catch (x) { /* unreadable */ }
+        if (was && was.v === l.v && bar) return;
+        if (l.v === own) hide(); else if (!bar) check(true);
+    });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+    addEventListener("online", () => check(true));
+    setInterval(() => check(true), EVERY);
+    const go = () => setTimeout(() => check(), 4000);
+    if (document.prerendering) document.addEventListener("prerenderingchange", go, { once: true }); else go();
+    window.__verCheck = check; // the tests call it
 })();
 
 // App shell for the locked library: page changes that slide the right way, a tab bar on phones, and locking after
@@ -3654,6 +3781,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const prefs = Object.assign({ tool: "pen", snap: true, pen: { c: "#ef4444", w: 3 }, hl: { c: "#facc15", w: 18 } }, load("ink-prefs", {}));
         if (!["pen", "hl", "erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen";
         let strokes = [], notes = [], sel = new Set(), undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
+        (window.__saving = window.__saving || []).push(() => writing); // the update banner waits for it
         let size = 0; // characters of the packed strokes, to hold the page under its limit
         const sizeOf = (s) => JSON.stringify(inkPack(s)).length;
 
@@ -4530,6 +4658,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         opt = opt || {};
         const path = hlPath();
         let list = [], miss = [], writing = Promise.resolve();
+        (window.__saving = window.__saving || []).push(() => writing); // the update banner waits for it
         const persist = () => { const snap = list.slice(); writing = writing.then(() => hlWrite(path, snap)).catch(() => {}); };
         const slots = opt.slots || [];
         const drawLists = () => {

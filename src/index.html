@@ -46,6 +46,8 @@
         posts,
         weeks: _weeks,
     });
+    // /version.txt: the version open pages compare with their own (see "New version ready" in components.js)
+    require("fs").writeFileSync(_path.join(_path.dirname(outputPath), "version.txt"), require(_path.resolve(_path.dirname(inputPath), "_partials", "site-version.js"))(_path.dirname(inputPath)) + "\n");
     const _n = (x) => x.toLocaleString("en-US");
 %>
 <%= render("./_partials/header.html", { title, description, url }) %>

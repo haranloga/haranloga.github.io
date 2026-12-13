@@ -4065,6 +4065,18 @@ html.pal-open { overflow: hidden; }
 .locked.is-chapter .st-toast { bottom: 5rem; }
 @media (max-width: 860px) { .st-toast { bottom: calc(4.25rem + env(safe-area-inset-bottom)); } }
 
+/* "New version ready" bar (components.js): top of the screen, so it never covers the pager, the tab bar or a toast */
+.ver-bar { position: fixed; z-index: 1250; top: calc(0.6rem + env(safe-area-inset-top)); left: 50%; display: flex; align-items: center; gap: 0.6rem; max-width: calc(100vw - 24px); padding: 0.45rem 0.45rem 0.45rem 1rem; border-radius: var(--radius-pill, 999px); background: var(--fg); color: var(--bg); box-shadow: var(--shadow); font-size: var(--fs-sm); transform: translateX(-50%); animation: ver-in 0.2s ease; }
+.ver-bar__t { min-width: 0; }
+.ver-bar button { flex: none; min-height: 2rem; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.ver-bar__go { padding: 0.3rem 0.8rem; border-radius: var(--radius-pill, 999px); background: color-mix(in oklab, var(--bg) 22%, transparent); font-weight: 600; }
+.ver-bar__go:disabled { opacity: 0.75; cursor: progress; }
+.ver-bar__x { width: 2rem; padding: 0; border-radius: 50%; background: transparent; font-size: 1.2rem; line-height: 1; opacity: 0.8; }
+.ver-bar button:focus-visible { outline: 2px solid var(--bg); outline-offset: 2px; }
+@keyframes ver-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+@media (prefers-reduced-motion: reduce) { .ver-bar { animation: none; } }
+@media (max-width: 480px) { .ver-bar { left: 12px; right: 12px; transform: none; border-radius: var(--radius); } .ver-bar__t { flex: 1; } @keyframes ver-in { from { opacity: 0; } } }
+
 .kb-help { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 12px; }
 .kb-help__box { position: relative; width: min(460px, 100%); max-height: calc(100vh - 24px); overflow-y: auto; padding: 1.1rem 1.25rem 1.25rem; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3); outline: none; animation: pal-in 0.14s ease; }
 .kb-help__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }

@@ -1,0 +1,1063 @@
+{
+"v": 1,
+"terms": [
+{
+"t": "SSRF",
+"c": "Web",
+"d": "Server-side request forgery: tricking a server into making requests you choose, often to internal services or cloud metadata it can reach and you can't.",
+"cs": true
+},
+{
+"t": "XSS",
+"c": "Web",
+"d": "Cross-site scripting: getting your JavaScript to run in another user's browser on the target site, usually by injecting it into a page.",
+"aka": [
+"cross-site scripting"
+],
+"cs": true
+},
+{
+"t": "CSRF",
+"c": "Web",
+"d": "Cross-site request forgery: making a logged-in user's browser send a request they didn't intend, riding on their cookies.",
+"aka": [
+"XSRF"
+],
+"cs": true
+},
+{
+"t": "SQL injection",
+"c": "Web",
+"d": "Putting SQL syntax into input that a query builds from text, so the database runs your logic. Parameterised queries stop it.",
+"aka": [
+"SQLi"
+]
+},
+{
+"t": "IDOR",
+"c": "Web",
+"d": "Insecure direct object reference: changing an ID in a request (like /invoice/124) and getting someone else's data because ownership isn't checked.",
+"cs": true
+},
+{
+"t": "XXE",
+"c": "Web",
+"d": "XML external entity attack: an XML parser that resolves external entities can be made to read local files or make requests.",
+"cs": true
+},
+{
+"t": "SSTI",
+"c": "Web",
+"d": "Server-side template injection: input that reaches a template engine as code, which often leads to running commands on the server.",
+"cs": true
+},
+{
+"t": "LFI",
+"c": "Web",
+"d": "Local file inclusion: making an app read or include a file from its own disk, such as ../../etc/passwd.",
+"cs": true
+},
+{
+"t": "RFI",
+"c": "Web",
+"d": "Remote file inclusion: making an app load and run a file from a server you control.",
+"cs": true
+},
+{
+"t": "RCE",
+"c": "Security",
+"d": "Remote code execution: being able to run your own commands or code on a target system over the network.",
+"cs": true
+},
+{
+"t": "CORS",
+"c": "Web",
+"d": "Cross-Origin Resource Sharing: response headers that tell browsers which other origins may read a site's responses. Misconfigured, it leaks data.",
+"cs": true
+},
+{
+"t": "Same-origin policy",
+"c": "Web",
+"d": "The browser rule that a page may only read responses from its own scheme, host and port unless the other side allows it.",
+"aka": [
+"SOP"
+]
+},
+{
+"t": "CSP",
+"c": "Web",
+"d": "Content Security Policy: a header listing where a page may load scripts, styles and other content from. A strong one blunts XSS.",
+"aka": [
+"Content Security Policy"
+],
+"cs": true
+},
+{
+"t": "JWT",
+"c": "Web",
+"d": "JSON Web Token: a signed (sometimes encrypted) token of claims in three base64url parts. Weak checks, like accepting alg none, break it.",
+"aka": [
+"JSON Web Token"
+],
+"cs": true
+},
+{
+"t": "OAuth",
+"c": "Web",
+"d": "A standard for letting an app act on your behalf at another service with a limited token, without giving it your password.",
+"aka": [
+"OAuth 2.0"
+],
+"cs": true
+},
+{
+"t": "OpenID Connect",
+"c": "Web",
+"d": "A login layer on top of OAuth 2.0 that adds an ID token saying who the user is.",
+"aka": [
+"OIDC"
+]
+},
+{
+"t": "SAML",
+"c": "Web",
+"d": "Security Assertion Markup Language: XML-based single sign-on where an identity provider sends signed assertions to an app.",
+"cs": true
+},
+{
+"t": "Open redirect",
+"c": "Web",
+"d": "A link on a trusted site that forwards to any address in a parameter, useful for phishing and for stealing OAuth codes."
+},
+{
+"t": "Clickjacking",
+"c": "Web",
+"d": "Hiding a target page in an invisible frame so a user's clicks land on its buttons. Stopped by frame-ancestors or X-Frame-Options."
+},
+{
+"t": "Deserialization",
+"c": "Web",
+"d": "Turning stored bytes back into objects. With untrusted input, some formats let an attacker build objects that run code.",
+"aka": [
+"insecure deserialization"
+]
+},
+{
+"t": "Prototype pollution",
+"c": "Web",
+"d": "Adding properties to JavaScript's Object.prototype through unsafe merges, which then appear on every object."
+},
+{
+"t": "Path traversal",
+"c": "Web",
+"d": "Using ../ sequences in a file name to reach files outside the folder an app meant to serve.",
+"aka": [
+"directory traversal"
+]
+},
+{
+"t": "Cookie",
+"c": "Web",
+"d": "A small value a site stores in the browser and gets back with each request. Flags like HttpOnly, Secure and SameSite limit misuse."
+},
+{
+"t": "SameSite",
+"c": "Web",
+"d": "A cookie flag (Strict, Lax or None) that controls whether the browser sends the cookie on requests started by other sites."
+},
+{
+"t": "HttpOnly",
+"c": "Web",
+"d": "A cookie flag that hides the cookie from JavaScript, so XSS can't read it directly."
+},
+{
+"t": "WAF",
+"c": "Web",
+"d": "Web application firewall: a filter in front of a site that blocks requests matching attack patterns.",
+"cs": true
+},
+{
+"t": "API",
+"c": "Web",
+"d": "Application programming interface: the defined requests a program accepts from other programs.",
+"cs": true
+},
+{
+"t": "REST",
+"c": "Web",
+"d": "A style of web API built on URLs for resources and HTTP methods (GET, POST, PUT, DELETE) for actions.",
+"cs": true
+},
+{
+"t": "GraphQL",
+"c": "Web",
+"d": "A query language for APIs where the client asks for exactly the fields it wants from one endpoint."
+},
+{
+"t": "Webhook",
+"c": "Web",
+"d": "An HTTP request a service sends to your URL when something happens, instead of you polling for it."
+},
+{
+"t": "DNS",
+"c": "Networking",
+"d": "Domain Name System: turns names like example.com into IP addresses (and holds other records like MX and TXT).",
+"cs": true
+},
+{
+"t": "TCP",
+"c": "Networking",
+"d": "Transmission Control Protocol: reliable, ordered delivery over IP, set up with a three-way handshake (SYN, SYN-ACK, ACK).",
+"cs": true
+},
+{
+"t": "UDP",
+"c": "Networking",
+"d": "User Datagram Protocol: sends single packets with no connection and no delivery guarantee. Used by DNS, video and games.",
+"cs": true
+},
+{
+"t": "TLS",
+"c": "Networking",
+"d": "Transport Layer Security: encrypts and authenticates a connection, as in HTTPS. The successor to SSL.",
+"aka": [
+"SSL"
+],
+"cs": true
+},
+{
+"t": "HTTPS",
+"c": "Networking",
+"d": "HTTP sent inside a TLS connection, so it is encrypted and the server is authenticated by its certificate.",
+"cs": true
+},
+{
+"t": "NAT",
+"c": "Networking",
+"d": "Network address translation: a router rewrites private addresses to its public one, so many devices share one IP.",
+"cs": true
+},
+{
+"t": "Subnet",
+"c": "Networking",
+"d": "A block of IP addresses that share a prefix, written like 10.0.0.0/24 (the first 24 bits are the network).",
+"aka": [
+"CIDR"
+]
+},
+{
+"t": "ARP",
+"c": "Networking",
+"d": "Address Resolution Protocol: finds the MAC address for an IP on the local network. Spoofing it enables man-in-the-middle.",
+"cs": true
+},
+{
+"t": "Man-in-the-middle",
+"c": "Networking",
+"d": "An attacker sitting between two parties, reading or changing what they send.",
+"aka": [
+"MITM",
+"AitM"
+]
+},
+{
+"t": "Proxy",
+"c": "Networking",
+"d": "A server that forwards requests for clients. A reverse proxy sits in front of servers instead.",
+"aka": [
+"reverse proxy"
+]
+},
+{
+"t": "VPN",
+"c": "Networking",
+"d": "Virtual private network: an encrypted tunnel that carries traffic as if the device were on another network.",
+"cs": true
+},
+{
+"t": "Port",
+"c": "Networking",
+"d": "A number (0 to 65535) that picks which service on a host gets a TCP or UDP connection, like 443 for HTTPS."
+},
+{
+"t": "Firewall",
+"c": "Networking",
+"d": "A filter that allows or blocks traffic by address, port, protocol or application."
+},
+{
+"t": "Load balancer",
+"c": "Networking",
+"d": "Spreads incoming requests across several servers and stops sending to ones that fail health checks."
+},
+{
+"t": "Pivoting",
+"c": "Security",
+"d": "Using a host you control as a stepping stone to reach networks you couldn't reach directly."
+},
+{
+"t": "Active Directory",
+"c": "Windows and AD",
+"d": "Microsoft's directory service: users, computers, groups and policies for a Windows domain, served by domain controllers.",
+"aka": [
+"AD"
+]
+},
+{
+"t": "Domain controller",
+"c": "Windows and AD",
+"d": "A Windows server that runs Active Directory and handles sign-ins for the domain.",
+"aka": [
+"DC"
+]
+},
+{
+"t": "Kerberos",
+"c": "Windows and AD",
+"d": "The ticket-based authentication used in Windows domains: you get a TGT from the KDC, then service tickets for each service."
+},
+{
+"t": "NTLM",
+"c": "Windows and AD",
+"d": "An older Windows challenge-response authentication. Its hashes can be relayed or cracked, and used in pass-the-hash.",
+"cs": true
+},
+{
+"t": "TGT",
+"c": "Windows and AD",
+"d": "Ticket-granting ticket: the Kerberos ticket you get at sign-in and use to ask for service tickets.",
+"cs": true
+},
+{
+"t": "KDC",
+"c": "Windows and AD",
+"d": "Key Distribution Center: the Kerberos service on a domain controller that issues tickets.",
+"cs": true
+},
+{
+"t": "SPN",
+"c": "Windows and AD",
+"d": "Service principal name: the name a Kerberos service is registered under, tied to the account that runs it.",
+"cs": true
+},
+{
+"t": "Kerberoasting",
+"c": "Windows and AD",
+"d": "Requesting service tickets for accounts with SPNs and cracking them offline to recover those accounts' passwords."
+},
+{
+"t": "AS-REP roasting",
+"c": "Windows and AD",
+"d": "Asking for sign-in data for accounts that don't require Kerberos pre-authentication, then cracking it offline."
+},
+{
+"t": "Pass-the-hash",
+"c": "Windows and AD",
+"d": "Signing in with an NTLM hash instead of the password, which works because NTLM only needs the hash."
+},
+{
+"t": "Pass-the-ticket",
+"c": "Windows and AD",
+"d": "Reusing a stolen Kerberos ticket to act as its owner."
+},
+{
+"t": "Golden ticket",
+"c": "Windows and AD",
+"d": "A forged TGT made with the krbtgt account's key, which lets you act as any user in the domain."
+},
+{
+"t": "Silver ticket",
+"c": "Windows and AD",
+"d": "A forged service ticket made with a service account's key, valid for that one service."
+},
+{
+"t": "DCSync",
+"c": "Windows and AD",
+"d": "Pretending to be a domain controller and asking another DC to replicate password hashes. Needs replication rights."
+},
+{
+"t": "krbtgt",
+"c": "Windows and AD",
+"d": "The account whose key signs every Kerberos TGT in a domain. Whoever has it can forge golden tickets.",
+"cs": true
+},
+{
+"t": "LSASS",
+"c": "Windows and AD",
+"d": "The Windows process that handles sign-ins and keeps credentials in memory, a common target for dumping.",
+"cs": true
+},
+{
+"t": "SAM",
+"c": "Windows and AD",
+"d": "Security Account Manager: the Windows database of local accounts and their password hashes.",
+"cs": true
+},
+{
+"t": "GPO",
+"c": "Windows and AD",
+"d": "Group Policy Object: a set of settings that Active Directory pushes to users and computers.",
+"cs": true
+},
+{
+"t": "LDAP",
+"c": "Windows and AD",
+"d": "Lightweight Directory Access Protocol: how programs query and change a directory such as Active Directory.",
+"cs": true
+},
+{
+"t": "SMB",
+"c": "Windows and AD",
+"d": "Server Message Block: the Windows file and printer sharing protocol, on port 445.",
+"cs": true
+},
+{
+"t": "WinRM",
+"c": "Windows and AD",
+"d": "Windows Remote Management: remote PowerShell over HTTP(S), on ports 5985 and 5986."
+},
+{
+"t": "BloodHound",
+"c": "Windows and AD",
+"d": "A tool that maps Active Directory relationships as a graph to find paths to high-value accounts."
+},
+{
+"t": "ACL",
+"c": "Security",
+"d": "Access control list: the list of who may do what to an object, such as a file or an AD user.",
+"cs": true
+},
+{
+"t": "UAC",
+"c": "Windows and AD",
+"d": "User Account Control: the Windows prompt that separates a user's normal and admin rights.",
+"cs": true
+},
+{
+"t": "Mimikatz",
+"c": "Windows and AD",
+"d": "A well-known tool for reading credentials and tickets from Windows memory."
+},
+{
+"t": "ADCS",
+"c": "Windows and AD",
+"d": "Active Directory Certificate Services: Microsoft's certificate authority. Misconfigured templates (ESC1 and others) allow impersonation.",
+"aka": [
+"AD CS"
+],
+"cs": true
+},
+{
+"t": "Privilege escalation",
+"c": "Security",
+"d": "Going from a limited account to a more powerful one, such as root or SYSTEM.",
+"aka": [
+"privesc"
+]
+},
+{
+"t": "Lateral movement",
+"c": "Security",
+"d": "Moving from one compromised machine to others in the same network."
+},
+{
+"t": "Persistence",
+"c": "Security",
+"d": "Ways an attacker keeps access after a reboot or password change, like scheduled tasks or new accounts."
+},
+{
+"t": "Reverse shell",
+"c": "Security",
+"d": "A shell where the target connects back to you, which gets past firewalls that block incoming connections."
+},
+{
+"t": "Bind shell",
+"c": "Security",
+"d": "A shell that listens on a port on the target for you to connect to."
+},
+{
+"t": "Payload",
+"c": "Security",
+"d": "The code an exploit delivers and runs, such as a reverse shell."
+},
+{
+"t": "Exploit",
+"c": "Security",
+"d": "Code or input that takes advantage of a vulnerability to make a system do something unintended."
+},
+{
+"t": "CVE",
+"c": "Security",
+"d": "Common Vulnerabilities and Exposures: a public ID for a known vulnerability, like CVE-2021-44228.",
+"cs": true
+},
+{
+"t": "CVSS",
+"c": "Security",
+"d": "Common Vulnerability Scoring System: a 0 to 10 severity score for a vulnerability.",
+"cs": true
+},
+{
+"t": "Zero-day",
+"c": "Security",
+"d": "A vulnerability that is exploited before the vendor knows about it or has a fix.",
+"aka": [
+"0-day"
+]
+},
+{
+"t": "Phishing",
+"c": "Security",
+"d": "Tricking someone into giving credentials or running something, usually by a message that pretends to be trusted."
+},
+{
+"t": "MFA",
+"c": "Security",
+"d": "Multi-factor authentication: signing in needs more than a password, such as a code, an app approval or a key.",
+"aka": [
+"2FA"
+],
+"cs": true
+},
+{
+"t": "Least privilege",
+"c": "Security",
+"d": "Giving each account or process only the access it needs and nothing more."
+},
+{
+"t": "Defense in depth",
+"c": "Security",
+"d": "Several layers of security, so one failing doesn't expose everything."
+},
+{
+"t": "Threat model",
+"c": "Security",
+"d": "A structured look at what you protect, who might attack it, how, and what stops them.",
+"aka": [
+"threat modeling"
+]
+},
+{
+"t": "STRIDE",
+"c": "Security",
+"d": "A threat-modelling checklist: spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege.",
+"cs": true
+},
+{
+"t": "MITRE ATT&CK",
+"c": "Security",
+"d": "A public catalogue of attacker tactics and techniques, each with an ID like T1003.",
+"aka": [
+"ATT&CK"
+],
+"cs": true
+},
+{
+"t": "IOC",
+"c": "Security",
+"d": "Indicator of compromise: evidence such as a hash, IP or domain that points to an attack.",
+"cs": true
+},
+{
+"t": "SIEM",
+"c": "Security",
+"d": "Security information and event management: collects logs from many systems and alerts on suspicious patterns.",
+"cs": true
+},
+{
+"t": "EDR",
+"c": "Security",
+"d": "Endpoint detection and response: software on each machine that records activity and stops malicious behaviour.",
+"cs": true
+},
+{
+"t": "SOC",
+"c": "Security",
+"d": "Security operations center: the team that watches alerts and responds to incidents.",
+"cs": true
+},
+{
+"t": "Red team",
+"c": "Security",
+"d": "People who attack an organisation, with permission, to test its defences."
+},
+{
+"t": "Blue team",
+"c": "Security",
+"d": "The defenders: people who detect and respond to attacks."
+},
+{
+"t": "Fuzzing",
+"c": "Security",
+"d": "Sending large amounts of random or malformed input to find crashes and bugs."
+},
+{
+"t": "Buffer overflow",
+"c": "Security",
+"d": "Writing past the end of a memory buffer, which can overwrite nearby data or the return address."
+},
+{
+"t": "ASLR",
+"c": "Security",
+"d": "Address space layout randomisation: places code and data at random addresses so exploits can't rely on fixed ones.",
+"cs": true
+},
+{
+"t": "DEP",
+"c": "Security",
+"d": "Data execution prevention: marks memory such as the stack as not executable.",
+"aka": [
+"NX"
+],
+"cs": true
+},
+{
+"t": "ROP",
+"c": "Security",
+"d": "Return-oriented programming: chaining small code fragments that already exist in memory to get around DEP.",
+"cs": true
+},
+{
+"t": "SUID",
+"c": "Security",
+"d": "A Linux file permission that runs a program as its owner (often root), a classic privilege escalation path.",
+"aka": [
+"setuid"
+],
+"cs": true
+},
+{
+"t": "Hash",
+"c": "Cryptography",
+"d": "A fixed-size fingerprint of data from a one-way function. Passwords should be stored as slow, salted hashes."
+},
+{
+"t": "Salt",
+"c": "Cryptography",
+"d": "Random data added to each password before hashing, so equal passwords get different hashes and tables don't work."
+},
+{
+"t": "Encryption",
+"c": "Cryptography",
+"d": "Turning data into ciphertext that only someone with the key can turn back."
+},
+{
+"t": "Symmetric encryption",
+"c": "Cryptography",
+"d": "Encryption where the same key locks and unlocks, such as AES."
+},
+{
+"t": "Public-key cryptography",
+"c": "Cryptography",
+"d": "Encryption and signing with a key pair: a public key anyone can have and a private key only the owner keeps.",
+"aka": [
+"asymmetric encryption"
+]
+},
+{
+"t": "AES",
+"c": "Cryptography",
+"d": "Advanced Encryption Standard: the common symmetric cipher, with 128 or 256-bit keys. GCM mode also checks integrity.",
+"cs": true
+},
+{
+"t": "RSA",
+"c": "Cryptography",
+"d": "A public-key algorithm used for encryption and signatures, based on how hard it is to factor large numbers.",
+"cs": true
+},
+{
+"t": "HMAC",
+"c": "Cryptography",
+"d": "A hash-based message authentication code: proves a message came from someone with the shared key and wasn't changed.",
+"cs": true
+},
+{
+"t": "Digital signature",
+"c": "Cryptography",
+"d": "A value made with a private key that anyone can check with the public key, proving who signed and that nothing changed."
+},
+{
+"t": "Certificate",
+"c": "Cryptography",
+"d": "A signed document binding a public key to a name, issued by a certificate authority.",
+"aka": [
+"X.509"
+]
+},
+{
+"t": "Base64",
+"c": "Cryptography",
+"d": "An encoding of bytes as text using 64 characters. It is not encryption: anyone can decode it."
+},
+{
+"t": "PBKDF2",
+"c": "Cryptography",
+"d": "A key-derivation function that hashes a password many times to make guessing slow.",
+"cs": true
+},
+{
+"t": "IAM",
+"c": "Cloud",
+"d": "Identity and access management: who (users, roles, services) may do what in a cloud account.",
+"cs": true
+},
+{
+"t": "Metadata service",
+"c": "Cloud",
+"d": "An internal address (169.254.169.254 on most clouds) where a VM can read its settings and temporary credentials. A classic SSRF target.",
+"aka": [
+"IMDS"
+]
+},
+{
+"t": "S3 bucket",
+"c": "Cloud",
+"d": "Amazon S3 storage container. A public or wrongly shared one leaks its files.",
+"aka": [
+"S3"
+]
+},
+{
+"t": "Kubernetes",
+"c": "Cloud",
+"d": "A system that runs and manages containers across many machines.",
+"aka": [
+"k8s"
+]
+},
+{
+"t": "Container",
+"c": "Systems",
+"d": "A process isolated with its own file system and limits, sharing the host's kernel. Docker is the best known."
+},
+{
+"t": "Docker",
+"c": "Systems",
+"d": "A tool for building and running containers from images."
+},
+{
+"t": "CI/CD",
+"c": "Cloud",
+"d": "Continuous integration and delivery: automatic builds, tests and deploys on every change.",
+"cs": true
+},
+{
+"t": "Infrastructure as code",
+"c": "Cloud",
+"d": "Describing servers and cloud resources in files (like Terraform) so they are created the same way each time.",
+"aka": [
+"IaC"
+]
+},
+{
+"t": "Microservices",
+"c": "Systems",
+"d": "Building an app as many small services that talk over the network, each deployed on its own."
+},
+{
+"t": "Cache",
+"c": "Systems",
+"d": "A fast store of recent results so the same work or request isn't repeated."
+},
+{
+"t": "CDN",
+"c": "Systems",
+"d": "Content delivery network: servers around the world that keep copies of a site's files close to visitors.",
+"cs": true
+},
+{
+"t": "Rate limiting",
+"c": "Systems",
+"d": "Capping how many requests a client may make in a period, against abuse and overload."
+},
+{
+"t": "Idempotent",
+"c": "Systems",
+"d": "An operation that has the same effect whether it runs once or many times, like PUT or DELETE in HTTP."
+},
+{
+"t": "Race condition",
+"c": "Systems",
+"d": "A bug where the result depends on the timing of two things happening at once.",
+"aka": [
+"TOCTOU"
+]
+},
+{
+"t": "Mutex",
+"c": "Systems",
+"d": "A lock that lets only one thread into a section of code at a time."
+},
+{
+"t": "Deadlock",
+"c": "Systems",
+"d": "Two or more tasks each waiting for a lock the other holds, so none can continue."
+},
+{
+"t": "Sharding",
+"c": "Systems",
+"d": "Splitting a database's rows across several servers by a key."
+},
+{
+"t": "Replication",
+"c": "Systems",
+"d": "Keeping copies of data on several servers for safety and read speed."
+},
+{
+"t": "CAP theorem",
+"c": "Systems",
+"d": "In a network partition, a distributed system must choose between consistency and availability."
+},
+{
+"t": "ACID",
+"c": "Systems",
+"d": "Database transaction guarantees: atomicity, consistency, isolation and durability.",
+"cs": true
+},
+{
+"t": "Message queue",
+"c": "Systems",
+"d": "A buffer where services leave messages for others to process later, such as Kafka or SQS."
+},
+{
+"t": "Big O",
+"c": "Algorithms",
+"d": "How an algorithm's time or memory grows with input size n, ignoring constants. O(n log n) grows slower than O(n^2).",
+"aka": [
+"Big-O",
+"time complexity",
+"space complexity"
+]
+},
+{
+"t": "Hash map",
+"c": "Algorithms",
+"d": "A key-value table with average O(1) lookup, insert and delete. Python's dict, Java's HashMap.",
+"aka": [
+"hash table",
+"hashmap",
+"dictionary"
+]
+},
+{
+"t": "Hash set",
+"c": "Algorithms",
+"d": "A set with average O(1) membership checks, handy for 'have I seen this?'.",
+"aka": [
+"HashSet"
+]
+},
+{
+"t": "Two pointers",
+"c": "Algorithms",
+"d": "Moving two indexes through an array (often from both ends or at different speeds) to avoid a nested loop."
+},
+{
+"t": "Sliding window",
+"c": "Algorithms",
+"d": "Keeping a range [left, right] over an array or string and moving its ends, so each element is added and removed once."
+},
+{
+"t": "Prefix sum",
+"c": "Algorithms",
+"d": "An array where entry i is the sum of the first i values, so any range sum is one subtraction."
+},
+{
+"t": "Binary search",
+"c": "Algorithms",
+"d": "Halving a sorted range each step to find a value or a boundary in O(log n)."
+},
+{
+"t": "Stack",
+"c": "Algorithms",
+"d": "Last in, first out. Used for matching brackets, undo, and monotonic-stack problems."
+},
+{
+"t": "Monotonic stack",
+"c": "Algorithms",
+"d": "A stack kept in increasing or decreasing order, used for 'next greater element' style problems in O(n)."
+},
+{
+"t": "Queue",
+"c": "Algorithms",
+"d": "First in, first out. The core of breadth-first search."
+},
+{
+"t": "Deque",
+"c": "Algorithms",
+"d": "A double-ended queue: add or remove at both ends in O(1). Used for sliding-window maximum."
+},
+{
+"t": "Linked list",
+"c": "Algorithms",
+"d": "Nodes that each point to the next. O(1) insert at a known spot, O(n) to find one."
+},
+{
+"t": "Fast and slow pointers",
+"c": "Algorithms",
+"d": "Two pointers moving at different speeds through a list, used to find a cycle or the middle.",
+"aka": [
+"Floyd's cycle detection",
+"tortoise and hare"
+]
+},
+{
+"t": "Binary tree",
+"c": "Algorithms",
+"d": "A tree where each node has at most two children."
+},
+{
+"t": "Binary search tree",
+"c": "Algorithms",
+"d": "A binary tree where left subtrees hold smaller keys and right subtrees larger ones, so an in-order walk is sorted.",
+"aka": [
+"BST"
+]
+},
+{
+"t": "Trie",
+"c": "Algorithms",
+"d": "A tree of characters for storing words, giving prefix lookups in time proportional to the word length.",
+"aka": [
+"prefix tree"
+]
+},
+{
+"t": "Heap",
+"c": "Algorithms",
+"d": "A tree kept so the smallest (or largest) item is at the top: O(log n) push and pop. Python's heapq.",
+"aka": [
+"priority queue",
+"min-heap",
+"max-heap"
+]
+},
+{
+"t": "Backtracking",
+"c": "Algorithms",
+"d": "Building a solution step by step and undoing the last choice when it can't work, as in subsets and permutations."
+},
+{
+"t": "Recursion",
+"c": "Algorithms",
+"d": "A function that calls itself on a smaller version of the problem, with a base case to stop."
+},
+{
+"t": "Graph",
+"c": "Algorithms",
+"d": "Nodes connected by edges, stored as an adjacency list or matrix."
+},
+{
+"t": "DFS",
+"c": "Algorithms",
+"d": "Depth-first search: go as deep as possible before backing up, with recursion or a stack.",
+"aka": [
+"depth-first search"
+],
+"cs": true
+},
+{
+"t": "BFS",
+"c": "Algorithms",
+"d": "Breadth-first search: visit nodes level by level with a queue. Finds shortest paths in unweighted graphs.",
+"aka": [
+"breadth-first search"
+],
+"cs": true
+},
+{
+"t": "Topological sort",
+"c": "Algorithms",
+"d": "Ordering a directed acyclic graph's nodes so every edge points forward, as in course schedules.",
+"aka": [
+"topological order"
+]
+},
+{
+"t": "Union-Find",
+"c": "Algorithms",
+"d": "A structure that tracks which items are in the same group, with near-constant-time union and find.",
+"aka": [
+"disjoint set",
+"DSU"
+]
+},
+{
+"t": "Dijkstra's algorithm",
+"c": "Algorithms",
+"d": "Shortest paths from one node in a graph with non-negative weights, using a min-heap.",
+"aka": [
+"Dijkstra"
+]
+},
+{
+"t": "Bellman-Ford",
+"c": "Algorithms",
+"d": "Shortest paths that allow negative edge weights, by relaxing every edge V-1 times."
+},
+{
+"t": "Minimum spanning tree",
+"c": "Algorithms",
+"d": "The cheapest set of edges connecting every node. Prim's and Kruskal's algorithms find it.",
+"aka": [
+"MST",
+"Prim's algorithm",
+"Kruskal's algorithm"
+]
+},
+{
+"t": "Dynamic programming",
+"c": "Algorithms",
+"d": "Solving a problem from answers to its overlapping subproblems, stored so each is computed once.",
+"aka": [
+"DP",
+"tabulation"
+]
+},
+{
+"t": "Greedy",
+"c": "Algorithms",
+"d": "Taking the best-looking choice at each step. It works only when a local best leads to the overall best.",
+"aka": [
+"greedy algorithm"
+]
+},
+{
+"t": "Intervals",
+"c": "Algorithms",
+"d": "Problems on ranges [start, end]: usually sort by start, then merge or count overlaps."
+},
+{
+"t": "Bit manipulation",
+"c": "Algorithms",
+"d": "Using bitwise operators (&, |, ^, <<, >>) directly on numbers, such as x & (x - 1) to drop the lowest set bit."
+},
+{
+"t": "XOR",
+"c": "Algorithms",
+"d": "Exclusive or: a bit is 1 when the inputs differ. x ^ x = 0, so XOR finds the single unpaired number.",
+"cs": true
+},
+{
+"t": "In-order traversal",
+"c": "Algorithms",
+"d": "Visit left subtree, node, right subtree. On a BST it gives sorted order.",
+"aka": [
+"inorder"
+]
+},
+{
+"t": "Kadane's algorithm",
+"c": "Algorithms",
+"d": "Finds the largest-sum subarray in O(n) by keeping the best sum that ends at each position.",
+"aka": [
+"Kadane"
+]
+},
+{
+"t": "Memoization",
+"c": "Algorithms",
+"d": "Saving the results of function calls by their inputs so repeated calls return at once."
+}
+]
+}

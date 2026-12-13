@@ -236,6 +236,10 @@ Highlights, reading progress, flashcard schedules, pins, exam timers and setting
 - Users get "Data and backup" in the library: download a copy, restore from a file, automatic copies (daily, before an update, before an import or restore). `Download for another device` writes one `.json` file (`LS.exportJson`: every entry in the `DATA` set, plus the study clock's `sc-log`, `sc-hist`, `sc-auto` and a few display choices listed in `DEVICE`; never AI keys, unlock records or the journal), and works with or without the database. `Restore from a file` takes `.json` or `.sqlite3`: a `.json` file is merged (`LS.importJson`, the file wins for keys it holds, nothing else is removed, keys outside `DATA` and `DEVICE` are ignored), after a `snap` worker op takes a `pre-import` copy where the database runs. A `.sqlite3` restore still needs the database.
 - `sw.js` serves `sqlite3.mjs` and `sqlite3.wasm` from its cache first (they change only when replaced). Replace them together, from the same `@sqlite.org/sqlite-wasm` release.
 
+## Glossary pop-ups (/locked/ only)
+
+`src/glossary.json` (`{v, terms: [{t, c, d, aka?, cs?}]}`: term, category, a one or two sentence definition in our own words, other names, `cs` for acronyms that only count in capitals) is read by `glossary` in `components.js` (`window.__glossary`, called from `enhanceProse` on locked pages). The first use of each term per section (between h1 to h3) becomes `span.gl` (dotted underline, `role="button"`, focusable); never inside code, links, headings, notes, flashcards or the Ask AI card, and the words themselves are not changed, so highlights, ink, search and copying are unaffected. Hover (mouse or S Pen, not a finger, not while the pen writes), tap or Enter opens `.gl-card`; Escape or tapping elsewhere closes it. "Hide term pop-ups" or the Data dialog checkbox sets localStorage `gl-off`. The file is fetched as `/glossary.json?v=<site version>` (it is part of the hash), cached by `sw.js` and saved by Save for offline. Add terms there; keep definitions short and accurate.
+
 ## App layer (/locked/ only)
 
 The library is meant to feel like an installed app, not a website. Pieces:

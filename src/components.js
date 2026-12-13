@@ -322,8 +322,192 @@ const codeColor = (() => {
 })();
 window.__codeColor = codeColor;
 
+// ── Glossary pop-ups (locked pages) ──
+// /glossary.json holds short definitions. The first use of each term in a section (between headings) gets a dotted
+// underline; hover with a mouse or the S Pen, tap, or focus it and press Enter to see the definition in a small card.
+// Never inside code, links, headings, buttons or notes. The words are not changed, so highlights, ink anchors,
+// search and copying work as before. Turned off with the card's "Hide term pop-ups" (localStorage gl-off).
+const glossary = (() => {
+    let terms = null, re = null, loading = null, card = null, cur = null, pinned = false, tOpen = 0, tClose = 0;
+    const SKIP = "pre, code, kbd, samp, a, button, input, textarea, select, label, svg, script, style, h1, h2, h3, h4, h5, h6, .gl, .hl-ai, .hl-tool, .hl-pop, .katex, .mindmap, .mock-bar, .nb-bar, .bk-foot, .locked__answers, .locked__cards, .ai-card, .fc, [contenteditable]";
+    const isOff = () => { try { return localStorage.getItem("gl-off") === "1"; } catch (e) { return false; } };
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    function build(data) {
+        const list = (data && Array.isArray(data.terms) ? data.terms : []).filter((x) => x && typeof x.t === "string" && typeof x.d === "string" && x.t.length < 60 && x.d.length < 600);
+        const names = [];
+        list.forEach((x, i) => [x.t].concat(Array.isArray(x.aka) ? x.aka : []).forEach((n) => { if (typeof n === "string" && n.trim().length > 1) names.push({ n: n.trim(), i, cs: !!x.cs }); }));
+        names.sort((a, b) => b.n.length - a.n.length);
+        terms = { list, byLower: new Map(), byExact: new Map() };
+        names.forEach((x) => { terms.byExact.set(x.n, x); if (!terms.byLower.has(x.n.toLowerCase())) terms.byLower.set(x.n.toLowerCase(), x); });
+        re = names.length ? new RegExp("(^|[^A-Za-z0-9_])(" + names.map((x) => esc(x.n)).join("|") + ")(?![A-Za-z0-9_])", "gi") : null;
+    }
+    function load() {
+        if (terms) return Promise.resolve(terms);
+        if (loading) return loading;
+        const sc = document.querySelector('script[src*="/components.js"]');
+        const v = sc ? (sc.getAttribute("src").match(/[?&]v=([\w]+)/) || [])[1] : "";
+        loading = fetch("/glossary.json" + (v ? "?v=" + v : ""), { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((d) => { build(d); return terms; }).catch(() => { loading = null; return null; });
+        return loading;
+    }
+    // Which term a matched piece of text is, or null (an acronym only counts in capitals: "sam" is not SAM)
+    function which(s) {
+        const ex = terms.byExact.get(s);
+        if (ex) return ex.i;
+        const lo = terms.byLower.get(s.toLowerCase());
+        return lo && !lo.cs ? lo.i : -1;
+    }
+    // One pass at a time: two passes over the same page would each mark a term's first use
+    let queue = Promise.resolve();
+    const mark = (scope) => (queue = queue.then(() => markNow(scope)).catch(() => 0));
+    async function markNow(scope) {
+        if (isOff() || !scope || !scope.querySelectorAll) return 0;
+        if (!(await load()) || !re) return 0;
+        const roots = scope.matches && scope.matches(".prose") ? [scope] : [...scope.querySelectorAll(".prose")].filter((p) => !p.parentElement || !p.parentElement.closest(".prose"));
+        let made = 0;
+        for (const root of roots) {
+            const jobs = [];
+            let seen = new Set();
+            const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+                acceptNode: (n) => {
+                    if (n.nodeType === 1) {
+                        if (/^H[1-3]$/.test(n.tagName)) seen = new Set(); // a new section
+                        if (n.classList.contains("gl")) seen.add(+n.dataset.g); // marked by an earlier pass
+                        return n.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+                    }
+                    return n.data.trim().length > 1 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+                },
+            });
+            let n;
+            while ((n = w.nextNode())) jobs.push([n, seen]);
+            for (const [node, set] of jobs) {
+                if (made >= 600) break;
+                if (!node.parentNode || !root.contains(node)) continue;
+                const text = node.data, cuts = [];
+                re.lastIndex = 0;
+                let m;
+                while ((m = re.exec(text))) {
+                    const i = which(m[2]);
+                    if (i >= 0 && !set.has(i)) { set.add(i); cuts.push([m.index + m[1].length, m[2].length, i]); }
+                    if (m[0].length === 0) re.lastIndex++;
+                    else re.lastIndex = m.index + m[1].length + m[2].length;
+                }
+                if (!cuts.length) continue;
+                const frag = document.createDocumentFragment();
+                let at = 0;
+                cuts.forEach(([s, len, i]) => {
+                    if (s > at) frag.appendChild(document.createTextNode(text.slice(at, s)));
+                    const sp = document.createElement("span");
+                    sp.className = "gl";
+                    sp.tabIndex = 0;
+                    sp.setAttribute("role", "button");
+                    sp.setAttribute("aria-expanded", "false");
+                    sp.dataset.g = String(i);
+                    sp.textContent = text.slice(s, s + len);
+                    frag.appendChild(sp);
+                    at = s + len; made++;
+                });
+                if (at < text.length) frag.appendChild(document.createTextNode(text.slice(at)));
+                node.parentNode.replaceChild(frag, node);
+            }
+        }
+        return made;
+    }
+    function unmark(scope) {
+        (scope || document).querySelectorAll("span.gl").forEach((sp) => { const p = sp.parentNode; p.replaceChild(document.createTextNode(sp.textContent), sp); p.normalize(); });
+        close(true);
+    }
+    function place() {
+        if (!card || !cur || !cur.isConnected) return close(true);
+        const r = cur.getBoundingClientRect(), vw = innerWidth, vh = innerHeight;
+        const cw = Math.min(340, vw - 16);
+        card.style.width = cw + "px";
+        const ch = card.offsetHeight || 120;
+        const left = Math.max(8, Math.min(vw - cw - 8, r.left + r.width / 2 - cw / 2));
+        const below = r.bottom + 8 + ch < vh - 8 || r.top - 8 - ch < 8;
+        card.style.left = left + "px";
+        card.style.top = (below ? r.bottom + 8 : r.top - 8 - ch) + "px";
+        card.classList.toggle("is-above", !below);
+    }
+    function open(sp, pin) {
+        clearTimeout(tClose); clearTimeout(tOpen);
+        if (!terms) return;
+        const x = terms.list[+sp.dataset.g];
+        if (!x) return;
+        if (cur && cur !== sp) cur.setAttribute("aria-expanded", "false");
+        cur = sp; pinned = !!pin || pinned && card && card.isConnected;
+        if (!card) {
+            card = document.createElement("div");
+            card.className = "gl-card";
+            card.id = "gl-card";
+            card.setAttribute("role", "dialog");
+            card.addEventListener("pointerenter", () => clearTimeout(tClose));
+            card.addEventListener("pointerleave", (e) => { if (!pinned && e.pointerType !== "touch") later(); });
+            card.addEventListener("click", (e) => {
+                const b = e.target.closest && e.target.closest("button");
+                if (!b) return;
+                if (b.dataset.a === "x") { const f = cur; close(true); if (f) f.focus({ preventScroll: true }); }
+                else if (b.dataset.a === "off") {
+                    try { localStorage.setItem("gl-off", "1"); } catch (er) { /* blocked */ }
+                    unmark(document);
+                    if (window.__toast) window.__toast("Term definitions are off. You can turn them back on in the library's Data and backup dialog.");
+                }
+            });
+        }
+        card.innerHTML = '<div class="gl-card__head"><b class="gl-card__t"></b><span class="gl-card__c"></span><button type="button" class="gl-card__x" data-a="x" aria-label="Close">&times;</button></div><p class="gl-card__d"></p><button type="button" class="gl-card__off" data-a="off">Hide term pop-ups</button>';
+        card.querySelector(".gl-card__t").textContent = x.t;
+        card.querySelector(".gl-card__c").textContent = x.c || "";
+        card.querySelector(".gl-card__d").textContent = x.d;
+        card.setAttribute("aria-label", x.t);
+        if (!card.isConnected) document.body.appendChild(card);
+        sp.setAttribute("aria-expanded", "true");
+        sp.setAttribute("aria-controls", "gl-card");
+        place();
+    }
+    function close(now) {
+        clearTimeout(tOpen); clearTimeout(tClose);
+        if (cur) cur.setAttribute("aria-expanded", "false");
+        if (card) card.remove();
+        cur = null; pinned = false;
+    }
+    const later = () => { clearTimeout(tClose); tClose = setTimeout(() => { if (!pinned) close(); }, 250); };
+    const target = (e) => (e.target && e.target.closest ? e.target.closest("span.gl") : null);
+    document.addEventListener("pointerover", (e) => {
+        const sp = target(e);
+        if (!sp || e.pointerType === "touch" || document.documentElement.classList.contains("ink-on")) return;
+        clearTimeout(tClose);
+        if (cur === sp) return;
+        clearTimeout(tOpen); tOpen = setTimeout(() => open(sp, false), 350);
+    });
+    document.addEventListener("pointerout", (e) => {
+        const sp = target(e);
+        if (!sp || e.pointerType === "touch" || (e.relatedTarget && sp.contains(e.relatedTarget))) return;
+        clearTimeout(tOpen);
+        if (cur === sp && !pinned) later();
+    });
+    document.addEventListener("click", (e) => {
+        const sp = target(e);
+        if (sp) {
+            const sel = window.getSelection && window.getSelection();
+            if (sel && !sel.isCollapsed && String(sel).trim()) return; // selecting text for a highlight or Ask AI
+            if (cur === sp && pinned) close(); else open(sp, true);
+            return;
+        }
+        if (card && pinned && !(card.contains(e.target))) close();
+    });
+    document.addEventListener("keydown", (e) => {
+        const sp = target(e);
+        if (sp && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); if (cur === sp && pinned) close(); else open(sp, true); return; }
+        if (e.key === "Escape" && card && card.isConnected) { const f = cur; close(); if (f && document.contains(f)) f.focus({ preventScroll: true }); }
+    });
+    addEventListener("scroll", () => { if (card && card.isConnected) { if (pinned) place(); else close(); } }, { passive: true, capture: true });
+    addEventListener("resize", () => { if (card && card.isConnected) place(); });
+    return { mark, unmark, load, which: (s) => (terms ? which(s) : -1), isOff, on: () => { try { localStorage.removeItem("gl-off"); } catch (e) { /* blocked */ } } };
+})();
+window.__glossary = glossary;
+
 function enhanceProse(scope) {
     codeColor.colorBlocks(scope);
+    if (/^\/locked\//.test(location.pathname)) glossary.mark(scope);
     // Copy buttons on code blocks
     scope.querySelectorAll(".prose pre").forEach((pre) => {
         const code = pre.querySelector("code");
@@ -1656,6 +1840,7 @@ const LS = (() => {
 <dl class="ldb__dl">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>
 <div class="ldb__acts">${db ? `<button type="button" class="lib-tool" data-act="export">Download a copy</button>` : ""}${s.volatile ? "" : `<button type="button" class="lib-tool" data-act="json" title="One file with your notes, ink, ticks, flashcards, study time and settings. Restore it on any device">Download for another device</button><button type="button" class="lib-tool" data-act="import">Restore from a file...</button>`}${s.persisted === false ? `<button type="button" class="lib-tool" data-act="protect">Keep this data safe</button>` : ""}</div>
 <input type="file" accept=".sqlite3,.sqlite,.db,.json,application/json,application/vnd.sqlite3,application/x-sqlite3" hidden data-file>
+<label class="ldb__rem"><input type="checkbox" data-gloss${window.__glossary && !window.__glossary.isOff() ? " checked" : ""}> Show definitions for technical terms</label>
 ${window.__lockIdle ? `<label class="ldb__rem">Lock the library when I'm away for <select data-idle aria-label="Lock when away">${[[0, "never"], [5, "5 minutes"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"]].map(([v, t]) => `<option value="${v}"${window.__lockIdle.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
 <label class="ldb__rem">Remind me to download a copy <select data-rem aria-label="Backup reminder">${[[7, "every week"], [14, "every 2 weeks"], [30, "every month"], [0, "never"]].map(([v, t]) => `<option value="${v}"${LS.backupEvery() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
 <p class="ldb__p">${LS.backupLast() ? "Last copy downloaded " + esc(new Date(LS.backupLast()).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "." : "No copy downloaded from this device yet."}</p>
@@ -1742,6 +1927,8 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             }
         });
         body.addEventListener("change", (e) => {
+            const gx = e.target.closest("[data-gloss]");
+            if (gx && window.__glossary) { if (gx.checked) { window.__glossary.on(); window.__glossary.mark(document); say("Terms are underlined again: hover, tap or press Enter on one to see what it means."); } else { try { localStorage.setItem("gl-off", "1"); } catch (er) { /* blocked */ } window.__glossary.unmark(document); say("Term definitions are off."); } return; }
             const idle = e.target.closest("[data-idle]");
             if (idle && window.__lockIdle) { window.__lockIdle.set(+idle.value); say(+idle.value ? "The library locks itself after " + idle.options[idle.selectedIndex].text + " with no touch, key or scroll." : "The library stays unlocked until you lock it or the time you picked at unlock runs out."); return; }
             const rem = e.target.closest("[data-rem]");
@@ -6050,6 +6237,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const assets = [...document.querySelectorAll('link[rel="stylesheet"][href^="/"], link[rel="preload"][href^="/"], script[src^="/"]')].map((x) => x.getAttribute("href") || x.getAttribute("src"));
         assets.push("/vendor/markmap/d3.min.js", "/vendor/markmap/markmap-view.js");
         assets.push("/vendor/sqlite/db-worker.js", "/vendor/sqlite/sqlite3.mjs", "/vendor/sqlite/sqlite3.wasm");
+        const gv = (assets.find((a) => /^\/components\.js\?v=/.test(a)) || "").split("?v=")[1];
+        assets.push("/glossary.json" + (gv ? "?v=" + gv : "")); // the same address glossary.load asks for
         let ok = 0, failed = 0;
         try {
             const pc = await caches.open(PAGES), ac = await caches.open(ASSETS);

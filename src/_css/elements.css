@@ -4613,3 +4613,21 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 :root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-built_in, .hljs-title) { color: #9a6700; }
 :root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-meta, .hljs-section, .hljs-symbol, .hljs-link) { color: #0b5fd9; }
 :root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-name, .hljs-deletion, .hljs-selector-tag) { color: #c62828; }
+
+/* Glossary terms and their card (glossary in components.js) */
+.gl { text-decoration: underline dotted color-mix(in oklab, var(--fg) 45%, transparent); text-decoration-thickness: 1px; text-underline-offset: 0.2em; cursor: help; border-radius: 2px; }
+.gl:hover, .gl[aria-expanded="true"] { text-decoration-color: var(--accent); background: var(--accent-soft); }
+.gl:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gl-card { position: fixed; z-index: 1300; max-width: calc(100vw - 16px); padding: 0.7rem 0.85rem 0.6rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); color: var(--fg); box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.18)); font-size: var(--fs-sm); line-height: 1.5; animation: gl-in 0.12s ease; }
+.gl-card__head { display: flex; align-items: baseline; gap: 0.5rem; }
+.gl-card__t { font-size: var(--fs-md); }
+.gl-card__c { flex: 1; color: var(--fg-subtle); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: 0.04em; }
+.gl-card__x { flex: none; width: 1.75rem; height: 1.75rem; margin: -0.35rem -0.45rem 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg-muted); font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.gl-card__x:hover { background: var(--bg-hover); }
+.gl-card__d { margin: 0.35rem 0 0.45rem; color: var(--fg); }
+.gl-card__off { padding: 0; border: 0; background: none; color: var(--fg-subtle); font: inherit; font-size: var(--fs-2xs); text-decoration: underline; cursor: pointer; }
+@keyframes gl-in { from { opacity: 0; transform: translateY(4px); } }
+.gl-card.is-above { animation-name: gl-in-up; }
+@keyframes gl-in-up { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .gl-card { animation: none; } }
+@media print { .gl { text-decoration: none; } .gl-card { display: none; } }

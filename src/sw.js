@@ -15,7 +15,7 @@ self.addEventListener("activate", (e) => {
         .then(() => self.clients.claim()));
 });
 
-const isAsset = (p) => /^\/(style\.css|extras\.css|components\.js|katex\.css)$/.test(p) || p.startsWith("/fonts/") || p.startsWith("/vendor/");
+const isAsset = (p) => /^\/(style\.css|extras\.css|components\.js|katex\.css|glossary\.json)$/.test(p) || p.startsWith("/fonts/") || p.startsWith("/vendor/");
 
 self.addEventListener("fetch", (e) => {
     const req = e.request;

@@ -5936,6 +5936,8 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     const day = (d) => { d = d || new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
     const hm = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? h + "h " + String(m).padStart(2, "0") + "m" : m + "m"; };
     const ms = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+    // Only on the password-protected library pages, not on the public blog
+    if (location.pathname.indexOf("/locked/") !== 0) return;
     const header = document.querySelector(".site-nav");
     if (!header) return;
     let lastInput = Date.now();

@@ -112,7 +112,218 @@ function initMotion() {
 
 // Copy buttons, long-code collapse and click-to-zoom images for prose in
 // scope: the whole page on load, and unlocked content on protected pages
+// ── Code colouring in the browser ──
+// Posts and books are coloured when they are built (highlight.js). This colours what the build left plain: blocks
+// with no language or an unknown one, HTTP requests and responses (often labelled as something else), Ask AI
+// answers and notes. It builds text nodes and spans only (never HTML from the code), so nothing in a block can run,
+// and copying gives back exactly the same text. Classes are highlight.js's, so the site's colours apply.
+const codeColor = (() => {
+    const W = (s) => new Set(s.split(" "));
+    const KW = {
+        shell: W("if then else elif fi for while until do done case esac in function select return exit export local readonly unset source alias"),
+        shellB: W("sudo doas time nohup echo printf cd ls cat grep egrep sed awk cut sort uniq head tail wc find xargs curl wget nc ncat nmap ssh scp rsync chmod chown mkdir rm cp mv touch ln tar gzip gunzip zip unzip python python3 pip pip3 node npm npx git docker kubectl systemctl service apt apt-get yum dnf brew make gcc openssl base64 xxd hexdump strings file id whoami ps kill env set which man less more tee tr diff patch ping dig nslookup host ip ifconfig netstat ss iptables mount umount df du free uname hostname crontab jq aws gcloud az terraform"),
+        py: W("False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case"),
+        pyB: W("print len range list dict set tuple str int float bool open enumerate zip map filter sorted reversed sum min max abs any all isinstance type super object input iter next round hash id repr format getattr setattr hasattr self cls heapq collections deque defaultdict Counter"),
+        js: W("break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new return super switch this throw try typeof var void while with yield async await of static get set from as interface type enum implements private public protected readonly declare namespace keyof"),
+        jsB: W("console window document JSON Math Object Array String Number Boolean Promise Map Set Date RegExp Error Symbol require module process fetch setTimeout parseInt parseFloat"),
+        lit: W("true false null undefined NaN Infinity None True False nil"),
+        sql: W("select from where and or not insert into values update set delete create alter drop table view index join inner left right outer full cross on as group by order having limit offset union all distinct case when then else end is null like in between exists primary key foreign references default unique with returning desc asc grant revoke begin commit rollback database schema if procedure function trigger declare exec execute top count sum avg min max cast"),
+        ps: W("if else elseif foreach for while do until switch function filter param begin process end return break continue try catch finally throw trap in exit"),
+        clike: W("auto break case catch char class const continue default delete do double else enum explicit extern float for friend goto if inline int long namespace new operator private protected public register return short signed sizeof static struct switch template this throw try typedef union unsigned using virtual void volatile while bool boolean byte extends final implements import instanceof interface native package super synchronized throws transient abstract func go chan defer fallthrough map range select type var fn let mut impl trait pub use mod crate match loop where async await move ref self Self dyn struct string val fun when object override data sealed internal lateinit companion is in out suspend vector unordered_map std"),
+        yaml: W("true false yes no on off null"),
+    };
+    const LANG = {
+        sh: "shell", bash: "shell", zsh: "shell", shell: "shell", console: "shell", ksh: "shell", fish: "shell", dockerfile: "shell", docker: "shell", makefile: "shell",
+        ps: "ps", ps1: "ps", pwsh: "ps", powershell: "ps", posh: "ps",
+        py: "py", python: "py", python3: "py", py3: "py", ipython: "py",
+        js: "js", javascript: "js", jsx: "js", ts: "js", typescript: "js", tsx: "js", node: "js", mjs: "js", cjs: "js",
+        json: "json", jsonc: "json", json5: "json", jsonl: "json", ndjson: "json",
+        yml: "yaml", yaml: "yaml",
+        sql: "sql", mysql: "sql", postgres: "sql", postgresql: "sql", psql: "sql", sqlite: "sql", plsql: "sql", tsql: "sql", mssql: "sql",
+        http: "http", https: "http", request: "http", response: "http", rest: "http",
+        xml: "xml", html: "xml", svg: "xml", xhtml: "xml", vue: "xml", htm: "xml",
+        ini: "ini", toml: "ini", conf: "ini", cfg: "ini", env: "ini", properties: "ini", dotenv: "ini",
+        c: "clike", h: "clike", cpp: "clike", "c++": "clike", cc: "clike", hpp: "clike", java: "clike", go: "clike", golang: "clike", rust: "clike", rs: "clike", cs: "clike", csharp: "clike", "c#": "clike", kotlin: "clike", kt: "clike", swift: "clike", php: "clike", scala: "clike", dart: "clike", groovy: "clike",
+        diff: "diff", patch: "diff",
+    };
+    const PLAIN = W("text plaintext plain txt output none nohighlight log");
+    const HTTP_START = /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE)\s+\S+(?:\s+HTTP\/\d(?:\.\d)?)?|HTTP\/\d(?:\.\d)?\s+\d{3}\b.*)\s*$/;
+    const firstLine = (t) => { const m = t.match(/^\s*([^\r\n]*)/); return m ? m[1] : ""; };
+    // What a block with no (or a plain) label most likely is. "strong" means sure enough for a block labelled text
+    function guess(t) {
+        const s = t.slice(0, 4000), f = firstLine(s), lines = s.split(/\r?\n/).filter((l) => l.trim()).slice(0, 40);
+        if (HTTP_START.test(f)) return ["http", true];
+        const tr = s.trim();
+        if (/^[[{]/.test(tr)) { try { JSON.parse(t.trim()); return ["json", true]; } catch (e) { if (/"[^"\n]+"\s*:/.test(s)) return ["json", true]; } }
+        if (/^<(?:[!?a-zA-Z])/.test(tr) && /<\/[a-zA-Z]|\/>/.test(s)) return ["xml", true];
+        if (/^\s*(?:select|insert\s+into|update\s+\w+\s+set|delete\s+from|create\s+(?:table|index|view|database)|alter\s+table|drop\s+table|with\s+\w+\s+as)\b/i.test(s)) return ["sql", false];
+        if (/^#!.*\b(?:ba|z)?sh\b/.test(s)) return ["shell", false];
+        if (/^#!.*python/.test(s)) return ["py", false];
+        if (/\b(?:Get|Set|New|Remove|Invoke|Import|Export|Write|Add|Start|Stop|Test|Select|Where|ForEach|Out|Convert(?:To|From))-[A-Z]\w+/.test(s) || /^\s*\$\w+\s*=\s*/m.test(s) && /-[A-Z]\w+\s/.test(s)) return ["ps", false];
+        let py = 0, js = 0, sh = 0, yml = 0, cl = 0;
+        for (const l of lines) {
+            if (/^\s*(?:for|while|if|elif|else|try|except|with)\b[^;{}]*:\s*$|\b(?:return|=|==)\s*(?:True|False|None)\b|\b(?:range|len|enumerate)\(|^\s*(?:def|class)\s+\w+.*:\s*$|^\s*(?:import \w+|from \S+ import )|^\s*(?:elif|except|with)\b.*:\s*$|\bself\.|^\s*print\(/.test(l)) py++;
+            if (/\b(?:const|let|var)\s+\w+\s*=|=>|\bfunction\s*\w*\s*\(|console\.log|require\(|^\s*import .* from ['"]|^\s*export\s/.test(l)) js++;
+            if (/^\s*(?:\$|#)\s+\w|^\s*(?:sudo|apt(?:-get)?|curl|wget|nc|nmap|cd|ls|cat|grep|echo|export|chmod|pip3?|git|docker|kubectl|ssh|ping|python3?\s+\S+\.py)\b|\s\|\s*(?:grep|awk|sed|sort|head|tail|wc)\b/.test(l)) sh++;
+            if (/^\s*(?:- )?[\w.-]+:(?:\s|$)/.test(l) && !/[;{}()]/.test(l)) yml++;
+            if (/^\s*#include\b|^\s*(?:public|private|static)\s|;\s*$|^\s*(?:func|fn|package)\s|\b(?:int|void|String)\s+\w+\s*\(/.test(l)) cl++;
+        }
+        if (!lines.some((l) => /[(){}[\]=;$<>|]/.test(l))) return [null, false]; // prose, a list of words, a tree of names
+        const n = Math.max(1, lines.length), best = [["py", py], ["js", js], ["shell", sh], ["yaml", yml], ["clike", cl]].sort((a, b) => b[1] - a[1])[0];
+        if (best[1] && (best[1] >= 2 || best[1] / n >= 0.5)) { if (best[0] === "yaml" && best[1] / n < 0.6) return [null, false]; return [best[0], false]; }
+        return [null, false];
+    }
+    // ── Tokenizers: each returns [class, text] pairs whose texts join back to the input exactly ──
+    const STR = (q) => new RegExp(q + "(?:[^" + q + "\\\\\\n]|\\\\.)*(?:" + q + "|$)", "y");
+    function scan(t, rules, word) {
+        const out = []; let i = 0, plain = "";
+        const push = (c, s) => { if (!s) return; if (!c) { plain += s; return; } if (plain) { out.push([null, plain]); plain = ""; } out.push([c, s]); };
+        while (i < t.length) {
+            let hit = false;
+            for (const [re, cls] of rules) {
+                re.lastIndex = i;
+                const m = re.exec(t);
+                if (m && m[0].length) { push(typeof cls === "function" ? cls(m[0], t, i + m[0].length) : cls, m[0]); i += m[0].length; hit = true; break; }
+            }
+            if (hit) continue;
+            const wm = /[A-Za-z_$][\w$-]*|\s+|./y; wm.lastIndex = i;
+            const w = wm.exec(t)[0];
+            push(word ? word(w, t, i + w.length) : null, w); i += w.length;
+        }
+        if (plain) out.push([null, plain]);
+        return out;
+    }
+    const num = [/(?:0x[\da-fA-F]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)\b/y, "hljs-number"];
+    const nextIs = (t, j, re) => { const r = new RegExp("\\s*" + re.source, "y"); r.lastIndex = j; return r.test(t); };
+    const kw = (set, b, opts) => (w, t, j) => {
+        const k = opts && opts.ci ? w.toLowerCase() : w;
+        if (set.has(k)) return "hljs-keyword";
+        if (KW.lit.has(w)) return "hljs-literal";
+        if (b && b.has(w)) return "hljs-built_in";
+        if (/^[A-Za-z_$][\w$]*$/.test(w) && nextIs(t, j, /\(/)) return "hljs-title function_";
+        return null;
+    };
+    const T = {};
+    T.json = (t) => scan(t, [[/"(?:[^"\\\n]|\\.)*"?/y, (s, x, j) => (nextIs(x, j, /:/) ? "hljs-attr" : "hljs-string")], [/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y, "hljs-number"], [/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y, "hljs-comment"]],
+        (w) => (w === "true" || w === "false" || w === "null" ? "hljs-literal" : null));
+    T.py = (t) => scan(t, [[/#[^\n]*/y, "hljs-comment"], [/[rRbBuUfF]{0,2}("""|''')[\s\S]*?(?:\1|$)/y, "hljs-string"], [/[rRbBuUfF]{0,2}(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)/y, "hljs-string"], [/@[\w.]+/y, "hljs-meta"], num],
+        (w, t, j) => { if (/^(?:def|class)$/.test(w)) return "hljs-keyword"; return kw(KW.py, KW.pyB)(w, t, j); });
+    T.js = (t) => scan(t, [[/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y, "hljs-comment"], [STR('"'), "hljs-string"], [STR("'"), "hljs-string"], [/`(?:[^`\\]|\\[\s\S])*`?/y, "hljs-string"], num], kw(KW.js, KW.jsB));
+    T.clike = (t) => scan(t, [[/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y, "hljs-comment"], [/^\s*#\s*\w+[^\n]*/my, "hljs-meta"], [STR('"'), "hljs-string"], [/'(?:[^'\\\n]|\\.){0,8}'/y, "hljs-string"], [/`[^`]*`?/y, "hljs-string"], num], kw(KW.clike, null));
+    T.sql = (t) => scan(t, [[/--[^\n]*|#[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y, "hljs-comment"], [/'(?:[^']|'')*'?/y, "hljs-string"], [/"(?:[^"])*"?|`[^`]*`?/y, "hljs-variable"], num], kw(KW.sql, null, { ci: true }));
+    T.shell = (t) => {
+        let start = true;
+        return scan(t, [[/(?:^|\s)#[^\n]*/y, (s) => (/^\s*#!/.test(s) ? "hljs-meta" : "hljs-comment")], [/"(?:[^"\\]|\\[\s\S])*"?/y, "hljs-string"], [/'[^']*'?/y, "hljs-string"], [/\$\{[^}\n]*\}?|\$\(|\$[\w@#?*!$-]+/y, "hljs-variable"],
+            [/(?:^|\n)[ \t]*(?:[\w.-]+@[\w.-]+:[^\n$#]*[$#]|[$#❯>%])(?=[ \t])/y, () => { start = true; return "hljs-meta"; }], [/\s--?[A-Za-z][\w-]*/y, "hljs-attr"], num],
+            (w) => { if (/\n/.test(w)) { start = true; return null; } if (/^\s+$/.test(w)) return null; if (w === "|" || w === ";" || w === "&") { start = true; return null; }
+                const first = start; start = false; if (KW.shell.has(w)) { start = true; return "hljs-keyword"; } if (first && KW.shellB.has(w)) { if (/^(?:sudo|doas|time|nohup)$/.test(w)) start = true; return "hljs-built_in"; } return null; });
+    };
+    T.ps = (t) => scan(t, [[/<#[\s\S]*?(?:#>|$)/y, "hljs-comment"], [/#[^\n]*/y, "hljs-comment"], [/"(?:[^"`]|`[\s\S])*"?/y, "hljs-string"], [/'(?:[^']|'')*'?/y, "hljs-string"], [/\$(?:\{[^}]*\}?|[\w:]+)/y, "hljs-variable"], [/\[[\w.]+\]/y, "hljs-type"], [/-[A-Za-z]\w*/y, "hljs-attr"], [/\b[A-Z][a-z]+-[A-Z][A-Za-z]+\b/y, "hljs-built_in"], num],
+        (w) => (KW.ps.has(w.toLowerCase()) ? "hljs-keyword" : null));
+    T.yaml = (t) => scan(t, [[/#[^\n]*/y, "hljs-comment"], [/(?:^|\n)[ \t]*(?:- +)?[\w.$/-]+(?=:(?:[ \t]|$|\n))/y, "hljs-attr"], [/"(?:[^"\\\n]|\\.)*"?|'(?:[^'\n]|'')*'?/y, "hljs-string"], [/[&*][\w-]+|!!?\w+/y, "hljs-meta"], [/^---$|^\.\.\.$/my, "hljs-meta"], num],
+        (w) => (KW.yaml.has(w.toLowerCase()) ? "hljs-literal" : null));
+    T.ini = (t) => scan(t, [[/(?:^|\n)[ \t]*[;#][^\n]*/y, "hljs-comment"], [/(?:^|\n)[ \t]*\[[^\]\n]*\]?/y, "hljs-section"], [/(?:^|\n)[ \t]*[\w.$-]+(?=[ \t]*[=:])/y, "hljs-attr"], [/"(?:[^"\\\n]|\\.)*"?|'[^'\n]*'?/y, "hljs-string"], num], (w) => (KW.lit.has(w) ? "hljs-literal" : null));
+    T.xml = (t) => scan(t, [[/<!--[\s\S]*?(?:-->|$)/y, "hljs-comment"], [/<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/y, "hljs-string"], [/<[!?][^>]*>?/y, "hljs-meta"], [/<\/?[\w:.-]+/y, "hljs-name"], [/\/?>/y, "hljs-name"], [/[\w:.-]+(?==)/y, "hljs-attr"], [/"[^"]*"?|'[^']*'?/y, "hljs-string"], [/&[#\w]+;/y, "hljs-symbol"]]);
+    T.diff = (t) => (t.match(/[^\n]*\n|[^\n]+/g) || []).map((l) => [/^\+/.test(l) ? "hljs-addition" : /^-/.test(l) ? "hljs-deletion" : /^@@/.test(l) ? "hljs-meta" : null, l]);
+    T.form = (t) => scan(t, [[/[^=&\s]+(?==)/y, "hljs-attr"], [/[=&]/y, "hljs-meta"], [/[^=&\s]+/y, "hljs-string"]]);
+    // HTTP: start line, headers, a blank line, then the body coloured as what Content-Type says (or as it looks).
+    // Several messages in one block (a request, then its response) each start over. Chunked sizes and multipart
+    // boundaries get their own colour. CRLF line ends are kept as they are.
+    T.http = (t) => {
+        const out = [], lines = t.match(/[^\n]*\n|[^\n]+/g) || [];
+        let st = "start", type = "", chunked = false, boundary = "", body = "";
+        const flush = () => {
+            if (!body) return;
+            const ct = type.toLowerCase();
+            let lang = /json/.test(ct) ? "json" : /xml|html/.test(ct) ? "xml" : /x-www-form-urlencoded/.test(ct) ? "form" : /javascript/.test(ct) ? "js" : /yaml/.test(ct) ? "yaml" : null;
+            if (!lang) lang = guess(body)[0];
+            if (boundary || chunked) {
+                (body.match(/[^\n]*\n|[^\n]+/g) || []).forEach((l) => {
+                    const s = l.replace(/\r?\n$/, "");
+                    if (boundary && (s === "--" + boundary || s === "--" + boundary + "--")) out.push(["hljs-meta", l]);
+                    else if (boundary && /^[\w-]+:\s/.test(s)) { const c = s.indexOf(":"); out.push(["hljs-attr", l.slice(0, c)], [null, ":"], ["hljs-string", l.slice(c + 1)]); }
+                    else if (chunked && /^[\da-fA-F]+(?:;.*)?$/.test(s)) out.push(["hljs-number", l]);
+                    else out.push(...(T[lang] && lang !== "http" ? T[lang](l) : [[null, l]]));
+                });
+            } else out.push(...(lang && lang !== "http" && T[lang] ? T[lang](body) : [[null, body]]));
+            body = "";
+        };
+        for (const l of lines) {
+            const s = l.replace(/\r?\n$/, "");
+            if (st !== "head" && HTTP_START.test(s)) {
+                flush(); st = "head"; type = ""; chunked = false; boundary = "";
+                const m = s.match(/^(\S+)(\s+)(\S+)(.*)$/);
+                if (/^HTTP\//.test(s)) { const r = s.match(/^(HTTP\/[\d.]+)(\s+)(\d{3})(.*)$/); out.push(["hljs-meta", r[1]], [null, r[2]], ["hljs-number", r[3]], ["hljs-string", r[4]]); }
+                else out.push(["hljs-keyword", m[1]], [null, m[2]], ["hljs-string", m[3]], ["hljs-meta", m[4]]);
+                out.push([null, l.slice(s.length)]);
+                continue;
+            }
+            if (st === "head") {
+                if (!s.trim()) { st = "body"; out.push([null, l]); continue; }
+                const c = s.indexOf(":");
+                if (c > 0 && /^[\w-]+$/.test(s.slice(0, c))) {
+                    const name = s.slice(0, c), val = s.slice(c + 1);
+                    if (/^content-type$/i.test(name)) { type = val; const b = val.match(/boundary=("?)([^";]+)\1/i); if (b) boundary = b[2]; }
+                    if (/^transfer-encoding$/i.test(name) && /chunked/i.test(val)) chunked = true;
+                    out.push(["hljs-attr", name], [null, ":"], ["hljs-string", val + l.slice(s.length)]);
+                } else out.push([null, l]);
+                continue;
+            }
+            if (st === "start") { out.push([null, l]); continue; }
+            body += l;
+        }
+        flush();
+        return out;
+    };
+    const MAX = 200000;
+    // Colours one <code> or <pre> element in place. lang: its label ("" for none). Returns the language used, or ""
+    function colorEl(el, lang) {
+        const text = el.textContent;
+        if (!text || text.length > MAX) return "";
+        let l = (lang || "").toLowerCase().replace(/^language-/, "");
+        let kind = LANG[l] || "";
+        const plainLabel = !l || PLAIN.has(l) || !kind;
+        if (HTTP_START.test(firstLine(text)) && kind !== "http") kind = "http"; // an HTTP message, whatever its label says
+        else if (plainLabel) { const [g, strong] = guess(text); if (!g || (l && PLAIN.has(l) && !strong)) return ""; kind = g; }
+        if (!T[kind]) return "";
+        let toks;
+        try { toks = T[kind](text); } catch (e) { return ""; }
+        if (toks.map((x) => x[1]).join("") !== text) return ""; // never change what the block says
+        const frag = document.createDocumentFragment();
+        let c = null, buf = "";
+        const put = () => { if (!buf) return; if (c) { const sp = document.createElement("span"); sp.className = c; sp.textContent = buf; frag.appendChild(sp); } else frag.appendChild(document.createTextNode(buf)); buf = ""; };
+        toks.forEach(([k, s]) => { if (k !== c) { put(); c = k; } buf += s; });
+        put();
+        el.textContent = "";
+        el.appendChild(frag);
+        el.classList.add("cx");
+        el.dataset.cx = kind;
+        return kind;
+    }
+    const labelOf = (el) => { const m = (el.className || "").match(/(?:^|\s)language-([\w#+.-]+)/); return m ? m[1] : ""; };
+    // Book and post code blocks: only those the build left plain, and HTTP messages it coloured as something else
+    function colorBlocks(scope) {
+        const list = [...(scope || document).querySelectorAll("pre > code")].filter((c) => !c.classList.contains("cx"));
+        let i = 0;
+        const step = () => {
+            const end = Math.min(list.length, i + 25);
+            for (; i < end; i++) {
+                const c = list[i], lang = labelOf(c);
+                if (/^(?:markmap|terminal|mermaid)$/.test(lang)) continue;
+                const coloured = !!c.querySelector("span");
+                if (coloured && !(lang !== "http" && HTTP_START.test(firstLine(c.textContent)))) continue;
+                colorEl(c, lang);
+            }
+            if (i < list.length) setTimeout(step, 16);
+        };
+        step();
+    }
+    return { colorEl, colorBlocks, guess, tokens: (t, k) => (T[k] ? T[k](t) : [[null, t]]) };
+})();
+window.__codeColor = codeColor;
+
 function enhanceProse(scope) {
+    codeColor.colorBlocks(scope);
     // Copy buttons on code blocks
     scope.querySelectorAll(".prose pre").forEach((pre) => {
         const code = pre.querySelector("code");
@@ -2990,6 +3201,7 @@ ${opt.fixed ? "" : `<label class="lib-sort cs-scope"><span class="sr-only">Noteb
                 tools.hidden = true;
                 items().forEach((it) => it.snippets.forEach((s) => { if (match(s.code + " " + s.lang + " " + (s.d || "") + " " + whereOf(it, s, true))) shown.push({ it, x: s }); }));
                 list.innerHTML = shown.map((r, i) => `<div class="cs-snip"><div class="cs-snip__head"><span class="cs-lang">${esc(r.x.lang)}</span>${from(r.it, r.x)}<button type="button" class="cs-copy" data-i="${i}" aria-label="Copy code">Copy</button></div>${r.x.d ? `<p class="cs-desc cs-desc--snip">${esc(r.x.d)}</p>` : ""}<pre><code>${fill(r.x.code).html}</code></pre></div>`).join("");
+                list.querySelectorAll(".cs-snip pre > code").forEach((c, i) => { if (!c.children.length && shown[i]) codeColor.colorEl(c, shown[i].x.lang); }); // blocks with a filled-in placeholder stay plain
                 empty.textContent = data.items.some((i) => i.snippets.length) ? "No code block matches." : "No other code blocks yet. Python, YAML, SQL and the like show up here.";
             }
             empty.hidden = shown.length > 0;
@@ -3247,7 +3459,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         let list = null;
         mdBlocks(t).forEach((b) => {
             if (b.k !== "li") list = null;
-            if (b.code != null) { const pre = document.createElement("pre"); pre.textContent = b.code; host.appendChild(pre); return; }
+            if (b.code != null) { const pre = document.createElement("pre"); pre.textContent = b.code; codeColor.colorEl(pre, b.lang); host.appendChild(pre); return; }
             if (b.table) { const w = document.createElement("div"); w.className = "md-tw"; w.appendChild(mdTable(b)); host.appendChild(w); return; }
             if (b.k === "li") {
                 const want = b.mark === "\u2022" ? "UL" : "OL";
@@ -4889,7 +5101,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                         pre.tabIndex = 0;
                         pre.setAttribute("role", "button");
                         pre.setAttribute("aria-pressed", String(aiPick.has(k)));
-                        if (blk.table) pre.appendChild(mdTable(blk)); else pre.textContent = blk.code;
+                        if (blk.table) pre.appendChild(mdTable(blk)); else { pre.textContent = blk.code; codeColor.colorEl(pre, blk.lang); }
                         sec.appendChild(pre);
                         return;
                     }
@@ -6292,6 +6504,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             bar.style.width = (100 * i) / deck.length + "%";
             const lc = p && p.l >= LEECH;
             body.innerHTML = `<p class="fc__where"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span> ${esc(c.where)}${reviewed(c) ? "" : ' <span class="fc__new">New</span>'}${lc ? ' <span class="fc__leech" title="You keep missing this one: try a mnemonic or suspend it">Leech</span>' : ""}</p><div class="fc__q">${c.q}</div>${shown ? `<div class="fc__a prose">${c.a || "<p>(No answer written.)</p>"}</div>` : ""}`;
+            body.querySelectorAll("pre > code").forEach((x) => { if (!x.children.length) codeColor.colorEl(x, c.k === "cmd" ? "shell" : ""); });
             if (shown) {
                 const ch = choices(p && p.t ? p : null, Date.now(), set);
                 foot.innerHTML = `<div class="fc__rate">${ch.map((o) => `<button type="button" class="btn fc__r${o.g}" data-do="r${o.g}"><span>${["Again", "Hard", "Good", "Easy"][o.g - 1]} <kbd>${o.g}</kbd></span><small>${fmtIv(o.days)}</small></button>`).join("")}</div><div class="fc__tools"><button type="button" class="cs-linkbtn" data-do="notes">Open in notes ↗ <kbd>O</kbd></button><button type="button" class="cs-linkbtn" data-do="suspend">Suspend <kbd>S</kbd></button>${undo ? '<button type="button" class="cs-linkbtn" data-do="undo">Undo <kbd>Z</kbd></button>' : ""}</div>`;

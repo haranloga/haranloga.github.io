@@ -185,6 +185,8 @@ In templates, never write `%>` inside a `<% %>` block, even in a comment or rege
 
 ## Code Blocks
 
+In the browser, `codeColor` (top of `components.js`, `window.__codeColor`) colours what the build left plain: blocks with no or an unknown language (it guesses from the text; a `text`/`output` label is coloured only when it is plainly HTTP, JSON or XML), any block whose first line is an HTTP request or status line (whatever its label: start line, headers, then the body as its Content-Type says, chunked sizes, multipart boundaries, several messages in one block), Ask AI answers, notes, the cheat sheet and flashcards. It builds spans with textContent only and checks the text is unchanged; blocks over 200 KB, `terminal`, `markmap` and blocks already coloured by the build are left alone. Light-theme colours for code on the page colour are at the end of `elements.css`.
+
 Every fenced code block needs a language, and `scripts/check-code-blocks.cjs` enforces the rules below. It runs before every deploy and every commit (`.githooks/pre-commit`; enable once per clone with `git config core.hooksPath .githooks`). Run it yourself after writing a post: `node scripts/check-code-blocks.cjs`.
 
 - Terminal sessions (prompt, command, output): ```` ```terminal ````. The post must load the highlighter in its header: `require(path.resolve(path.dirname(inputPath), "../../_partials/hljs-terminal.js"));`

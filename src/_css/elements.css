@@ -4602,3 +4602,14 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 
 /* Flashcards on a library card: deck size, and how many are due now */
 .lib-fc .lib-fc__due { color: var(--diff-medium); font-weight: 600; }
+
+/* Code coloured in the browser (codeColor in components.js) inside Ask AI answers and notes, which sit on the
+   page colour rather than the dark code background: a darker set of the same colours in the light theme */
+:root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-keyword, .hljs-operator) { color: #a626a4; }
+:root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-string, .hljs-addition, .hljs-regexp) { color: #2e7d32; }
+:root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-number, .hljs-attr, .hljs-variable, .hljs-type, .hljs-template-variable) { color: #b0570a; }
+:root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-comment, .hljs-quote) { color: #6a737d; }
+:root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-literal) { color: #0e7490; }
+:root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-built_in, .hljs-title) { color: #9a6700; }
+:root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-meta, .hljs-section, .hljs-symbol, .hljs-link) { color: #0b5fd9; }
+:root:not([data-theme="dark"]) :is(.ai-code, .hl-ai pre, .ai-live pre, .cs-snip pre, .fc pre) :is(.hljs-name, .hljs-deletion, .hljs-selector-tag) { color: #c62828; }

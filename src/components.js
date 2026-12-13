@@ -3007,6 +3007,23 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
 <div class="bk-hls" hidden></div>
 <p class="bk-reset"><button type="button" class="cs-linkbtn" data-reset-book>Reset reading progress</button></p>`;
         wrap.querySelector("code.language-markmap").textContent = mapText;
+        // Practice books (NeetCode): the intro's "How to use ..." and "Topics" parts
+        // and the Topics count are left out, and the book map goes to the bottom
+        const practice = /^neetcode/.test(book);
+        if (practice) {
+            const drop = /^\s*(how to use\b|topics?\s*(covered|list|:)?\s*$|problem tracker\s*$)/i;
+            [...overview.querySelectorAll("h2, h3, h4")].forEach((h) => {
+                if (!overview.contains(h) || !drop.test(h.textContent)) return;
+                const lvl = +h.tagName[1];
+                let n = h.nextElementSibling;
+                while (n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl)) { const x = n.nextElementSibling; n.remove(); n = x; }
+                h.remove();
+            });
+            const tp = [...wrap.querySelectorAll(".bk-stats > div")].find((d) => /^Topics$/.test((d.querySelector("span") || {}).textContent || ""));
+            if (tp) tp.remove();
+            const reset = wrap.querySelector(".bk-reset"), mh = wrap.querySelector(".bk-map") && wrap.querySelector(".bk-map").previousElementSibling;
+            if (reset && mh) [mh, wrap.querySelector(".bk-map"), wrap.querySelector(".bk-maplegend")].forEach((el) => el && reset.before(el));
+        }
         if (overview.textContent.trim() || overview.querySelector("img, pre, table")) wrap.querySelector(".bk-slot").replaceWith(overview);
         else wrap.querySelector(".bk-slot").remove();
         out.classList.remove("prose");
@@ -3098,7 +3115,6 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
         ob.addEventListener("click", () => {
             if (window.__offlineSave) window.__offlineSave(["/locked/" + book + "/"].concat(chs.map((c) => url(c)), ["/locked/", "/locked/cheatsheet/"]), ob, "book:" + book).then(() => setTimeout(offLabel, 4200));
         });
-        if (window.__nc) window.__nc.home(wrap, book, chs);
         visit(book);
         return null;
     }
@@ -4081,48 +4097,6 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     window.__nc = {
         is: (book) => NC_BOOK.test(String(book || "")),
         read: ncRead, record: ncRecord, forget: ncForget, lcUrl,
-        // The tracker on the book home
-        home(wrap, book, chs) {
-            if (!NC_BOOK.test(book) || !wrap || !chs.length) return;
-            const box = document.createElement("section");
-            box.className = "nc-track";
-            box.setAttribute("aria-label", "Problem tracker");
-            const anchor = wrap.querySelector(".bk-map");
-            (anchor && anchor.previousElementSibling ? anchor.previousElementSibling : wrap.lastElementChild).before(box);
-            let filter = safe(() => sessionStorage.getItem("nc-filter:" + book)) || "all";
-            const url = (c) => "/locked/" + book + "/" + c.slug + "/";
-            const draw = () => {
-                const st = ncRead(book).p, now = Date.now();
-                const solved = chs.filter((c) => st[c.slug] && st[c.slug].ok).length;
-                const due = chs.filter((c) => st[c.slug] && ncDue(st[c.slug], now));
-                const show = (c) => { const x = st[c.slug]; return filter === "todo" ? !(x && x.ok) : filter === "solved" ? !!(x && x.ok) : filter === "due" ? ncDue(x, now) : true; };
-                const groups = [];
-                chs.forEach((c) => { const g = c.group || "Problems"; let G = groups.find((x) => x.name === g); if (!G) groups.push((G = { name: g, list: [] })); G.list.push(c); });
-                const row = (c) => {
-                    const x = st[c.slug], ok = !!(x && x.ok), d = x && ncDue(x, now);
-                    return `<li class="nc-row${ok ? " is-ok" : ""}${d ? " is-due" : ""}"><button type="button" class="nc-tick" data-tick="${esc(c.slug)}" aria-pressed="${ok}" aria-label="${ok ? "Solved. Tap to clear" : "Mark solved"}: ${esc(c.title)}"></button><a class="nc-t" href="${esc(url(c))}">${esc(c.title)}</a>${x ? `<span class="nc-due" title="Last: ${esc(NC_RES[x.g])}, ${x.n} attempt${x.n === 1 ? "" : "s"}">${d ? "Re-solve today" : "Next " + ncWhen(x.due, now)}</span>` : ""}<a class="nc-lc" href="${esc(lcUrl(c.slug))}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(c.title)} on LeetCode">LeetCode</a></li>`;
-                };
-                box.innerHTML = `<div class="nc-head"><p class="bk-h">Problem tracker</p><p class="nc-sum"><b>${solved}</b> of ${chs.length} solved${due.length ? ` · <b>${due.length}</b> to re-solve today` : ""}</p></div>
-<div class="nc-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${chs.length}" aria-valuenow="${solved}" aria-label="Problems solved"><span style="width:${(100 * solved / chs.length).toFixed(1)}%"></span></div>
-<div class="nc-tools"><div class="nc-filters" role="group" aria-label="Show">${[["all", "All"], ["todo", "To do"], ["solved", "Solved"], ["due", "Re-solve (" + due.length + ")"]].map(([k, t]) => `<button type="button" class="lib-chip" data-f="${k}" aria-pressed="${filter === k}">${t}</button>`).join("")}</div>${due.length ? `<a class="lib-tool nc-go" href="${esc(url(due[0]))}">Start re-solving</a>` : ""}</div>
-<div class="nc-groups">${groups.map((G) => { const vis = G.list.filter(show); if (!vis.length) return ""; const s = G.list.filter((c) => st[c.slug] && st[c.slug].ok).length; return `<details class="nc-g"${filter !== "all" || G.list.some((c) => ncDue(st[c.slug], now)) ? " open" : ""}><summary><span class="nc-gname">${esc(G.name)}</span><span class="nc-gn">${s}/${G.list.length}</span><span class="nc-gbar"><span style="width:${(100 * s / G.list.length).toFixed(1)}%"></span></span></summary><ol class="nc-list">${vis.map(row).join("")}</ol></details>`; }).join("") || `<p class="nc-empty">${filter === "due" ? "Nothing to re-solve today." : filter === "solved" ? "None solved yet." : "All solved."}</p>`}</div>`;
-            };
-            draw();
-            box.addEventListener("click", (e) => {
-                const f = e.target.closest("[data-f]");
-                if (f) { filter = f.dataset.f; safe(() => sessionStorage.setItem("nc-filter:" + book, filter)); draw(); return; }
-                const t = e.target.closest("[data-tick]");
-                if (!t || !okSlug(t.dataset.tick)) return;
-                const x = ncRead(book).p[t.dataset.tick];
-                if (x && x.ok) { if (!window.confirm("Clear this problem's progress and re-solve schedule?")) return; ncForget(book, t.dataset.tick); }
-                else ncRecord(book, t.dataset.tick, 3);
-                const open = [...box.querySelectorAll("details[open] .nc-gname")].map((s) => s.textContent);
-                draw();
-                box.querySelectorAll("details").forEach((d) => { if (open.includes(d.querySelector(".nc-gname").textContent)) d.open = true; });
-                const again = box.querySelector(`[data-tick="${t.dataset.tick}"]`); if (again) again.focus({ preventScroll: true });
-            });
-            if (LS.watch) LS.watch((k) => { if (k === ncKey(book) && box.isConnected) draw(); }); // another tab or a sync
-        },
         // The bar under a problem's title: LeetCode, how it went, the next re-solve, hints and your approach
         chapter(main, book, c) {
             if (!NC_BOOK.test(book) || !main || !c) return;

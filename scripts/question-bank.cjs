@@ -691,7 +691,24 @@ function libraryKey(password) {
     return { key, salt };
 }
 // The page's data: every added question with what the page shows
+// The NeetCode books' problems, from their folder names (public anyway): "004-two-sum" in src/locked/neetcode-250 is
+// LeetCode's two-sum. A coding question that is one of them opens that page, so code and progress stay in one place.
+function neetcodeLinks() {
+    const base = lockedDir, map = new Map();
+    let books = [];
+    try { books = fs.readdirSync(base).filter((b) => /^neetcode[a-z0-9-]*$/.test(b)).sort(); } catch (e) { return map; }
+    for (const b of books) {
+        let dirs = [];
+        try { dirs = fs.readdirSync(path.join(base, b), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch (e) { continue; }
+        for (const d of dirs) { const m = d.match(/^\d+-([a-z0-9-]+)$/); if (m && !map.has(m[1])) map.set(m[1], "/locked/" + b + "/" + d + "/"); }
+    }
+    return map;
+}
+const lcSlugOf = (u) => (String(u || "").match(/^https:\/\/(?:www\.)?leetcode\.com\/problems\/([a-z0-9-]+)/) || [])[1] || "";
 function pageData(bank, led) {
+    const NC = neetcodeLinks();
+    // A LeetCode link names the problem in any round; a title alone only in Coding ("Design Twitter" is also a system design question)
+    const ncOf = (c, round) => NC.get(lcSlugOf(c.url)) || (round === "Coding" ? NC.get(String(c.title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")) : "") || undefined;
     const month = led.runs.length ? led.runs[led.runs.length - 1].month : "";
     const data = { v: 1, built: today(), month, source: bank.from, rounds: ROUND_ORDER, aiRounds: AI_ROUND_ORDER, sections: {}, left: {}, next: {}, runs: led.runs.map((r) => ({ m: r.month, d: r.date, src: r.source, a: Object.fromEntries(Object.entries(r.sections).map(([k, v]) => [k, v.added])) })), missing: {} };
     for (const section of ["main", "ai"]) {
@@ -717,6 +734,7 @@ function pageData(bank, led) {
                     const co = c.companies.filter((x) => !/^\u2605/.test(x)); // "★ Practice: ..." is not a company
                     qs.push({ i: o, t: c.title, r: round, k: c.kind, n: co.length ? Math.max(c.n, co.length) : 0, co: co.slice(0, 80), ro: c.roles, a: c.asked, f: c.freq, d: c.diff, u: c.url, ai: c.ai ? 1 : 0, m: L[o][2], o: pick ? 0 : rank, p: pos, x: pick ? 1 : 0,
                         g: c.pid !== o ? c.pid : undefined, // progress id, the same in both sections
+                        nc: ncOf(c, round), // the NeetCode book's page for this problem
                         al: (() => { const a = c.ids.filter((x) => x !== o && x !== c.pid).slice(0, 20); return a.length ? a : undefined; })() }); // older ids a mark may be under
                 } else if (o && L[o][0] === "removed") lf.removed++;
                 else {

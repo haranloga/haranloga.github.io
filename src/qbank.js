@@ -7,6 +7,13 @@
 // and role names never go through innerHTML. Your progress (practised, nailed,
 // starred) is kept by id in "qb:state" through LS, so backup and sync carry it.
 // Choices about the view (section, sort) are device-only, in "qb-prefs".
+//
+// Coding questions can be practised. One of your NeetCode book's problems opens
+// that book's page, so code, notes and re-solves stay in one place, and its
+// marks are shared both ways (the newer one shows). Any other coding question
+// opens a practice view here (#c=<section>/<id>) with the same code editor,
+// AI help and approach notes, from components.js (window.__nc.chapter with the
+// book name "questions"), saved under the question's progress id.
 (function () {
     "use strict";
 
@@ -53,6 +60,8 @@
     const fmt = (n) => Number(n || 0).toLocaleString("en-GB");
     const plural = (n, w, ws) => fmt(n) + " " + (n === 1 ? w : (ws || w + "s"));
     const okUrl = (u) => typeof u === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(u);
+    const NC_PATH = /^\/locked\/(neetcode[a-z0-9-]*)\/(\d+-[a-z0-9-]+)\/$/; // a NeetCode book's problem page
+    const LC_URL = /^https:\/\/(?:www\.)?leetcode\.com\/problems\/([a-z0-9-]+)/;
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     function monthName(s) {
         const m = /^(\d{4})-(\d{2})/.exec(String(s || ""));
@@ -86,6 +95,8 @@
             rank: +q.o || 0, // rank in the round's top list, 0 for a role pick
             pos: +q.p || 0, // place in the round's whole ranking, role picks included
             pick: !!q.x, // a role pick: shown when its role is picked
+            nc: typeof q.nc === "string" && NC_PATH.test(q.nc) ? q.nc : "", // the same problem in a NeetCode book
+            code: String(q.r) === "Coding" || LC_URL.test(String(q.u || "")) || (typeof q.nc === "string" && NC_PATH.test(q.nc)),
         };
     }
 
@@ -121,12 +132,33 @@
             if (from) { state.p[q.pid] = state.p[from].slice(); moved = true; }
         }
         if (moved) write(STATE_KEY, state);
-        const status = (id) => (state.p[id] && +state.p[id][0]) || 0;
+        // A NeetCode problem's own record (nc:<book>, kept by components.js): Not yet or With hints counts as practised,
+        // Solved or Easy as nailed. Whichever was marked last, here or there, is what shows.
+        const ncApi = () => (window.__nc && window.__nc.read && window.__nc.record ? window.__nc : null);
+        const ncCache = new Map();
+        function ncRec(q) {
+            const m = q.nc && NC_PATH.exec(q.nc), api = ncApi();
+            if (!m || !api) return null;
+            if (!ncCache.has(m[1])) { let p = {}; try { p = api.read(m[1]).p || {}; } catch (e) { /* unreadable */ } ncCache.set(m[1], p); }
+            const x = ncCache.get(m[1])[m[2]];
+            return x && Number.isFinite(+x.t) ? x : null;
+        }
+        // When the status (not the star) was last set here: [s, t, star, status time]; older entries have no status time
+        const markedAt = (e) => (e ? +e[3] || (+e[0] ? +e[1] || 0 : 0) : 0);
+        function statusOf(q) {
+            const e = state.p[q.pid], x = ncRec(q);
+            if (x && +x.t > markedAt(e)) return +x.g >= 3 ? 2 : 1;
+            return (e && +e[0]) || 0;
+        }
         const starred = (id) => !!(state.p[id] && state.p[id][2]);
-        function setStatus(id, s, star) {
-            const cur = state.p[id] || [0, 0, 0];
-            state.p[id] = [s == null ? +cur[0] || 0 : s, Date.now(), star == null ? (cur[2] ? 1 : 0) : (star ? 1 : 0)];
+        function setStatus(q, s, star) {
+            const cur = state.p[q.pid] || [0, 0, 0], now = Date.now();
+            state.p[q.pid] = [s == null ? +cur[0] || 0 : s, now, star == null ? (cur[2] ? 1 : 0) : (star ? 1 : 0), s == null ? markedAt(cur) : now];
             write(STATE_KEY, state);
+            // A mark here is an attempt in the NeetCode book too (With hints or Solved), so its page and re-solves agree.
+            // Taking a mark off here leaves the book's history alone.
+            const m = s && q.nc && NC_PATH.exec(q.nc), api = ncApi();
+            if (m && api) { try { api.record(m[1], m[2], s === 2 ? 3 : 2, now - 1); } catch (e) { /* not saved there */ } ncCache.delete(m[1]); }
         }
 
         const pref = readPref();
@@ -142,8 +174,13 @@
         };
         const savePref = () => writePref({ sec: view.sec, sort: view.sort });
 
-        // Routes: #s=<sec> (rounds), #t=<sec> (tracking), #r=<sec>/<round slug>
+        // Routes: #s=<sec> (rounds), #t=<sec> (tracking), #r=<sec>/<round slug>, #c=<sec>/<id> (practise a coding question)
         function route() {
+            const c = /^#c=(main|ai)\/([0-9a-f]{10})$/.exec(location.hash);
+            if (c) {
+                const q = qs[c[1]].find((x) => x.id === c[2]) || qs[c[1]].find((x) => x.pid === c[2]);
+                if (q && q.code) return { page: "practice", sec: c[1], q };
+            }
             const m = /^#(s|t|r)=(main|ai)(?:\/([a-z0-9-]+))?$/.exec(location.hash);
             if (!m) return { page: "home", sec: view.sec };
             const r = m[3] ? rounds[m[2]].find((x) => slug(x) === m[3]) : "";
@@ -158,7 +195,12 @@
         function draw() {
             const rt = route();
             if (rt.sec !== view.sec) { view.sec = rt.sec; view.role = ""; savePref(); }
+            ncCache.clear(); // a NeetCode page may have recorded a solve since
+            if (rt.page === "practice" && rt.q.nc) { location.replace(rt.q.nc); return; } // the NeetCode page is its home
+            if (rt.page === "practice" && practice && practice.q === rt.q && wrap.contains(practice.el)) { practice.marks(); return; }
+            leavePractice();
             wrap.textContent = "";
+            if (rt.page === "practice") { drawPractice(rt.q); return; }
             if (rt.page === "round") { if (view.at !== rt.round) { view.at = rt.round; view.rq = ""; } drawRound(rt.round); }
             else { drawHome(rt.page); }
         }
@@ -166,7 +208,7 @@
         // ── Shared pieces ──────────────────────────────────────────────────
         function counts(list) {
             let p = 0, n = 0;
-            list.forEach((q) => { const s = status(q.pid); if (s === 2) n++; else if (s === 1) p++; });
+            list.forEach((q) => { const s = statusOf(q); if (s === 2) n++; else if (s === 1) p++; });
             return { p, n, total: list.length };
         }
         function bar(c) {
@@ -196,8 +238,15 @@
         const wordsOf = (s) => s.toLowerCase().split(/\s+/).filter(Boolean);
 
         // ── A question ─────────────────────────────────────────────────────
+        const bookName = (path) => { const m = NC_PATH.exec(path); return m ? m[1].replace(/-/g, " ").replace(/^neetcode/, "NeetCode") : ""; };
+        function practiseLink(q) {
+            const icon = h("span", { "aria-hidden": "true", text: "</>" });
+            return q.nc
+                ? h("a", { class: "qb-act qb-act--code", href: q.nc, title: "Open it in " + bookName(q.nc) + ", with your code, notes and re-solves there" }, icon, " Practise")
+                : h("a", { class: "qb-act qb-act--code", href: "#c=" + q.sec + "/" + q.id, title: "Practise it in the code editor, with hints and AI help" }, icon, " Practise");
+        }
         function card(q, showRound, num) {
-            const s = status(q.pid);
+            const s = statusOf(q);
             const kind = KIND[q.kind];
             const top = h("div", { class: "qb-q__top" },
                 num ? h("span", { class: "qb-rank", title: view.role ? "Rank among " + view.role + " questions in " + q.round : "Rank in " + q.round, text: "#" + num }) : null,
@@ -233,23 +282,24 @@
 
             const mark = (val, label) => h("button", {
                 type: "button", class: "qb-act qb-act--" + label.toLowerCase(), "aria-pressed": String(s === val),
-                onclick: (e) => { setStatus(q.pid, status(q.pid) === val ? 0 : val); refreshCard(e.currentTarget.closest(".qb-q"), q, showRound, num); },
+                onclick: (e) => { setStatus(q, statusOf(q) === val ? 0 : val); refreshCard(e.currentTarget.closest(".qb-q"), q, showRound, num); },
             }, label);
             const star = h("button", {
                 type: "button", class: "qb-act qb-act--star", "aria-pressed": String(starred(q.pid)), "aria-label": starred(q.pid) ? "Unstar" : "Star", title: starred(q.pid) ? "Unstar" : "Star to come back to it",
-                onclick: (e) => { setStatus(q.pid, null, !starred(q.pid)); refreshCard(e.currentTarget.closest(".qb-q"), q, showRound, num); },
+                onclick: (e) => { setStatus(q, null, !starred(q.pid)); refreshCard(e.currentTarget.closest(".qb-q"), q, showRound, num); },
             }, "★");
             const copy = h("button", {
                 type: "button", class: "qb-act", title: "Copy the question",
                 onclick: () => { if (navigator.clipboard) navigator.clipboard.writeText(q.title).then(() => toast("Question copied"), () => toast("Copy did not work here")); },
             }, "Copy");
+            const code = q.code ? practiseLink(q) : null;
             const src = q.url ? h("a", { class: "qb-act qb-act--src", href: q.url, target: "_blank", rel: "noopener noreferrer", title: "Open where this question came from" }, "Source") : null;
 
             return h("li", { class: "qb-q" + (s === 2 ? " is-nailed" : s === 1 ? " is-practised" : ""), "data-id": q.id },
                 top,
                 h("p", { class: "qb-q__t", text: q.title }),
                 meta, coBox, roles,
-                h("div", { class: "qb-q__act" }, mark(1, "Practised"), mark(2, "Nailed"), star, copy, src));
+                h("div", { class: "qb-q__act" }, code, mark(1, "Practised"), mark(2, "Nailed"), star, copy, src));
         }
         function refreshCard(li, q, showRound, num) {
             if (!li) return;
@@ -257,6 +307,67 @@
             li.replaceWith(next);
             const tally = wrap.querySelector("[data-tally]");
             if (tally && tally.__update) tally.__update();
+        }
+
+        // ── Practise a coding question ─────────────────────────────────────
+        // The page holds the question as a "Question" section, so the editor's question drawer, its AI help and the notes
+        // you add from it all find it. Views are kept for the last few questions, so going back keeps the editor as it was.
+        let practice = null;
+        const kept = new Map(); // pid -> {el, bar, ce, marks}
+        function leavePractice() {
+            if (!practice) return;
+            const p = practice;
+            practice = null;
+            if (p.ce && p.ce.close) { try { p.ce.close(true); } catch (e) { /* already gone */ } }
+        }
+        function practiceMarks(q, box) {
+            const fill = () => {
+                const s = statusOf(q);
+                box.textContent = "";
+                const mark = (val, label) => h("button", {
+                    type: "button", class: "qb-act qb-act--" + label.toLowerCase(), "aria-pressed": String(s === val),
+                    onclick: () => { setStatus(q, statusOf(q) === val ? 0 : val); fill(); },
+                }, label);
+                add(box, [mark(1, "Practised"), mark(2, "Nailed"), h("button", {
+                    type: "button", class: "qb-act qb-act--star", "aria-pressed": String(starred(q.pid)), "aria-label": starred(q.pid) ? "Unstar" : "Star", title: starred(q.pid) ? "Unstar" : "Star to come back to it",
+                    onclick: () => { setStatus(q, null, !starred(q.pid)); fill(); },
+                }, "★")]);
+            };
+            fill();
+            return fill;
+        }
+        function drawPractice(q) {
+            wrap.appendChild(h("nav", { class: "qb-crumbs", "aria-label": "Question bank" },
+                h("a", { href: "#r=" + q.sec + "/" + slug(q.round), text: "← " + q.round }),
+                h("span", { class: "qb-crumbs__pn" }, h("a", { href: "#s=" + q.sec, text: SECTIONS[q.sec] }))));
+            let k = kept.get(q.pid);
+            if (!k) {
+                const el = h("div", { class: "qb-pr prose" });
+                el.appendChild(h("h1", { class: "qb-pr__t", text: q.title }));
+                const marks = h("div", { class: "qb-pr__marks", role: "group", "aria-label": "Your progress" });
+                el.appendChild(h("h2", { id: "question", text: "Question" }));
+                el.appendChild(h("p", { text: q.title }));
+                const lc = LC_URL.exec(q.url);
+                const facts = [
+                    q.diff ? "Difficulty: " + q.diff + "." : "",
+                    lc ? "LeetCode problem: " + lc[1] + "." : "",
+                    q.n ? "Asked at " + plural(q.n, "company", "companies") + (monthName(q.asked) ? ", last in " + monthName(q.asked) : "") + "." : "",
+                    q.roles.length ? "Roles: " + q.roles.join(", ") + "." : "",
+                ].filter(Boolean);
+                if (facts.length) el.appendChild(h("p", { class: "qb-pr__facts", text: facts.join(" ") }));
+                el.appendChild(h("h2", { id: "my-work", text: "Your work" }));
+                el.appendChild(h("p", { class: "qb-note", text: "Your code, approach and the notes you add from the AI help are saved with this question, on every device you sync." }));
+                const r = window.__nc && window.__nc.chapter ? window.__nc.chapter(el, "questions", { slug: q.pid, title: q.title }, { practice: true, link: q.url }) : null;
+                if (r && r.bar) r.bar.after(marks); else el.querySelector("h1").after(marks);
+                if (!r || !r.ce) el.insertBefore(h("p", { class: "qb-note", text: "The code editor opens once the library is unlocked. Reload the page if it doesn't show." }), marks.nextSibling);
+                k = { el, ce: r && r.ce, marks: practiceMarks(q, marks) };
+                kept.set(q.pid, k);
+                // Keep the last six; an older one is closed for good (what it holds is saved)
+                if (kept.size > 6) { const [old, o] = kept.entries().next().value; kept.delete(old); if (o.ce && o.ce.wipe) { try { o.ce.wipe(); } catch (e) { /* gone */ } } }
+            } else { k.marks(); kept.delete(q.pid); kept.set(q.pid, k); } // most recent last
+            wrap.appendChild(k.el);
+            practice = { q, el: k.el, ce: k.ce, marks: k.marks };
+            if (k.ce && k.ce.open) k.ce.open(true);
         }
 
         // ── Home: rounds or tracking ───────────────────────────────────────
@@ -382,9 +493,9 @@
                 const words = wordsOf(view.rq);
                 let shown = all.filter((q) => (view.role ? q.roles.includes(view.role) : !q.pick) && (!view.onlyNew || isNew(q)) && matches(q, words) && (
                     view.status === "all" ||
-                    (view.status === "todo" && !status(q.pid)) ||
-                    (view.status === "practised" && status(q.pid) === 1) ||
-                    (view.status === "nailed" && status(q.pid) === 2) ||
+                    (view.status === "todo" && !statusOf(q)) ||
+                    (view.status === "practised" && statusOf(q) === 1) ||
+                    (view.status === "nailed" && statusOf(q) === 2) ||
                     (view.status === "starred" && starred(q.pid))));
                 const by = {
                     best: (a, b) => a.pos - b.pos,
@@ -465,14 +576,15 @@
         }
 
         const onHash = () => {
-            if (!wrap.isConnected) { window.removeEventListener("hashchange", onHash); return; }
-            if (/^#(s|t|r)=|^$/.test(location.hash)) { draw(); window.scrollTo(0, 0); }
+            if (!wrap.isConnected) { window.removeEventListener("hashchange", onHash); leavePractice(); return; }
+            if (/^#(s|t|r|c)=|^$/.test(location.hash)) { draw(); window.scrollTo(0, 0); }
         };
         window.addEventListener("hashchange", onHash);
         // Progress changed in another tab or by sync: redraw the numbers and cards
         if (typeof LS !== "undefined" && LS && LS.watch) {
             const unw = LS.watch((k, remote) => {
                 if (!wrap.isConnected) { if (unw) unw(); return; }
+                if (/^nc:/.test(k)) { ncCache.clear(); if (remote && !wrap.contains(document.activeElement)) draw(); return; }
                 if (k !== STATE_KEY || !remote) return;
                 const s = read(STATE_KEY, null);
                 if (s && s.p) { state = s; if (!wrap.contains(document.activeElement) || document.activeElement === document.body) draw(); }

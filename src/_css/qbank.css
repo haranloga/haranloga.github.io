@@ -84,6 +84,15 @@ button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
 [data-theme="dark"] .qb-act--practised[aria-pressed="true"], [data-theme="dark"] .qb-act--nailed[aria-pressed="true"] { color: #111 !important; }
 .qb-act--star[aria-pressed="true"] { color: var(--diff-medium) !important; border-color: var(--diff-medium); }
 .qb-act--src { margin-left: auto; }
+.qb-act--code { gap: 0.35rem; color: var(--accent) !important; border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); font-weight: 600; }
+.qb-act--code span { font-family: var(--font-mono, monospace); font-size: 0.85em; }
+.qb-act--code:hover { background: color-mix(in oklab, var(--accent) 10%, var(--bg)); }
+
+/* Practise a coding question (#c=<section>/<id>): the NeetCode problem bar and code editor from components.js */
+.qb-pr { margin-top: 0.75rem; }
+.qb-pr h1.qb-pr__t { margin: 0 0 0.75rem; font-family: var(--font-serif); font-size: 1.9rem; font-weight: 500; line-height: 1.2; }
+.qb-pr__marks { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: -0.6rem 0 1.25rem; }
+.qb-pr__facts { color: var(--fg-muted); font-size: var(--fs-sm); }
 
 .qb-badge { display: inline-flex; align-items: center; padding: 0.08rem 0.45rem; border-radius: var(--radius-xs); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.01em; background: var(--bg-hover); color: var(--fg-muted); }
 .qb-badge--R { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent); }
@@ -125,6 +134,7 @@ button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
     .qb-rounds { grid-template-columns: 1fr; }
     .qb-q { padding: 0.75rem 0.8rem 0.65rem; }
     .qb-act { min-height: var(--tap); }
+    .qb-pr h1.qb-pr__t { font-size: 1.55rem; }
     .qb-roles { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 0.3rem; scrollbar-width: thin; }
     .qb-toolbar__r { width: 100%; justify-content: space-between; }
     .qb-seg--status { width: 100%; }

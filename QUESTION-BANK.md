@@ -66,6 +66,15 @@ Score (higher first), in `analyse`:
 
 In the AI engineer section, and in the ML System Design and AI / LLM rounds, AI questions come first. Behavioural-sounding questions in technical rounds are moved to Behavioral (`BEHAV_RE`).
 
+## Practising coding questions
+
+Every coding question (the Coding round, or any question with a LeetCode link) has a **Practise** button.
+
+- **One of the NeetCode book's problems** opens that book's page, so the code, approach notes, AI chats and re-solve schedule stay in one place. `build` finds them from the folder names under `src/locked/neetcode*/` (`004-two-sum` is LeetCode's `two-sum`): by the question's LeetCode link in any round, or by its title in the Coding round only (a title like "Design Twitter" is also a system design question). The page path goes in the question's `nc` field, inside the encrypted page. Marks are shared both ways: Practised or Nailed here records With hints or Solved in the book (`nc:<book>`), and a re-solve recorded on the book's page shows here. Whichever was marked last wins. Taking a mark off here leaves the book's history alone.
+- **Any other coding question** opens a practice view on the same page (`#c=<section>/<id>`), built by `src/qbank.js` around the NeetCode tools in `components.js`: `window.__nc.chapter(main, "questions", {slug: <progress id>, title}, {practice: true, link})` gives the Code editor, Hint and My approach bar, and the same editor, AI help and notes. Saved code, chats and notes use the book name `questions` (`ncode:questions:<id>`, `ncchat:questions:<id>`, `ncnote:questions`), keyed by the progress id, so the same question in both sections shares them. Its marks are the question bank's own.
+
+The question text for the practice view is only the question's own title and facts from the encrypted page. Nothing about a question is committed outside it.
+
 ## Commands
 
 Run from the repository root.

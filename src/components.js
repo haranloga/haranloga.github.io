@@ -4135,6 +4135,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // here. Progress is nc:<book> ({v, p: {slug: {t, due, s, d, r, l, g, n, ok}}}, plain: slugs are public folder
     // names anyway). Approach notes are your own writing, so ncnote:<book> is encrypted like highlights.
     const NC_BOOK = /^neetcode/;
+    // The question bank's coding questions (/locked/questions/, src/qbank.js) use the same editor, hints and approach notes,
+    // kept per question under the book name "questions"; their marks are the question bank's own
+    const QB_BOOK = "questions";
+    const ncPractice = (b) => NC_BOOK.test(String(b || "")) || b === QB_BOOK;
+    // Where a problem's own page is: a NeetCode chapter, or the question bank's practice view
+    const ncPage = (book, slug) => (book === QB_BOOK ? "/locked/" + QB_BOOK + "/#c=" + slug : "/locked/" + book + "/" + slug + "/");
     const ncKey = (b) => "nc:" + b, ncNoteKey = (b) => "ncnote:" + b;
     const NC_RES = { 1: "Not yet", 2: "With hints", 3: "Solved", 4: "Easy" };
     function ncRead(book) {
@@ -4163,9 +4169,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     window.__nc = {
         is: (book) => NC_BOOK.test(String(book || "")),
         read: ncRead, record: ncRecord, forget: ncForget, lcUrl,
-        // The bar under a problem's title: LeetCode, how it went, the next re-solve, hints and your approach
-        chapter(main, book, c) {
-            if (!NC_BOOK.test(book) || !main || !c) return;
+        // The bar under a problem's title: LeetCode, how it went, the next re-solve, hints and your approach.
+        // opt.practice (the question bank, which keeps its own marks): no re-solve rating, and opt.link (or none) in place of
+        // LeetCode. Gives back {bar, ce} so the caller can open the editor.
+        chapter(main, book, c, opt) {
+            opt = opt || {};
+            if (!(opt.practice ? book === QB_BOOK : NC_BOOK.test(book)) || !main || !c) return null;
             const h1 = main.querySelector("h1");
             const bar = document.createElement("div");
             bar.className = "nc-pbar";
@@ -4173,14 +4182,16 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             (h1 || main.firstChild) ? (h1 ? h1.after(bar) : main.prepend(bar)) : main.appendChild(bar);
             const draw = () => {
                 const x = ncRead(book).p[c.slug], now = Date.now();
-                bar.innerHTML = `<div class="nc-pbar__row"><a class="lib-tool" href="${esc(lcUrl(c.slug))}" target="_blank" rel="noopener noreferrer">Open on LeetCode</a><button type="button" class="lib-tool" data-hint>Hint</button><button type="button" class="lib-tool" data-note aria-expanded="false">My approach</button></div>
-<div class="nc-pbar__rate" role="group" aria-label="How did it go?"><span class="nc-pbar__q">${x ? `${esc(NC_RES[x.g])} last time · ${ncDue(x, now) ? "re-solve today" : "next " + ncWhen(x.due, now)}` : "How did it go?"}</span>${[1, 2, 3, 4].map((g) => `<button type="button" class="nc-r nc-r${g}" data-g="${g}">${NC_RES[g]}</button>`).join("")}</div>
+                const link = opt.practice ? (/^https:\/\/[^\s"'<>]+$/.test(String(opt.link || "")) ? opt.link : "") : lcUrl(c.slug);
+                const linkName = /^https:\/\/(www\.)?leetcode\.com\//.test(link) ? "Open on LeetCode" : "Source";
+                bar.innerHTML = `<div class="nc-pbar__row">${link ? `<a class="lib-tool" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${linkName}</a>` : ""}<button type="button" class="lib-tool" data-hint>Hint</button><button type="button" class="lib-tool" data-note aria-expanded="false">My approach</button></div>
+${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How did it go?"><span class="nc-pbar__q">${x ? `${esc(NC_RES[x.g])} last time · ${ncDue(x, now) ? "re-solve today" : "next " + ncWhen(x.due, now)}` : "How did it go?"}</span>${[1, 2, 3, 4].map((g) => `<button type="button" class="nc-r nc-r${g}" data-g="${g}">${NC_RES[g]}</button>`).join("")}</div>`}
 <div class="nc-note" hidden><label class="ced__l" for="nc-a">Approach</label><textarea id="nc-a" rows="4" maxlength="4000" placeholder="The idea in your own words: pattern, key observation, edge cases"></textarea><div class="nc-note__row"><label>Time <input id="nc-tc" maxlength="40" placeholder="O(n)"></label><label>Space <input id="nc-sc" maxlength="40" placeholder="O(1)"></label></div><p class="nc-note__st" role="status" aria-live="polite"></p></div>`;
                 if (ce && ce.btn) bar.querySelector(".nc-pbar__row").prepend(ce.btn);
             };
             draw();
             // A re-solve recorded on another device (through sync) or in another tab: show it, unless the approach box is open here
-            const unw = LS.watch ? LS.watch((k, remote) => { if (!bar.isConnected) { if (unw) unw(); return; } if (remote && k === ncKey(book) && !bar.contains(document.activeElement) && (!bar.querySelector(".nc-note") || bar.querySelector(".nc-note").hidden)) draw(); }) : null;
+            const unw = opt.practice || !LS.watch ? null : LS.watch((k, remote) => { if (!bar.isConnected) { if (unw) unw(); return; } if (remote && k === ncKey(book) && !bar.contains(document.activeElement) && (!bar.querySelector(".nc-note") || bar.querySelector(".nc-note").hidden)) draw(); });
             ce = window.__ncCode ? window.__ncCode(main, book, c) : null;
             if (ce && ce.btn) bar.querySelector(".nc-pbar__row").prepend(ce.btn);
             let noteLoaded = false, tSave = 0;
@@ -4221,6 +4232,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                     if (on) bar.querySelector("#nc-a").focus({ preventScroll: true });
                 }
             });
+            return { bar, ce };
         },
         // How much is due, for the library card and the tab bar
         due: (book) => { const p = ncRead(book).p, now = Date.now(); return Object.values(p).filter((x) => ncDue(x, now)).length; },
@@ -4509,7 +4521,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     window.__code = { open: () => false, close: () => {}, langs: CE_LANGS, clean: ceClean, norm: ceNorm, parseNext: ceParseNext };
     let ceNow = null; // the open editor, if any
     window.__ncCode = (main, book, c) => {
-        if (!NC_BOOK.test(book) || !main || !c || !okSlug(c.slug)) return;
+        if (!ncPractice(book) || !main || !c || !okSlug(c.slug)) return;
         const key = ceKey(book, c.slug);
         const root = document.documentElement;
         let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null;
@@ -4518,10 +4530,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         // The problem on LeetCode and NeetCode: a link the page itself gives wins; LeetCode falls back to its usual address,
         // NeetCode shows only when the page links to it (its problem names differ from LeetCode's)
         const pageLink = (host) => { for (const l of main.querySelectorAll("a[href]")) { try { const u = new URL(l.href); if (u.protocol === "https:" && (u.hostname === host || u.hostname.endsWith("." + host)) && /\/(problems|solutions)\/[\w-]+/.test(u.pathname)) return u.origin + u.pathname; } catch (e) { /* not a link */ } } return ""; };
-        const lcLink = pageLink("leetcode.com") || lcUrl(c.slug);
+        const lcLink = pageLink("leetcode.com") || (book === QB_BOOK ? "" : lcUrl(c.slug)); // a bank question's id is no LeetCode name
         // NeetCode: the page's own link when it has one, otherwise NeetCode's write-up for the same LeetCode problem
         const lcSlug = (lcLink.match(/\/problems\/([\w-]+)/) || [])[1], ncLink = pageLink("neetcode.io") || (lcSlug ? "https://neetcode.io/solutions/" + lcSlug + "/" : "");
-        const extLinks = `<span class="ce-ext">${ncLink ? `<a class="ce-ib ce-ext__a" href="${esc(ncLink)}" target="_blank" rel="noopener noreferrer" aria-label="Open on NeetCode (new tab)" title="Open on NeetCode"><span class="ce-ext__b ce-ext__b--nc" aria-hidden="true">NC</span></a>` : ""}<a class="ce-ib ce-ext__a" href="${esc(lcLink)}" target="_blank" rel="noopener noreferrer" aria-label="Open on LeetCode (new tab)" title="Open on LeetCode"><span class="ce-ext__b ce-ext__b--lc" aria-hidden="true">LC</span></a></span>`;
+        const extLinks = `<span class="ce-ext">${ncLink ? `<a class="ce-ib ce-ext__a" href="${esc(ncLink)}" target="_blank" rel="noopener noreferrer" aria-label="Open on NeetCode (new tab)" title="Open on NeetCode"><span class="ce-ext__b ce-ext__b--nc" aria-hidden="true">NC</span></a>` : ""}${lcLink ? `<a class="ce-ib ce-ext__a" href="${esc(lcLink)}" target="_blank" rel="noopener noreferrer" aria-label="Open on LeetCode (new tab)" title="Open on LeetCode"><span class="ce-ext__b ce-ext__b--lc" aria-hidden="true">LC</span></a>` : ""}</span>`;
         // Symbol keys: characters every language uses, one tap each, in one row that scrolls sideways
         const CE_SYMS = [["(", "Open bracket"], [")", "Close bracket"], ["[", "Open square bracket"], ["]", "Close square bracket"], ["{", "Open brace"], ["}", "Close brace"], [":", "Colon"], [";", "Semicolon"], [",", "Comma"], [".", "Dot"], ["=", "Equals"], ["\"", "Double quote"], ["'", "Single quote"], ["<", "Less than"], [">", "Greater than"], ["+", "Plus"], ["-", "Minus"], ["*", "Star"], ["/", "Slash"], ["%", "Percent"], ["_", "Underscore"], ["!", "Exclamation mark"], ["&", "Ampersand"], ["|", "Bar"], ["#", "Hash"], ["?", "Question mark"], ["@", "At sign"], ["\\", "Backslash"], ["`", "Backtick"], ["~", "Tilde"], ["^", "Caret"], ["$", "Dollar"]];
         const symsOn = () => safe(() => localStorage.getItem("ce-syms")) !== "0";
@@ -6124,7 +6136,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const lib = await libData().catch(() => null);
         const names = new Map();
         if (lib) lib.notebooks.forEach((n) => { if (!n || !okSlug(n.slug)) return; names.set("/locked/" + n.slug + "/", String(n.title || n.slug)); (Array.isArray(n.chapters) ? n.chapters : []).forEach((c) => { if (c && okSlug(c.slug)) names.set("/locked/" + n.slug + "/" + c.slug + "/", String(n.title || n.slug) + " \u203a " + String(c.title || c.slug)); }); });
-        const nameOf = (p) => names.get(p) || p.replace(/^\/locked\//, "").replace(/\/$/, "").replace(/\//g, " \u203a ");
+        const nameOf = (p) => names.get(p) || (p.startsWith("/locked/" + QB_BOOK + "/#") ? "Question bank" : "") || p.replace(/^\/locked\//, "").replace(/\/$/, "").replace(/\//g, " \u203a ");
         const sheetOf = new Map();
         for (const k of LS.keys()) {
             if (!k.startsWith("rough:")) continue;
@@ -6140,14 +6152,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 ccClean(doc).forEach((c) => out.push({ kind: "Card", text: c.qt, note: c.at, page: c.where || "My cards", href: c.href || "" }));
             } else if (k.startsWith("ncnote:")) {
                 const book = k.slice(7), doc = await encSafe(k);
-                if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = "/locked/" + book + "/" + slug + "/"; const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); });
+                if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = ncPage(book, slug); const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); });
             } else if (k.startsWith("ncode:")) {
                 const m2 = k.match(/^ncode:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
-                if (doc) ceClean(doc).tabs.forEach((t) => { if (t.code.trim()) out.push({ kind: "Code", text: t.code.slice(0, 4000), note: (t.name || CE_LANGS[t.lang].name), page: nameOf("/locked/" + m2[1] + "/" + m2[2] + "/"), href: "/locked/" + m2[1] + "/" + m2[2] + "/" }); });
+                if (doc) ceClean(doc).tabs.forEach((t) => { if (t.code.trim()) out.push({ kind: "Code", text: t.code.slice(0, 4000), note: (t.name || CE_LANGS[t.lang].name), page: nameOf(ncPage(m2[1], m2[2])), href: ncPage(m2[1], m2[2]) }); });
             } else if (k.startsWith("ncchat:")) {
                 const m2 = k.match(/^ncchat:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
                 if (doc) {
-                    const p = "/locked/" + m2[1] + "/" + m2[2] + "/", x = chatClean(doc);
+                    const p = ncPage(m2[1], m2[2]), x = chatClean(doc);
                     x.pins.forEach((q) => { if (!q.del) out.push({ kind: "Note from AI", text: mdPlain(q.t), note: pinGroupName(q.k), page: nameOf(p), href: p }); });
                     Object.keys(x.ch).forEach((t) => chatLive(x, t).forEach((q) => { if (q.r === "a") out.push({ kind: "AI chat", text: mdPlain(q.t), note: t === "ask" ? "Ask" : CE_TASKS[t].label, page: nameOf(p), href: p }); }));
                 }

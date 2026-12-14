@@ -269,7 +269,7 @@ Highlights, reading progress, flashcard schedules, pins, exam timers and setting
 
 ## Interview question bank (/locked/questions/)
 
-Read [QUESTION-BANK.md](QUESTION-BANK.md) before touching it: the top questions per interview round from meganotes' company banks, with role filters, an AI engineer section, and a ledger of every decision (`question-bank/ledger.json`, ids only) so monthly updates never add a question twice. Script: `scripts/question-bank.cjs`. Page: `src/qbank.js` and `src/_css/qbank.css`, loaded by the `data-qbank` hook in `enhance()`; progress is `qb:state` (in `DATA`). The slug `questions` is reserved. Question text is committed only inside the encrypted page.
+Read [QUESTION-BANK.md](QUESTION-BANK.md) before touching it: the top questions per interview round from meganotes' company banks, with role filters, an AI engineer section, and a ledger of every decision (`question-bank/ledger.json`, ids only) so monthly updates never add a question twice. Script: `scripts/question-bank.cjs`. Page: `src/qbank.js` and `src/_css/qbank.css`, loaded by the `data-qbank` hook in `enhance()`; progress is `qb:state` (in `DATA`). The slug `questions` is reserved. Question text is committed only inside the encrypted page. Coding questions have a Practise button: a NeetCode book problem opens that book's page (marks shared both ways through `nc:<book>`), any other opens `#c=<section>/<id>` with the NeetCode editor tools under the book name `questions` (`window.__nc.chapter(..., {practice: true})`, `ncPractice`, `ncPage` in components.js).
 
 ## Glossary pop-ups (/locked/ only)
 

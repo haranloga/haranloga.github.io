@@ -1,6 +1,31 @@
 # Interview question bank
 
-This is the guide for the question bank page, `/locked/questions/`. If you are a Claude session that was asked to update the question bank and you know nothing else about it, this file is enough: read it top to bottom, then follow "Monthly update".
+This is the guide for the question bank page, `/locked/questions/`. It is written for any AI model or person who knows nothing else about it (Claude, Codex, Gemini, Copilot or anyone): this file is enough. Read "Start here", then the part for your task.
+
+## Start here
+
+**What it is.** A password-protected study page on the owner's public blog (haranloga.github.io, a static site built with blargh and deployed by GitHub Pages). It lists the best interview questions per round, taken from the owner's question banks in their private app **meganotes** (GitHub repo `haranloga/meganotes`). Some questions have a full study answer. Everything readable stays private: the page is encrypted, and the answers and the bank copy live only in the private meganotes repo.
+
+**What you need.** Write access to both repositories through `git` and `gh` (GitHub CLI), and Node.js. You never need the library password: GitHub locks the page (see "Locking on GitHub"). Never ask the owner for the password or a token, and never give them commands to run.
+
+**Which task?**
+
+| The owner says | Do this |
+| --- | --- |
+| Pastes a link `.../locked/questions/#q=<id>`, an id like `88926597d5`, or the page's **Copy request** text ("Question bank question <id> (<link>): "<question>". Write its full answer...") | "Writing or changing the answer to one question" |
+| "Write answers for the next rounds" or similar | The same, for each question they name or, if none, the round's first unanswered question (see "Which questions get answers first") |
+| "Update the interview question bank" | "Monthly update" |
+| "I was asked this in an interview, add it" (a custom role or a new question) | "Adding a question from a real interview" |
+| The page didn't update, or the Lock question bank run failed | "Locking on GitHub" |
+
+**The rules that matter most**
+
+1. Question text and answer text are never committed to haranloga.github.io except inside the encrypted page. Only ids, rounds, dates and hashes go into its git.
+2. Never rewrite an answer listed in `question-bank/answers.json` unless the owner asks for that exact question by id or link.
+3. No question twice: the same question in two rounds or sections is one question with one id and one progress mark.
+4. Only quality questions come in (see the quality bar in "Monthly update").
+5. Plain English, no em-dashes, in everything you write here.
+6. Never delete anything in meganotes that you didn't create (its own CLAUDE.md, rule 1).
 
 The owner's request, which this follows:
 
@@ -77,7 +102,7 @@ The question text for the practice view is only the question's own title and fac
 
 ## Full answers
 
-A question can have a full answer: tap it (Read answer, or the title) and it opens as a study page at `#a=<section>/<id>`, or just `#a=<id>`. The page has the interviewer's own wording first, then how to approach it, the answer with diagrams where they help, the spoken answer, follow-ups with answers, related questions, points that score extra and mistakes to avoid. Each part is a section that folds, with a sticky row of chips to jump between them, Test yourself (folds everything but the question), Ask AI and notes on any sentence (kept per answer under `/locked/questions/a/<id>/`), and the same Practised, Nailed and Star marks as the list.
+A question can have a full answer: tap it (Read answer, or the title) and it opens as a study page at `#q=<id>` (older links `#a=<id>` and `#a=<section>/<id>` still work). The page has the interviewer's own wording first, then how to approach it, the answer with diagrams where they help, the spoken answer, follow-ups with answers, related questions, points that score extra and mistakes to avoid. Each part is a section that folds, with a sticky row of chips to jump between them, Test yourself (folds everything but the question), Ask AI and notes on any sentence (kept per answer under `/locked/questions/a/<id>/`), and the same Practised, Nailed and Star marks as the list.
 
 ### Every question has its own link
 
@@ -103,7 +128,33 @@ The owner points at a question by its link (`/locked/questions/#q=<id>`, or the 
 3. Write or edit `question-bank-answers/<id>.md` in meganotes (on the branch the session may push to), then `node scripts/question-bank.cjs answers --from <that folder>` checks every file and records it in `answers.json`.
 4. Push meganotes, then commit `question-bank/answers.json` here and push it to `main`. That push starts the "Lock question bank" workflow, which fetches the answers and locks them in (see "Locking on GitHub"). Give the owner no commands to run.
 
-A question for a custom role, added later from a real interview, gets an id the same way once it is in the bank (`update`), and its answer is written as above.
+After the push, check the Lock question bank run (`gh api "repos/haranloga/haranloga.github.io/actions/workflows/lock-question-bank.yml/runs?per_page=1"`). Its log says how many full answers the page holds. Then tell the owner the answer is live (a reload shows it).
+
+### Which questions get answers first
+
+The owner asked for one answer per round first, in round order, starting with each round's top question, then the code editor's AI help, then more answers. `question-bank/answers.json` shows which rounds have one (its second field is the round). For a round with none, take its first question on the page (the ledger's `added` entries of that round, ranked as the page ranks them; `review` lists them in order). If the top question repeats one that already has an answer in another round (for example ML System Design's top question is the same fraud system as System Design's), take the next one and say why.
+
+### What a great answer looks like
+
+The owner studies from these, so each one is a complete lesson, not a summary:
+
+- **How the interviewer asks it**: the scenario exactly as an interviewer would say it in the room, with numbers, constraints and context, in a quote. Then two or three other phrasings, then "What they are really checking".
+- **How to approach it**: a timed plan (a table of minutes, step, what you say) and one `[!tip]` with the opening line that impresses.
+- **The answer**: numbered subsections, tables for comparisons, real commands, code or config where they make it concrete, `[!note]` and `[!warn]` callouts. Accurate and current: name real tools, standards and limits, and don't invent numbers.
+- **Diagrams** for System Design, Security Design, Threat Modeling, ML System Design, Incident Response, Troubleshooting, Decomposition and LLD, and anywhere a picture beats words. Put each where it helps (one for the whole system, more for the hard parts), not all at the end. Check that labels don't overlap: render it (see "Diagrams") and look at it.
+- **The spoken answer**: what to say out loud in two to three minutes, in the first person.
+- **Follow-up questions**: five or six that interviewers really ask next, each with a short, exact answer.
+- **Related questions**: copied word for word from the bank (`find "<words>"` shows the exact text), so the page links them.
+- **Cross-cutting points that score extra** and **Mistakes to avoid saying**: short bullets.
+- Behavioral and HR answers give a template and a clearly marked example. Never invent facts about the owner.
+
+### Adding a question from a real interview
+
+New questions enter only through meganotes, so ids and the dedupe stay right:
+
+1. The owner adds the question in meganotes: Interview prep, Company question bank, the company's card, with its round and role (**+ Role** adds a custom role, such as one they interviewed for). If the owner asks you to do it, use meganotes' own tools as its RUNBOOK describes (section 13, Company Question Bank), never by editing its data by hand.
+2. Once meganotes has made its next backup, follow "Monthly update" (it can run any day, not only monthly). The question comes in as a role pick for its role, or in the round's top list if it ranks there, and gets its id. If it is another wording of a question already on the page, it joins that question with `same`.
+3. If the owner wants its answer, write it as in "Writing or changing the answer to one question".
 
 ### The answer file
 
@@ -156,7 +207,7 @@ note 0,3 "A short note"
 - Colours: blue, green, orange, purple, red, teal, gray, pink, amber, indigo.
 - Icons: users user attacker analyst globe dns lb server app api gateway db cache queue stream worker storage cloud cdn lock shield key chart alert model graph vector function container doc log phone card rules search mail firewall dashboard clock flag layers bank lab code terminal network bug eye agent tool check x.
 
-A mistake in a diagram stops `answers` and `build` with the file and line.
+A mistake in a diagram stops `answers` and `build` with the file and line. To look at the diagrams before pushing, run `node scripts/qb-preview.cjs <answer.md>`: it writes one SVG per diagram and an HTML page showing them to `private/question-bank/preview/` (git-ignored). Fix overlapping labels and crossing lines by moving nodes (decimal rows and columns help), shortening `sub=` text, or dropping an edge in favour of a `note`.
 
 ## Commands
 

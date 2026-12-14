@@ -914,6 +914,44 @@ async function buildCmd() {
     console.log("  git push");
 }
 
-const CMDS = { fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, answers: answersCmd, snapshot: snapshotCmd, build: buildCmd };
+// A page to look at one full answer before it goes live, without the password: the answer as the real page draws it,
+// with the site's built CSS and src/qbank.js inlined, and buttons for light and dark. Needs a built site (blargh --in src
+// --out html) for the CSS. Writes private/question-bank/preview/<id>.page.html (git-ignored: it holds answer text).
+//   node scripts/question-bank.cjs preview <id> [--site html] [--out file]
+function previewCmd() {
+    const id = process.argv[3];
+    if (!/^[0-9a-f]{10}$/.test(id || "")) die("Usage: preview <10-character progress id> [--site html] [--out file]");
+    const site = path.resolve(opt("site") || path.join(root, "html"));
+    const css = ["style.css", "extras.css"].map((f) => path.join(site, f));
+    css.forEach((f) => { if (!fs.existsSync(f)) die("No " + f + ". Build the site first: blargh --in src --out html"); });
+    const bank = loadBank(), led = loadLedger();
+    const data = pageData(bank, led);
+    const dir = path.resolve(opt("answers") || ANS_DIR), file = path.join(dir, id + ".md");
+    if (!fs.existsSync(file)) die("No answer file " + file);
+    const a = require("./qb-answers.cjs").renderFile(file, root);
+    data.answers = { [id]: a };
+    // Only the answered question, so the page stays small
+    for (const sec of Object.keys(data.sections)) data.sections[sec] = data.sections[sec].filter((q) => q.g === id || q.i === id || (q.al || []).includes(id));
+    const strip = (t) => t.replace(/<\/(script|style)/gi, "<\\/$1");
+    const html = `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview: ${esc(a.q || id)}</title><meta name="claude:search" content="A preview of one full interview answer from a study question bank, with coloured sections, a try-it-first gate, follow-ups to reveal, key takeaways, a self-check quiz and illustrated system design diagrams. Buttons switch between light and dark."><style>${strip(css.map((f) => fs.readFileSync(f, "utf8")).join("\n"))}
+.pv-bar{position:fixed;right:12px;bottom:12px;z-index:900;display:flex;gap:6px}.pv-bar button{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-elev);color:var(--fg);font:600 14px Inter,sans-serif}
+.pv-toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:901;padding:10px 16px;border-radius:10px;background:var(--fg);color:var(--bg);font:14px Inter,sans-serif}</style></head>
+<body class="locked-app"><main class="container"><div id="qb"></div></main>
+<div class="pv-bar"><button type="button" data-th="light">Light</button><button type="button" data-th="dark">Dark</button></div>
+<script type="application/json" id="qbdata">${jsonTag(data)}</script>
+<script>window.__toast=function(m){var t=document.createElement("div");t.className="pv-toast";t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove()},2600)};
+document.querySelectorAll("[data-th]").forEach(function(b){b.onclick=function(){document.documentElement.setAttribute("data-theme",b.dataset.th)}});
+if(/[?&]dark/.test(location.search))document.documentElement.setAttribute("data-theme","dark");</script>
+<script>${strip(fs.readFileSync(path.join(root, "src", "qbank.js"), "utf8"))}</script>
+<script>if(!location.hash)location.hash="#q=${id}";window.__renderQuestions(document.getElementById("qb"),document.getElementById("qbdata").textContent,document.body);</script>
+</body></html>`;
+    const out = path.resolve(opt("out") || path.join(root, "private", "question-bank", "preview", id + ".page.html"));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, html);
+    console.log("Preview: " + out + " (" + (html.length / 1024).toFixed(0) + " KB). Open it in a browser; it holds answer text, so keep it out of git.");
+}
+
+const CMDS = { preview: previewCmd, fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, answers: answersCmd, snapshot: snapshotCmd, build: buildCmd };
 if (!CMDS[cmd]) die("Usage: node scripts/question-bank.cjs <fetch|update|review|find|drop|status|build> ...   (see QUESTION-BANK.md)");
 Promise.resolve(CMDS[cmd]()).catch((e) => die(e && e.stack ? e.stack : String(e)));

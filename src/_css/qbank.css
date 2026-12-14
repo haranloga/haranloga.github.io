@@ -171,74 +171,192 @@ button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
 .qa-tool:hover { color: var(--fg); border-color: var(--border-strong); }
 .qa-tool--test[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
 
-/* The parts of an answer: each folds, each has its own colour on the left */
-.qa-body { display: grid; gap: 0.9rem; margin-top: 0.8rem; }
-.qa-sec { --qa-c: var(--border-strong); border: 1px solid var(--border); border-left: 3px solid var(--qa-c); border-radius: var(--radius); background: var(--bg); scroll-margin-top: calc(var(--qa-top) + 64px); }
-.qa-sec--ask { --qa-c: var(--accent); background: color-mix(in oklab, var(--accent) 4%, var(--bg)); }
-.qa-sec--approach { --qa-c: #8b5cf6; }
-.qa-sec--answer { --qa-c: var(--fg-subtle); }
-.qa-sec--spoken { --qa-c: #0d9488; background: color-mix(in oklab, #0d9488 4%, var(--bg)); }
-.qa-sec--follow { --qa-c: var(--diff-medium); }
-.qa-sec--related { --qa-c: var(--border-strong); }
-.qa-sec--extra { --qa-c: var(--success); }
-.qa-sec--mistakes { --qa-c: var(--danger); }
-.qa-sec__h { display: flex; align-items: center; gap: 0.6rem; padding: 0.85rem 1.1rem; cursor: pointer; list-style: none; border-radius: var(--radius); }
+/* The parts of an answer: each has its own colour, icon and look, in light and dark */
+.qa-body { display: grid; gap: 1.05rem; margin-top: 0.9rem; }
+.qa-sec--ask, .qa-toc__a--ask { --qa-c: #2563eb; }
+.qa-sec--try, .qa-toc__a--try { --qa-c: #db2777; }
+.qa-sec--approach, .qa-toc__a--approach { --qa-c: #7c3aed; }
+.qa-sec--answer, .qa-toc__a--answer { --qa-c: #4f46e5; }
+.qa-sec--spoken, .qa-toc__a--spoken { --qa-c: #0d9488; }
+.qa-sec--follow, .qa-toc__a--follow { --qa-c: #d97706; }
+.qa-sec--related, .qa-toc__a--related { --qa-c: #64748b; }
+.qa-sec--extra, .qa-toc__a--extra { --qa-c: #16a34a; }
+.qa-sec--mistakes, .qa-toc__a--mistakes { --qa-c: #dc2626; }
+.qa-sec--takeaways, .qa-toc__a--takeaways { --qa-c: #ca8a04; }
+.qa-sec--check, .qa-toc__a--check { --qa-c: #0891b2; }
+.qa-sec--more, .qa-toc__a--more { --qa-c: #64748b; }
+[data-theme="dark"] .qa-sec--ask, [data-theme="dark"] .qa-toc__a--ask { --qa-c: #60a5fa; }
+[data-theme="dark"] .qa-sec--try, [data-theme="dark"] .qa-toc__a--try { --qa-c: #f472b6; }
+[data-theme="dark"] .qa-sec--approach, [data-theme="dark"] .qa-toc__a--approach { --qa-c: #a78bfa; }
+[data-theme="dark"] .qa-sec--answer, [data-theme="dark"] .qa-toc__a--answer { --qa-c: #818cf8; }
+[data-theme="dark"] .qa-sec--spoken, [data-theme="dark"] .qa-toc__a--spoken { --qa-c: #2dd4bf; }
+[data-theme="dark"] .qa-sec--follow, [data-theme="dark"] .qa-toc__a--follow { --qa-c: #fbbf24; }
+[data-theme="dark"] .qa-sec--related, [data-theme="dark"] .qa-toc__a--related { --qa-c: #94a3b8; }
+[data-theme="dark"] .qa-sec--extra, [data-theme="dark"] .qa-toc__a--extra { --qa-c: #4ade80; }
+[data-theme="dark"] .qa-sec--mistakes, [data-theme="dark"] .qa-toc__a--mistakes { --qa-c: #f87171; }
+[data-theme="dark"] .qa-sec--takeaways, [data-theme="dark"] .qa-toc__a--takeaways { --qa-c: #facc15; }
+[data-theme="dark"] .qa-sec--check, [data-theme="dark"] .qa-toc__a--check { --qa-c: #22d3ee; }
+[data-theme="dark"] .qa-sec--more, [data-theme="dark"] .qa-toc__a--more { --qa-c: #94a3b8; }
+.qa-toc__a::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--qa-c, var(--fg-subtle)); }
+
+.qa-sec { --qa-c: var(--fg-subtle); --qa-tint: color-mix(in oklab, var(--qa-c) 9%, var(--bg)); border: 1px solid color-mix(in oklab, var(--qa-c) 30%, var(--border)); border-radius: var(--radius); background: color-mix(in oklab, var(--qa-c) 2.5%, var(--bg)); scroll-margin-top: calc(var(--qa-top) + 64px); overflow: hidden; }
+[data-theme="dark"] .qa-sec { --qa-tint: color-mix(in oklab, var(--qa-c) 14%, var(--bg)); background: color-mix(in oklab, var(--qa-c) 4%, var(--bg)); }
+.qa-sec__h { display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1.1rem; cursor: pointer; list-style: none; background: var(--qa-tint); }
 .qa-sec__h::-webkit-details-marker { display: none; }
-.qa-sec__h:hover { background: var(--bg-hover); }
-.qa-sec__h:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.qa-sec__h h2 { margin: 0; font-size: 1.12rem; font-weight: 650; line-height: 1.3; letter-spacing: -0.005em; }
-.qa-sec__n { padding: 0.05rem 0.5rem; border-radius: var(--radius-pill); background: var(--bg-hover); font-size: var(--fs-2xs); font-weight: 650; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.qa-sec__h:hover { background: color-mix(in oklab, var(--qa-c) 14%, var(--bg)); }
+.qa-sec__h:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+.qa-sec[open] > .qa-sec__h { border-bottom: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); }
+.qa-sec__ic { flex: none; display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: 0.7rem; background: var(--qa-c); box-shadow: 0 2px 6px color-mix(in oklab, var(--qa-c) 35%, transparent); }
+.qa-sec__ic svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[data-theme="dark"] .qa-sec__ic svg { stroke: #0b0f17; }
+.qa-sec__tt { display: flex; flex-direction: column; min-width: 0; }
+.qa-sec__h h2 { margin: 0; font-size: 1.12rem; font-weight: 650; line-height: 1.25; letter-spacing: -0.005em; color: var(--fg); }
+.qa-sec__sub { font-size: var(--fs-xs); color: color-mix(in oklab, var(--qa-c) 60%, var(--fg-muted)); font-weight: 500; }
+.qa-sec__n { padding: 0.08rem 0.55rem; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--qa-c) 16%, var(--bg)); font-size: var(--fs-2xs); font-weight: 700; color: color-mix(in oklab, var(--qa-c) 75%, var(--fg)); font-variant-numeric: tabular-nums; }
 .qa-sec__meta { font-size: var(--fs-xs); color: var(--fg-subtle); }
-.qa-sec__chev { margin-left: auto; width: 0.55rem; height: 0.55rem; border-right: 2px solid var(--fg-subtle); border-bottom: 2px solid var(--fg-subtle); transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--dur-2) ease; }
+.qa-sec__chev { margin-left: auto; flex: none; width: 0.55rem; height: 0.55rem; border-right: 2px solid var(--qa-c); border-bottom: 2px solid var(--qa-c); transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--dur-2) ease; }
 .qa-sec[open] > .qa-sec__h .qa-sec__chev { transform: rotate(225deg) translate(-2px, -2px); }
-.qa-sec[open] > .qa-sec__h { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.qa-sec__b { padding: 0.1rem 1.25rem 1.1rem; }
-.qa-sec__b > :first-child { margin-top: 0.2rem; }
+.qa-sec__b { padding: 0.5rem 1.25rem 1.2rem; }
+.qa-sec__b > :first-child { margin-top: 0.5rem; }
 .qa-sec__b > :last-child { margin-bottom: 0; }
+@media (max-width: 600px) { .qa-sec__b { padding: 0.4rem 0.95rem 1rem; } .qa-sec__h { padding: 0.75rem 0.9rem; gap: 0.65rem; } .qa-sec__sub { display: none; } }
 .qa .prose { font-size: 1.02rem; line-height: 1.7; }
 .qa .prose p, .qa .prose li { max-width: var(--qa-read); }
-.qa .prose h3 { margin: 1.9rem 0 0.6rem; font-size: 1.08rem; font-weight: 650; scroll-margin-top: calc(var(--qa-top) + 64px); }
+.qa .prose h3 { display: flex; align-items: center; gap: 0.6rem; margin: 2rem 0 0.7rem; font-size: 1.1rem; font-weight: 650; scroll-margin-top: calc(var(--qa-top) + 64px); }
 .qa .prose h3:first-child { margin-top: 0.6rem; }
 .qa .prose ul, .qa .prose ol { padding-left: 1.3rem; }
 .qa .prose li { margin: 0.35rem 0; }
-.qa .prose li::marker { color: var(--fg-subtle); }
+.qa .prose li::marker { color: color-mix(in oklab, var(--qa-c, var(--fg-subtle)) 70%, var(--fg-subtle)); }
+.qa .prose strong { color: var(--fg); }
 .qa .prose table { font-size: 0.93rem; }
+.qa .prose th { background: color-mix(in oklab, var(--qa-c, var(--fg-subtle)) 12%, var(--bg)); color: var(--fg); }
 .qa .prose blockquote { margin: 0.9rem 0; padding: 0.2rem 0 0.2rem 1rem; border-left: 3px solid var(--border-strong); color: var(--fg); }
-.qa-sec--ask .prose blockquote { border-left-color: var(--accent); font-size: 1.06rem; line-height: 1.75; }
-.qa-sec--ask .prose blockquote p { margin: 0.55rem 0; }
+.qa-n { flex: none; display: inline-grid; place-items: center; width: 1.85rem; height: 1.85rem; border-radius: 50%; background: var(--qa-c); color: #fff; font-size: 0.85rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+[data-theme="dark"] .qa-n { color: #0b0f17; }
+.qa-sec--answer .prose h3 { padding-bottom: 0.45rem; border-bottom: 1px solid color-mix(in oklab, var(--qa-c) 25%, var(--border)); }
+
+/* The question: the interviewer's words in a chat bubble, other wordings as quotes, what they check as ticks */
+.qa-sec--ask .prose blockquote { position: relative; margin: 0.6rem 0 1.3rem 3.1rem; padding: 0.8rem 1.1rem; border: 1px solid color-mix(in oklab, var(--qa-c) 30%, var(--border)); border-radius: 0.3rem 1.1rem 1.1rem 1.1rem; background: var(--bg); font-size: 1.05rem; line-height: 1.72; box-shadow: var(--shadow-sm); }
+.qa-sec--ask .prose blockquote::before { content: ""; position: absolute; left: -3.1rem; top: 0; width: 2.3rem; height: 2.3rem; border-radius: 50%; background: var(--qa-c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Ccircle cx='12' cy='9' r='4'/%3E%3Cpath d='M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z'/%3E%3C/svg%3E") center / 62% no-repeat; }
+.qa-sec--ask .prose blockquote p { margin: 0.5rem 0; }
+.qa-sec--ask .prose blockquote p:first-child::before { content: "Interviewer"; display: block; margin-bottom: 0.15rem; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qa-c); }
+@media (max-width: 600px) { .qa-sec--ask .prose blockquote { margin-left: 0; } .qa-sec--ask .prose blockquote::before { display: none; } }
+.qa .prose p.qa-grp { margin: 1.2rem 0 0.45rem; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in oklab, var(--qa-c, var(--fg-subtle)) 80%, var(--fg)); }
+.qa .prose ul.qa-list--alt { list-style: none; padding: 0; display: grid; gap: 0.4rem; }
+.qa .prose ul.qa-list--alt li { margin: 0; padding: 0.5rem 0.85rem; border-radius: 0.8rem; background: var(--bg-hover); font-style: italic; color: var(--fg-muted); }
+.qa .prose ul.qa-list--check { list-style: none; padding: 0; display: grid; gap: 0.4rem; }
+.qa .prose ul.qa-list--check li { position: relative; margin: 0; padding: 0.15rem 0 0.15rem 2rem; }
+.qa .prose ul.qa-list--check li::before { content: "✓"; position: absolute; left: 0; top: 0.3rem; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: color-mix(in oklab, var(--qa-c, var(--accent)) 16%, var(--bg)); color: var(--qa-c, var(--accent)); font-size: 0.75rem; font-weight: 800; }
+
+/* Try it first: a checklist to tick, a timer, and the gate that keeps the answer folded */
+.qa-sec--try .prose ul { list-style: none; padding: 0; display: grid; gap: 0.45rem; }
+.qa-sec--try .prose ul li { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0; padding: 0.55rem 0.8rem; border: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
+.qa-sec--try .prose input[type="checkbox"] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.28rem 0 0; accent-color: var(--qa-c); cursor: pointer; }
+.qa-sec--try .prose li:has(input:checked) { color: var(--fg-muted); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--qa-c) 50%, transparent); }
+.qa-gate { margin-top: 1.1rem; padding: 0.9rem 1rem; border: 1.5px dashed color-mix(in oklab, var(--qa-c, #db2777) 55%, var(--border)); border-radius: var(--radius); background: color-mix(in oklab, var(--qa-c, #db2777) 6%, var(--bg)); }
+.qa .prose .qa-gate__t { margin: 0 0 0.6rem; font-size: var(--fs-sm); color: var(--fg-muted); }
+.qa-gate__row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.qa-gate__b { min-height: var(--tap); padding: 0 1.1rem; border-radius: var(--radius-pill); font: inherit; font-size: var(--fs-sm); font-weight: 650; cursor: pointer; font-variant-numeric: tabular-nums; }
+.qa-gate__b--time { border: 1px solid var(--border-strong); background: var(--bg); color: var(--fg); }
+.qa-gate__b--show { border: 0; background: var(--qa-c, #db2777); color: #fff; }
+[data-theme="dark"] .qa-gate__b--show { color: #0b0f17; }
+.qa:not(.is-gated) .qa-gate { display: none; }
+.qa-sec.is-locked { opacity: 0.62; }
+.qa-sec.is-locked > .qa-sec__h::after { content: "Locked: try it first"; margin-left: auto; flex: none; font-size: var(--fs-2xs); font-weight: 650; color: var(--fg-muted); }
+.qa-sec.is-locked > .qa-sec__h .qa-sec__chev { display: none; }
+
+/* Approach: the time plan as a timeline table, the steps as numbered cards */
+.qa .prose table.qa-plan { border-collapse: separate; border-spacing: 0; width: 100%; border: 1px solid color-mix(in oklab, var(--qa-c) 25%, var(--border)); border-radius: var(--radius-sm); overflow: hidden; }
+.qa .prose table.qa-plan td:first-child { white-space: nowrap; font-weight: 650; color: color-mix(in oklab, var(--qa-c) 80%, var(--fg)); font-variant-numeric: tabular-nums; }
+.qa .prose table.qa-plan td:nth-child(2) { font-weight: 600; }
+.qa .prose ol.qa-steps { list-style: none; padding: 0; counter-reset: qs; display: grid; gap: 0.5rem; }
+.qa .prose ol.qa-steps > li { counter-increment: qs; position: relative; margin: 0; padding: 0.6rem 0.9rem 0.6rem 3rem; border-radius: var(--radius-sm); background: var(--bg); border: 1px solid var(--border); }
+.qa .prose ol.qa-steps > li::before { content: counter(qs); position: absolute; left: 0.8rem; top: 0.65rem; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: color-mix(in oklab, var(--qa-c) 16%, var(--bg)); color: var(--qa-c); font-size: 0.8rem; font-weight: 800; }
 
 /* Coloured boxes: > [!tip], [!note], [!warn], [!key], [!say] */
-.qa-call { --qa-k: var(--accent); margin: 1.1rem 0; padding: 0.75rem 1rem; border: 1px solid color-mix(in oklab, var(--qa-k) 30%, var(--border)); border-radius: var(--radius-sm); background: color-mix(in oklab, var(--qa-k) 7%, var(--bg)); }
+.qa-call { --qa-k: var(--accent); margin: 1.1rem 0; padding: 0.8rem 1rem 0.8rem 1.1rem; border: 1px solid color-mix(in oklab, var(--qa-k) 30%, var(--border)); border-left: 4px solid var(--qa-k); border-radius: var(--radius-sm); background: color-mix(in oklab, var(--qa-k) 8%, var(--bg)); }
 .qa-call p { margin: 0.3rem 0; }
 .qa-call__t { margin: 0 0 0.15rem !important; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--qa-k); }
 .qa-call--tip { --qa-k: #0d9488; }
-.qa-call--key { --qa-k: #8b5cf6; }
+.qa-call--key { --qa-k: #7c3aed; }
 .qa-call--warn { --qa-k: var(--danger); }
 .qa-call--say { --qa-k: var(--success); }
+[data-theme="dark"] .qa-call--tip { --qa-k: #2dd4bf; }
+[data-theme="dark"] .qa-call--key { --qa-k: #a78bfa; }
 
-/* Spoken answer, follow-ups, related */
-.qa-say { display: flex; gap: 0.35rem; margin: 0.3rem 0 0.6rem; }
+/* Spoken answer: what you say, in your own speech bubble */
+.qa-say { display: flex; gap: 0.35rem; margin: 0.3rem 0 0.7rem; }
+.qa-bubble { position: relative; padding: 0.85rem 1.1rem; border-radius: 1.1rem 0.3rem 1.1rem 1.1rem; background: var(--bg); border: 1px solid color-mix(in oklab, var(--qa-c) 32%, var(--border)); box-shadow: var(--shadow-sm); }
+.qa-bubble::before { content: "You"; display: block; margin-bottom: 0.2rem; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qa-c); }
+.qa-bubble > :last-child { margin-bottom: 0; }
 .qa-sec--spoken .prose p { font-size: 1.04rem; }
+
+/* Follow-ups: numbered cards you open, then mark */
 .qa-fu__hint { margin: 0.2rem 0 0.7rem !important; font-size: var(--fs-sm); color: var(--fg-subtle); }
-.qa-fu { margin: 0.5rem 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev); }
-.qa-fu > summary { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.7rem 0.95rem; cursor: pointer; list-style: none; font-weight: 600; line-height: 1.45; }
+.qa-fu { margin: 0.55rem 0; border: 1px solid color-mix(in oklab, var(--qa-c, var(--diff-medium)) 25%, var(--border)); border-left: 4px solid var(--qa-c, var(--diff-medium)); border-radius: var(--radius-sm); background: var(--bg); transition: border-color var(--dur-1) ease; }
+.qa-fu.is-got { border-left-color: var(--success); }
+.qa-fu.is-miss { border-left-color: var(--danger); }
+.qa-fu > summary { display: flex; gap: 0.65rem; align-items: baseline; padding: 0.75rem 0.95rem; cursor: pointer; list-style: none; font-weight: 600; line-height: 1.45; }
 .qa-fu > summary::-webkit-details-marker { display: none; }
-.qa-fu > summary::before { content: "Q"; flex: none; display: inline-grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: color-mix(in oklab, var(--diff-medium) 16%, transparent); color: var(--diff-medium); font-size: 0.72rem; font-weight: 800; }
-.qa-fu > summary::after { content: "Show answer"; margin-left: auto; flex: none; font-size: var(--fs-2xs); font-weight: 600; color: var(--accent); }
+.qa-fu__n { flex: none; display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: color-mix(in oklab, var(--qa-c, var(--diff-medium)) 18%, var(--bg)); color: color-mix(in oklab, var(--qa-c, var(--diff-medium)) 85%, var(--fg)); font-size: 0.75rem; font-weight: 800; }
+.qa-fu > summary::after { content: "Show answer"; margin-left: auto; flex: none; padding: 0.1rem 0.6rem; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--qa-c, var(--accent)) 12%, var(--bg)); font-size: var(--fs-2xs); font-weight: 650; color: color-mix(in oklab, var(--qa-c, var(--accent)) 85%, var(--fg)); }
 .qa-fu[open] > summary::after { content: "Hide"; }
-.qa-fu > summary:hover { background: var(--bg-hover); border-radius: var(--radius-sm); }
-.qa-fu__a { padding: 0 1rem 0.8rem 3rem; }
+.qa-fu > summary:hover { background: var(--bg-hover); }
+.qa-fu__a { padding: 0 1rem 0.85rem 3.1rem; }
 .qa-fu__a > :first-child { margin-top: 0; }
+@media (max-width: 600px) { .qa-fu__a { padding-left: 1rem; } }
+.qa-rate__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px dashed var(--border); }
+.qa-rate__q { margin-right: 0.3rem; font-size: var(--fs-sm); color: var(--fg-muted); }
+.qa-rate { min-height: 34px; padding: 0 0.9rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--bg); font: inherit; font-size: var(--fs-xs); font-weight: 650; color: var(--fg); cursor: pointer; }
+.qa-rate--yes[aria-pressed="true"] { background: var(--success); border-color: var(--success); color: #fff; }
+.qa-rate--no[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: #fff; }
+.qa-meter { display: flex; align-items: center; gap: 0.7rem; margin: 0.4rem 0 0.8rem; }
+.qa-meter__bar { flex: 0 0 8rem; height: 0.45rem; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--qa-c, var(--diff-medium)) 15%, var(--bg)); overflow: hidden; }
+.qa-meter__fill { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--qa-c, var(--diff-medium)); transition: width var(--dur-2) ease; }
+.qa-meter__t { font-size: var(--fs-sm); color: var(--fg-muted); }
+
+/* Related questions */
 .qa-rel { list-style: none; padding: 0 !important; margin: 0.4rem 0 0; display: grid; gap: 0.35rem; }
 .qa-rel li { margin: 0 !important; }
-.qa-rel a, .qa-rel li > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; padding: 0.55rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev); color: var(--fg); text-decoration: none; }
+.qa-rel a, .qa-rel li > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; padding: 0.55rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); text-decoration: none; }
 .qa-rel a:hover { border-color: var(--border-strong); background: var(--bg-hover); }
 .qa-rel__r { font-size: var(--fs-xs); color: var(--fg-subtle); }
-.qa-sec--extra .prose li::marker { content: "✓  "; color: var(--success); font-weight: 700; }
-.qa-sec--mistakes .prose li::marker { content: "✕  "; color: var(--danger); font-weight: 700; }
+
+/* Points that score extra and mistakes: cards with a green tick or a red cross */
+.qa-sec--extra .prose ul, .qa-sec--mistakes .prose ul { list-style: none; padding: 0; display: grid; gap: 0.45rem; }
+.qa-sec--extra .prose ul > li, .qa-sec--mistakes .prose ul > li { position: relative; margin: 0; padding: 0.6rem 0.9rem 0.6rem 2.9rem; border: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
+.qa-sec--extra .prose ul > li::before, .qa-sec--mistakes .prose ul > li::before { position: absolute; left: 0.8rem; top: 0.68rem; display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--qa-c); color: #fff; font-size: 0.78rem; font-weight: 900; }
+.qa-sec--extra .prose ul > li::before { content: "✓"; }
+.qa-sec--mistakes .prose ul > li::before { content: "✕"; }
+[data-theme="dark"] .qa-sec--extra .prose ul > li::before, [data-theme="dark"] .qa-sec--mistakes .prose ul > li::before { color: #0b0f17; }
+
+/* Key takeaways: big numbered cards */
+.qa-sec--takeaways .prose ol { list-style: none; padding: 0; display: grid; gap: 0.55rem; }
+.qa-sec--takeaways .prose ol > li { position: relative; margin: 0; padding: 0.75rem 1rem 0.75rem 3.4rem; border-radius: var(--radius-sm); background: color-mix(in oklab, var(--qa-c) 8%, var(--bg)); border: 1px solid color-mix(in oklab, var(--qa-c) 28%, var(--border)); }
+.qa-sec--takeaways .prose ol > li::before { content: attr(data-n); position: absolute; left: 0.9rem; top: 0.55rem; font-family: var(--font-serif); font-size: 1.7rem; font-weight: 600; line-height: 1; color: var(--qa-c); }
+
+/* Self-check: options as buttons, right and wrong shown after a pick */
+.qa-score__row { display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0 0.6rem; }
+.qa .prose .qa-score { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: color-mix(in oklab, var(--qa-c, var(--accent)) 75%, var(--fg)); }
+.qa-mc { margin: 0.8rem 0; padding: 0.9rem 1rem; border: 1px solid color-mix(in oklab, var(--qa-c, var(--accent)) 25%, var(--border)); border-radius: var(--radius); background: var(--bg); }
+.qa .prose .qa-mc__q { display: flex; gap: 0.6rem; margin: 0 0 0.7rem; font-weight: 600; line-height: 1.5; }
+.qa-mc__n { flex: none; display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-top: 0.05rem; border-radius: 0.45rem; background: var(--qa-c, var(--accent)); color: #fff; font-size: 0.78rem; font-weight: 800; }
+[data-theme="dark"] .qa-mc__n { color: #0b0f17; }
+.qa-mc__o { display: grid; gap: 0.4rem; }
+.qa-mc__b { display: block; width: 100%; min-height: var(--tap); padding: 0.55rem 0.9rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-elev); font: inherit; font-size: 0.97rem; line-height: 1.45; text-align: left; color: var(--fg); cursor: pointer; transition: border-color var(--dur-1) ease, background var(--dur-1) ease; }
+.qa-mc__b:hover:not(:disabled) { border-color: var(--qa-c, var(--accent)); background: color-mix(in oklab, var(--qa-c, var(--accent)) 6%, var(--bg)); }
+.qa-mc__b:disabled { cursor: default; color: var(--fg-muted); }
+.qa-mc__b.is-ok { border-color: var(--success); background: color-mix(in oklab, var(--success) 12%, var(--bg)); color: var(--fg); font-weight: 600; }
+.qa-mc__b.is-ok::before { content: "✓ "; color: var(--success); font-weight: 800; }
+.qa-mc__b.is-bad { border-color: var(--danger); background: color-mix(in oklab, var(--danger) 10%, var(--bg)); color: var(--fg); }
+.qa-mc__b.is-bad::before { content: "✕ "; color: var(--danger); font-weight: 800; }
+.qa-mc__why { margin-top: 0.75rem; padding: 0.6rem 0.85rem; border-radius: var(--radius-sm); background: var(--bg-hover); font-size: 0.97rem; }
+.qa-mc__why > p { margin: 0; display: inline; }
+.qa-mc.is-right .qa-mc__v { color: var(--success); }
+.qa-mc.is-wrong .qa-mc__v { color: var(--danger); }
 
 /* Test yourself: the parts are folded; a folded answer part says so */
-.qa.is-test .qa-sec:not([open]) .qa-sec__h::after { content: "Try it first"; font-size: var(--fs-2xs); font-weight: 600; color: var(--fg-subtle); }
+.qa.is-test .qa-sec:not([open]):not(.is-locked) .qa-sec__h::after { content: "Try it first"; flex: none; font-size: var(--fs-2xs); font-weight: 600; color: var(--fg-subtle); }
 
 /* End of the answer */
 .qa-end { margin-top: 1.6rem; padding: 1.1rem 1.2rem; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
@@ -279,6 +397,21 @@ button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
 .qd-elb { fill: var(--bg); stroke: var(--border); }
 .qd-et { fill: var(--fg-muted); font-size: 11.5px; }
 .qd-note { fill: var(--fg-subtle); font-size: 11.5px; font-style: italic; }
+/* style icons: illustrated icons from scripts/qb-icons.cjs, coloured here so they follow the theme */
+.qd-ia .qa { fill: var(--qd); }
+.qd-ia .qb { fill: color-mix(in srgb, var(--qd) 70%, #000); }
+.qd-ia .qc { fill: #fff; }
+.qd-ia .qv { fill: var(--bg); }
+.qd-ia .qn { fill: #3d4555; }
+[data-theme="dark"] .qd-ia .qn { fill: #c9d1dc; }
+.qd-ia .qk { fill: none; stroke: var(--qd); stroke-linejoin: round; }
+.qd-ia .qw { fill: none; stroke: #fff; stroke-linecap: round; }
+.qd-ia .qg { fill: #22c55e; }
+.qd-ia .qt * { fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.qd-lt { fill: #fff; stroke: #d6dbe3; stroke-width: 1.2; }
+.qd--icons .qd-l { font-size: 13.5px; }
+.qd--icons .qd-grp > rect:not(.qd-glb) { fill: color-mix(in srgb, var(--qd) 6%, transparent); stroke: var(--qd); stroke-width: 1.6; stroke-dasharray: 7 5; }
+[data-theme="dark"] .qd--icons .qd-grp > rect:not(.qd-glb) { fill: color-mix(in srgb, var(--qd) 9%, transparent); }
 
 /* Full screen diagram */
 html.qd-open, html.qd-open body { overflow: hidden; }

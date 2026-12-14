@@ -3,10 +3,13 @@
 // that takes its colours from the page's CSS (src/_css/qbank.css, .qd-*), so it follows the
 // light and dark themes, stays sharp at any zoom and needs no image file.
 //
+//   style   icons                                    (optional: big illustrated icons with the label under them,
+//                                                     from scripts/qb-icons.cjs; without it, boxes with a small icon)
 //   title   Fraud scoring: the online path          (shown under the diagram)
 //   grid    210 130                                  (cell width and height in px, optional)
 //   node    gw 1,1 "API gateway" sub="auth, limits" icon=gateway color=blue [w=190]
-//   group   blue "Online scoring" gw score features  (a dashed box around those nodes)
+//   node    bus 2,1 "Event bus" logo=kafka           (style icons only: a product logo, scripts/qb-logos.json)
+//   group   blue "Online scoring" gw score features  (a dashed box around those nodes; label=right or label=bottom moves its name)
 //   edge    users -> gw "card payment"               (-> one way, <-> both ways, ~> async (dashed), <~> both, dashed)
 //   edge    score -> kafka "decision event" via=v bend=40 ao=-10 bo=10 color=orange
 //   note    3,2.6 "p99 under 100 ms"                  (free text)
@@ -17,6 +20,9 @@
 // ao and bo slide the start and end along the side, so two edges between one pair don't overlap.
 "use strict";
 
+const ILL = require("./qb-icons.cjs");
+let LOGOS = {};
+try { LOGOS = require("./qb-logos.json").logos || {}; } catch (e) { LOGOS = {}; }
 const COLORS = new Set(["blue", "green", "orange", "purple", "red", "teal", "gray", "pink", "amber", "indigo"]);
 const ICONS = {
     users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 13.6c2.7.3 4.5 2.2 4.5 5"/>',
@@ -105,7 +111,7 @@ function wrap(s, max, px, fontPx) {
 
 function render(src, where) {
     const fail = (n, msg) => { throw new Error(`${where || "diagram"}, line ${n}: ${msg}`); };
-    let cw = 210, ch = 130, title = "";
+    let cw = 210, ch = 130, title = "", icons = false;
     const nodes = new Map(), groups = [], edges = [], notes = [];
     String(src).split(/\r?\n/).forEach((raw, i) => {
         const line = raw.trim(), n = i + 1;
@@ -115,15 +121,17 @@ function render(src, where) {
         const opts = {};
         t.forEach((x) => { if (x.k) opts[x.k] = x.v; });
         if (kw === "title") { title = line.slice(5).trim(); return; }
+        if (kw === "style") { const v = t[1] && t[1].w; if (v !== "icons" && v !== "boxes") fail(n, "style is icons or boxes"); icons = v === "icons"; return; }
         if (kw === "grid") { cw = +t[1].w || cw; ch = +(t[2] && t[2].w) || ch; return; }
         if (kw === "node") {
             const id = t[1] && t[1].w, pos = t[2] && t[2].w, label = t.find((x) => x.q !== undefined);
             if (!id || !pos || !/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(pos)) fail(n, 'node needs: node <id> <x>,<y> "Label"');
             if (nodes.has(id)) fail(n, "node " + id + " is defined twice");
-            if (opts.icon && !ICONS[opts.icon]) fail(n, "unknown icon " + opts.icon + " (known: " + Object.keys(ICONS).join(", ") + ")");
+            if (opts.icon && !ICONS[opts.icon] && !ILL.ICONS[opts.icon]) fail(n, "unknown icon " + opts.icon + " (known: " + [...new Set([...Object.keys(ILL.ICONS), ...Object.keys(ICONS)])].sort().join(", ") + ")");
+            if (opts.logo && !LOGOS[opts.logo]) fail(n, "unknown logo " + opts.logo + " (known: " + Object.keys(LOGOS).join(", ") + "; add one with scripts/qb-logos.cjs)");
             if (opts.color && !COLORS.has(opts.color)) fail(n, "unknown color " + opts.color);
             const [x, y] = pos.split(",").map(Number);
-            nodes.set(id, { id, x, y, label: label ? label.q : id, sub: opts.sub || "", icon: opts.icon || "", color: opts.color || "gray", w: +opts.w || 0, n });
+            nodes.set(id, { id, x, y, label: label ? label.q : id, sub: opts.sub || "", icon: opts.icon || "", logo: opts.logo || "", color: opts.color || "", w: +opts.w || 0, n });
             return;
         }
         if (kw === "group") {
@@ -131,7 +139,7 @@ function render(src, where) {
             if (!COLORS.has(color)) fail(n, 'group needs: group <color> "Label" <node> <node> ...');
             const ids = t.slice(2).filter((x) => x.w).map((x) => x.w);
             if (!ids.length) fail(n, "group has no nodes");
-            groups.push({ color, label: label ? label.q : "", ids, pad: +opts.pad || 16, n });
+            groups.push({ color, label: label ? label.q : "", ids, pad: +opts.pad || 16, right: opts.label === "right", bottom: opts.label === "bottom", n });
             return;
         }
         if (kw === "edge") {
@@ -152,10 +160,32 @@ function render(src, where) {
         fail(n, "unknown line: " + line);
     });
     if (!nodes.size) fail(0, "no nodes");
+    for (const nd of nodes.values()) {
+        if (nd.logo && !icons) fail(nd.n, "logo= needs style icons");
+        if (!icons && nd.icon && !ICONS[nd.icon]) fail(nd.n, "icon " + nd.icon + " is drawn only with style icons");
+        if (icons && !nd.icon && !nd.logo) fail(nd.n, "with style icons every node needs icon= or logo=");
+        if (!nd.color) nd.color = icons && ILL.ICONS[nd.icon] ? ILL.ICONS[nd.icon][0] : "gray";
+    }
 
     // Node boxes
-    const PAD = 20, BOX_H = 52, LINE = 16;
-    for (const nd of nodes.values()) {
+    const PAD = 20, BOX_H = 52, LINE = 16, IC = 56;
+    for (const nd of icons ? nodes.values() : []) {
+        // Style icons: the icon on top, its label and sub under it, all centred in the cell
+        const max = nd.w || Math.min(cw - 34, 176);
+        nd.lines = wrap(nd.label, 0, max, 13.5);
+        nd.subLines = nd.sub ? wrap(nd.sub, 0, max, 11.5) : [];
+        const tw = Math.max(...nd.lines.map((l) => textW(l, 13.5)), ...nd.subLines.map((l) => textW(l, 11.5)));
+        nd.bw = Math.max(IC + 8, Math.ceil(tw * 1.08 + 10));
+        nd.bh = IC + 10 + nd.lines.length * 15 + nd.subLines.length * 13.5;
+        nd.cx = PAD + nd.x * cw + cw / 2;
+        nd.cy = PAD + nd.y * ch + ch / 2;
+        // The icon's middle sits a fixed 14 px above the cell's middle, so icons in one row line up
+        // whatever the length of their labels; the text hangs under it
+        nd.t = nd.cy - 14 - IC / 2; nd.b = nd.t + nd.bh; nd.l = nd.cx - nd.bw / 2; nd.r = nd.cx + nd.bw / 2;
+        nd.iy = nd.t + IC / 2; // the icon's middle: side edges meet it there
+        nd.al = nd.cx - IC / 2 - 5; nd.ar = nd.cx + IC / 2 + 5; nd.ay = nd.iy; nd.at = nd.t - 4; nd.ab = nd.b + 4;
+    }
+    for (const nd of icons ? [] : nodes.values()) {
         const inner = (nd.w || cw - 56) - (nd.icon ? 64 : 30); // room for text inside the widest box this cell allows
         nd.lines = wrap(nd.label, 0, inner, 13.5);
         nd.subLines = nd.sub ? wrap(nd.sub, 0, inner, 11.5) : [];
@@ -165,6 +195,7 @@ function render(src, where) {
         nd.cx = PAD + nd.x * cw + cw / 2;
         nd.cy = PAD + nd.y * ch + ch / 2;
         nd.l = nd.cx - nd.bw / 2; nd.r = nd.cx + nd.bw / 2; nd.t = nd.cy - nd.bh / 2; nd.b = nd.cy + nd.bh / 2;
+        nd.al = nd.l; nd.ar = nd.r; nd.ay = nd.cy; nd.at = nd.t; nd.ab = nd.b;
     }
     const get = (id, n) => nodes.get(id) || fail(n, "no node called " + id);
 
@@ -177,11 +208,11 @@ function render(src, where) {
     groups.forEach((g) => {
         const ns = g.ids.map((id) => get(id, g.n));
         const l = Math.min(...ns.map((x) => x.l)) - g.pad, r = Math.max(...ns.map((x) => x.r)) + g.pad;
-        const tp = Math.min(...ns.map((x) => x.t)) - g.pad - (g.label ? 18 : 0), b = Math.max(...ns.map((x) => x.b)) + g.pad;
+        const tp = Math.min(...ns.map((x) => x.t)) - g.pad - (g.label && !g.bottom ? 18 : 0), b = Math.max(...ns.map((x) => x.b)) + g.pad + (g.label && g.bottom ? 18 : 0);
         grow(l, tp, r, b);
         out.push(`<g class="qd-grp qd-c-${g.color}"><rect x="${l}" y="${tp}" width="${r - l}" height="${b - tp}" rx="14"/></g>`);
         // Its name goes on top of any edge that crosses it, on a patch of page colour
-        if (g.label) { const gl = g.label.toUpperCase(), gw = textW(gl, 11) * 1.12 + 10; glabels.push(`<g class="qd-grp qd-c-${g.color}"><rect class="qd-glb" x="${l + 9}" y="${tp + 6}" width="${Math.round(gw)}" height="18" rx="4"/><text class="qd-gl" x="${l + 14}" y="${tp + 19}">${esc(gl)}</text></g>`); }
+        if (g.label) { const gl = g.label.toUpperCase(), gw = textW(gl, 11) * 1.12 + 10; const gx = g.right ? r - 9 - Math.round(gw) : l + 9, gy = g.bottom ? b - 24 : tp + 6; glabels.push(`<g class="qd-grp qd-c-${g.color}"><rect class="qd-glb" x="${gx}" y="${gy}" width="${Math.round(gw)}" height="18" rx="4"/><text class="qd-gl" x="${gx + 5}" y="${gy + 13}">${esc(gl)}</text></g>`); }
     });
 
     // Edges (their labels are drawn last, over everything)
@@ -189,21 +220,21 @@ function render(src, where) {
     const fmt = (v) => Math.round(v * 10) / 10;
     edges.forEach((e) => {
         const A = get(e.a, e.n), B = get(e.b, e.n);
-        const dx = B.cx - A.cx, dy = B.cy - A.cy;
+        const dx = B.cx - A.cx, dy = B.ay - A.ay;
         let pts;
         const horiz = Math.abs(dx) >= Math.abs(dy) * 1.1;
         if (e.via === "h") {
-            const sx = dx >= 0 ? A.r : A.l, sy = A.cy + e.ao, ex = B.cx + e.bo, ey = dy >= 0 ? B.t : B.b;
+            const sx = dx >= 0 ? A.ar : A.al, sy = A.ay + e.ao, ex = B.cx + e.bo, ey = dy >= 0 ? B.at : B.ab;
             pts = [[sx, sy], [ex, sy], [ex, ey]];
         } else if (e.via === "v") {
-            const sx = A.cx + e.ao, sy = dy >= 0 ? A.b : A.t, ex = dx >= 0 ? B.l : B.r, ey = B.cy + e.bo;
+            const sx = A.cx + e.ao, sy = dy >= 0 ? A.ab : A.at, ex = dx >= 0 ? B.al : B.ar, ey = B.ay + e.bo;
             pts = [[sx, sy], [sx, ey], [ex, ey]];
         } else if (horiz) {
-            const sx = dx >= 0 ? A.r : A.l, ex = dx >= 0 ? B.l : B.r, sy = A.cy + e.ao, ey = B.cy + e.bo;
+            const sx = dx >= 0 ? A.ar : A.al, ex = dx >= 0 ? B.al : B.ar, sy = A.ay + e.ao, ey = B.ay + e.bo;
             const mx = (sx + ex) / 2 + e.bend;
             pts = Math.abs(sy - ey) < 1 ? [[sx, sy], [ex, ey]] : [[sx, sy], [mx, sy], [mx, ey], [ex, ey]];
         } else {
-            const sy = dy >= 0 ? A.b : A.t, ey = dy >= 0 ? B.t : B.b, sx = A.cx + e.ao, ex = B.cx + e.bo;
+            const sy = dy >= 0 ? A.ab : A.at, ey = dy >= 0 ? B.at : B.ab, sx = A.cx + e.ao, ex = B.cx + e.bo;
             const my = (sy + ey) / 2 + e.bend;
             pts = Math.abs(sx - ex) < 1 ? [[sx, sy], [ex, ey]] : [[sx, sy], [sx, my], [ex, my], [ex, ey]];
         }
@@ -247,7 +278,23 @@ function render(src, where) {
     });
 
     // Nodes on top
-    for (const nd of nodes.values()) {
+    for (const nd of icons ? nodes.values() : []) {
+        const ix = nd.cx - IC / 2;
+        let art;
+        if (nd.logo) {
+            const lg = LOGOS[nd.logo], s = 34 / 24;
+            art = `<rect class="qd-lt" x="${fmt(ix)}" y="${fmt(nd.t)}" width="${IC}" height="${IC}" rx="14"/><path d="${lg.path}" fill="${esc(lg.hex)}" transform="translate(${fmt(ix + (IC - 34) / 2)} ${fmt(nd.t + (IC - 34) / 2)}) scale(${fmt(s * 100) / 100})"/>`;
+        } else {
+            const body = ILL.ICONS[nd.icon] ? ILL.ICONS[nd.icon][1] : ILL.tile(ICONS[nd.icon]);
+            art = `<g class="qd-ia" transform="translate(${fmt(ix)} ${fmt(nd.t)}) scale(${IC / 64})">${body}</g>`;
+        }
+        let y = nd.t + IC + 19, txt = "";
+        nd.lines.forEach((l) => { txt += `<text class="qd-l" x="${fmt(nd.cx)}" y="${fmt(y)}" text-anchor="middle">${esc(l)}</text>`; y += 15; });
+        y -= 1.5;
+        nd.subLines.forEach((l) => { txt += `<text class="qd-s" x="${fmt(nd.cx)}" y="${fmt(y)}" text-anchor="middle">${esc(l)}</text>`; y += 13.5; });
+        out.push(`<g class="qd-n qd-ni qd-c-${nd.color}">${art}${txt}</g>`);
+    }
+    for (const nd of icons ? [] : nodes.values()) {
         const tx = nd.icon ? nd.l + 50 : nd.cx, anchor = nd.icon ? "start" : "middle";
         const total = nd.lines.length * LINE + nd.subLines.length * 14;
         let y = nd.cy - total / 2 + 12;
@@ -269,7 +316,7 @@ function render(src, where) {
     const M = 14;
     const vx = Math.floor(minX - M), vy = Math.floor(minY - M), vw = Math.ceil(maxX - minX + 2 * M), vh = Math.ceil(maxY - minY + 2 * M);
     const label = (title ? title + ". " : "") + "Parts: " + [...nodes.values()].map((x) => x.label.replace(/\\n/g, " ")).join(", ") + ".";
-    const svg = `<svg class="qd" viewBox="${vx} ${vy} ${vw} ${vh}" width="${vw}" height="${vh}" role="img" aria-label="${esc(label)}" xmlns="http://www.w3.org/2000/svg">${out.join("")}</svg>`;
+    const svg = `<svg class="qd${icons ? " qd--icons" : ""}" viewBox="${vx} ${vy} ${vw} ${vh}" width="${vw}" height="${vh}" role="img" aria-label="${esc(label)}" xmlns="http://www.w3.org/2000/svg">${out.join("")}</svg>`;
     return { svg, title, width: vw, height: vh };
 }
 
@@ -279,4 +326,4 @@ function figure(src, where) {
     return `<figure class="qd-fig" data-qd><div class="qd-scroll" style="--qd-w:${d.width}px">${d.svg}</div><figcaption class="qd-cap"><span>${esc(d.title || "Diagram")}</span><button type="button" class="qd-full" data-qd-full>Full screen</button></figcaption></figure>`;
 }
 
-module.exports = { render, figure, ICONS, COLORS };
+module.exports = { render, figure, ICONS, COLORS, ILL: ILL.ICONS, LOGOS };

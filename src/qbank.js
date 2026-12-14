@@ -420,7 +420,29 @@
         // ── A full answer ──────────────────────────────────────────────────
         // Sections fold, the contents bar follows you down the page, follow-ups open one at a time so you can try
         // them first, and "Test yourself" folds the answers away. Diagrams open full screen with pinch zoom.
-        const SEC_NAME = { ask: "The question", approach: "Approach", answer: "Answer", spoken: "Say it", follow: "Follow-ups", related: "Related", extra: "Extra points", mistakes: "Mistakes" };
+        const SEC_NAME = { ask: "The question", try: "Try it first", approach: "Approach", answer: "Answer", spoken: "Say it", follow: "Follow-ups", related: "Related", extra: "Extra points", mistakes: "Mistakes", takeaways: "Takeaways", check: "Self-check" };
+        // The line under each part's heading, and its icon (24 x 24 line drawings, drawn white on the part's colour)
+        const SEC_SUB = { ask: "How it is said in the room", try: "Sketch your answer before you read on", approach: "How to spend the time", answer: "The full answer, step by step", spoken: "What to say out loud", follow: "What they ask next: answer, then open", related: "Practise these next", extra: "Points that lift a good answer", mistakes: "Things not to say", takeaways: "If you remember nothing else", check: "Pick an answer to see why" };
+        const SEC_ICON = {
+            ask: '<path d="M4 5h16v11H9l-5 4z"/><path d="M9 10h6"/>',
+            try: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/>',
+            approach: '<path d="M4 6h10M4 12h16M4 18h7"/><circle cx="18" cy="6" r="2"/><circle cx="15" cy="18" r="2"/>',
+            answer: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/>',
+            spoken: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+            follow: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17.5h.01"/>',
+            related: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+            extra: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+            mistakes: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+            takeaways: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
+            check: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12l3 3 5-6"/>',
+            more: '<circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/>',
+        };
+        const secIcon = (k) => { const i = h("span", { class: "qa-sec__ic", "aria-hidden": "true" }); i.innerHTML = '<svg viewBox="0 0 24 24">' + (SEC_ICON[k] || SEC_ICON.more) + "</svg>"; return i; };
+        // Parts the "Try it first" gate keeps folded away until you tap Show the answer (or have seen it before)
+        const GATED = new Set(["approach", "answer", "spoken", "follow", "extra", "mistakes", "takeaways", "check"]);
+        const SEEN_KEY = "qb-seen"; // device only: answers you have already revealed (ids)
+        const seenGet = () => { try { const v = JSON.parse(localStorage.getItem(SEEN_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+        const seenAdd = (pid) => { try { const v = seenGet().filter((x) => x !== pid); v.push(pid); localStorage.setItem(SEEN_KEY, JSON.stringify(v.slice(-500))); } catch (e) { /* private mode */ } };
         let answer = null;
         function leaveAnswer() {
             if (viewer) viewer.close();
@@ -491,7 +513,8 @@
                 const id = "qa-" + (k === "more" ? "more-" + i : k);
                 const det = h("details", { class: "qa-sec qa-sec--" + k, id, open: true });
                 const sum = h("summary", { class: "qa-sec__h" },
-                    h("h2", { text: x.t }),
+                    secIcon(k),
+                    h("span", { class: "qa-sec__tt" }, h("h2", { text: x.t }), SEC_SUB[k] ? h("span", { class: "qa-sec__sub", text: SEC_SUB[k] }) : null),
                     x.c ? h("span", { class: "qa-sec__n", text: String(x.c) }) : null,
                     k === "spoken" && A.sp ? h("span", { class: "qa-sec__meta", text: "about " + A.sp + " min out loud" }) : null,
                     h("span", { class: "qa-sec__chev", "aria-hidden": "true" }));
@@ -504,26 +527,80 @@
                 if (k === "related") drawRelated(box, A.rel, q);
                 if (k === "spoken") spokenTools(box, sum);
                 if (k === "follow") followTools(box);
+                if (k === "check") checkTools(box);
+                if (k === "try") box.querySelectorAll('input[type="checkbox"]').forEach((c) => { c.disabled = false; c.setAttribute("aria-label", "Done"); });
+                if (k === "takeaways") box.querySelectorAll("ol > li").forEach((li, j) => li.setAttribute("data-n", String(j + 1)));
             });
+            // Try it first: the answer stays folded away until you tap Show the answer. Once shown, this device
+            // remembers it, and Test yourself brings the gate back.
+            const tryP = parts.find((p) => p.k === "try");
+            let gated = false;
+            const setGate = (on) => {
+                gated = !!on && !!tryP;
+                el.classList.toggle("is-gated", gated);
+                parts.forEach((p) => { if (GATED.has(p.k)) { p.det.classList.toggle("is-locked", gated); if (gated) p.det.open = false; } });
+            };
+            if (tryP) {
+                const gate = h("div", { class: "qa-gate" });
+                let timer = 0, left = 0;
+                const tBtn = h("button", { type: "button", class: "qa-gate__b qa-gate__b--time" }, "Start a 10 minute timer");
+                const stopTimer = () => { if (timer) clearInterval(timer); timer = 0; };
+                tBtn.addEventListener("click", () => {
+                    if (timer) { stopTimer(); tBtn.textContent = "Start a 10 minute timer"; return; }
+                    left = 600;
+                    const tick = () => {
+                        const m = Math.floor(left / 60), sec = left % 60;
+                        tBtn.textContent = (left > 0 ? m + ":" + String(sec).padStart(2, "0") + " left · Stop" : "Time is up");
+                        if (left <= 0) { stopTimer(); toast("Time is up. Compare your sketch with the answer"); }
+                        left--;
+                    };
+                    tick();
+                    timer = setInterval(tick, 1000);
+                });
+                stops.push(stopTimer);
+                const show = h("button", { type: "button", class: "qa-gate__b qa-gate__b--show" }, "Show the answer");
+                show.addEventListener("click", () => {
+                    stopTimer();
+                    setGate(false);
+                    seenAdd(q.pid);
+                    const first = parts.find((p) => GATED.has(p.k));
+                    parts.forEach((p) => { if (GATED.has(p.k)) p.det.open = true; });
+                    allLabel();
+                    if (first && first.det.scrollIntoView) first.det.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+                });
+                add(gate, [h("p", { class: "qa-gate__t", text: "The answer is folded away so you can try it first." }), h("div", { class: "qa-gate__row" }, tBtn, show)]);
+                tryP.det.querySelector(".qa-sec__b").appendChild(gate);
+                if (seenGet().indexOf(q.pid) < 0) setGate(true);
+                else tryP.det.open = false;
+            }
             el.appendChild(body);
 
             // Contents chips: jump, opening the part if it is folded
             parts.forEach((p) => {
                 tocList.appendChild(h("a", { href: "#" + p.id, class: "qa-toc__a qa-toc__a--" + p.k, "data-for": p.id,
-                    onclick: (e) => { e.preventDefault(); p.det.open = true; p.det.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); },
+                    onclick: (e) => { e.preventDefault(); if (gated && GATED.has(p.k)) { tryP.det.open = true; tryP.det.scrollIntoView({ block: "start" }); toast("Try it first, then tap Show the answer"); return; } p.det.open = true; p.det.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); },
                 }, p.label, p.count && p.k === "follow" ? h("span", { class: "qa-toc__n", text: String(p.count) }) : null));
             });
             const dets = () => [...body.querySelectorAll("details")];
             const allLabel = () => { allBtn.textContent = dets().every((d) => d.open) ? "Fold all" : "Open all"; };
-            allBtn.addEventListener("click", () => { const open = !dets().every((d) => d.open); dets().forEach((d) => { d.open = open; }); allLabel(); });
+            allBtn.addEventListener("click", () => { const open = !dets().every((d) => d.open); dets().forEach((d) => { if (!(open && d.classList.contains("is-locked"))) d.open = open; }); allLabel(); });
+            // A locked part stays shut: opening it points you back to the gate
+            body.addEventListener("click", (e) => {
+                const sm = e.target.closest(".qa-sec.is-locked > summary");
+                if (!sm) return;
+                e.preventDefault();
+                if (tryP) { tryP.det.open = true; tryP.det.scrollIntoView({ block: "start" }); }
+                toast("Try it first, then tap Show the answer");
+            });
             body.addEventListener("toggle", allLabel, true);
             allLabel();
             testBtn.addEventListener("click", () => {
                 const on = testBtn.getAttribute("aria-pressed") !== "true";
                 testBtn.setAttribute("aria-pressed", String(on));
                 el.classList.toggle("is-test", on);
-                parts.forEach((p) => { p.det.open = !on || p.k === "ask"; });
+                parts.forEach((p) => { p.det.open = !on || p.k === "ask" || p.k === "try"; });
                 body.querySelectorAll(".qa-fu").forEach((d) => { d.open = false; });
+                if (tryP) setGate(on);
                 allLabel();
                 if (on) { toast("Answer out loud first, then open each part to check yourself"); if (parts[0].det.scrollIntoView) parts[0].det.scrollIntoView({ block: "start" }); }
             });
@@ -686,7 +763,11 @@
             box.prepend(ul);
         }
         function spokenTools(box, sum) {
-            const text = () => box.innerText.replace(/\s+\n/g, "\n").trim();
+            // What you say goes in your own speech bubble
+            const bubble = h("div", { class: "qa-bubble" });
+            while (box.firstChild) bubble.appendChild(box.firstChild);
+            box.appendChild(bubble);
+            const text = () => bubble.innerText.replace(/\s+\n/g, "\n").trim();
             const tools = h("div", { class: "qa-say" });
             tools.appendChild(h("button", { type: "button", class: "qb-act", onclick: () => { if (navigator.clipboard) navigator.clipboard.writeText(text()).then(() => toast("Copied"), () => toast("Copy did not work here")); } }, "Copy"));
             if ("speechSynthesis" in window && window.SpeechSynthesisUtterance) {
@@ -706,10 +787,67 @@
             box.prepend(tools);
             sum.addEventListener("click", (e) => { if (e.target.closest(".qa-say")) e.preventDefault(); });
         }
+        // Follow-ups: answer out loud, open, then say whether you had it. The count is for this visit only.
         function followTools(box) {
-            const n = box.querySelectorAll(".qa-fu").length;
-            if (n < 2) return;
-            box.prepend(h("p", { class: "qa-fu__hint", text: "Try each one out loud before you open it." }));
+            const fus = [...box.querySelectorAll(".qa-fu")];
+            if (!fus.length) return;
+            const rated = new Map();
+            const bar = h("div", { class: "qa-meter" });
+            const fill = h("span", { class: "qa-meter__fill" });
+            const txt = h("span", { class: "qa-meter__t" });
+            const draw = () => {
+                const got = [...rated.values()].filter((v) => v === 1).length;
+                fill.style.width = Math.round((rated.size / fus.length) * 100) + "%";
+                txt.textContent = rated.size ? got + " of " + fus.length + " you had · " + (rated.size - got) + " to go over" : "Answer each one out loud, then open it and mark it";
+            };
+            add(bar, [h("span", { class: "qa-meter__bar" }, fill), txt]);
+            box.prepend(bar);
+            fus.forEach((d, i) => {
+                const a = d.querySelector(".qa-fu__a");
+                if (!a) return;
+                d.querySelector("summary").prepend(h("span", { class: "qa-fu__n", text: String(i + 1) }));
+                const mk = (val, label) => h("button", { type: "button", class: "qa-rate qa-rate--" + (val ? "yes" : "no"), "aria-pressed": "false", onclick: (e) => {
+                    rated.set(i, val);
+                    e.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+                    d.classList.toggle("is-got", val === 1);
+                    d.classList.toggle("is-miss", val === 0);
+                    draw();
+                } }, label);
+                a.appendChild(h("div", { class: "qa-rate__row" }, h("span", { class: "qa-rate__q", text: "Did you have it?" }), mk(1, "Got it"), mk(0, "Not yet")));
+            });
+            draw();
+        }
+        // Self-check: pick an option, see whether it was right and why
+        function checkTools(box) {
+            const qsx = [...box.querySelectorAll("[data-mc]")];
+            if (!qsx.length) return;
+            const score = h("p", { class: "qa-score" });
+            const again = h("button", { type: "button", class: "qa-tool", hidden: true }, "Try again");
+            const draw = () => {
+                const done = qsx.filter((x) => x.classList.contains("is-done")), right = done.filter((x) => x.classList.contains("is-right")).length;
+                score.textContent = done.length ? right + " of " + done.length + " right" + (done.length === qsx.length ? (right === qsx.length ? ". All of them." : ". Read the reasons and try again later.") : "") : qsx.length + " questions. Pick one answer each.";
+                again.hidden = !done.length;
+            };
+            again.addEventListener("click", () => {
+                qsx.forEach((x) => { x.classList.remove("is-done", "is-right", "is-wrong"); x.querySelectorAll(".qa-mc__b").forEach((b) => { b.disabled = false; b.classList.remove("is-pick", "is-ok", "is-bad"); }); const w = x.querySelector(".qa-mc__why"); if (w) { w.hidden = true; const v = w.querySelector(".qa-mc__v"); if (v) v.remove(); } });
+                draw();
+            });
+            qsx.forEach((x) => {
+                x.addEventListener("click", (e) => {
+                    const b = e.target.closest(".qa-mc__b");
+                    if (!b || x.classList.contains("is-done")) return;
+                    const ok = b.dataset.ok === "1";
+                    x.classList.add("is-done", ok ? "is-right" : "is-wrong");
+                    x.querySelectorAll(".qa-mc__b").forEach((o) => { o.disabled = true; if (o.dataset.ok === "1") o.classList.add("is-ok"); });
+                    b.classList.add("is-pick");
+                    if (!ok) b.classList.add("is-bad");
+                    const w = x.querySelector(".qa-mc__why");
+                    if (w) { w.hidden = false; w.prepend(h("strong", { class: "qa-mc__v", text: ok ? "Right. " : "Not quite. " })); }
+                    draw();
+                });
+            });
+            box.prepend(h("div", { class: "qa-score__row" }, score, again));
+            draw();
         }
 
         // Full screen diagram: pinch or wheel to zoom, drag to move, double tap to zoom in or back to fit.

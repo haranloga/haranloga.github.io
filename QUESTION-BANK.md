@@ -17,6 +17,9 @@ This is the guide for the question bank page, `/locked/questions/`. It is writte
 | "Update the interview question bank" | "Monthly update" |
 | "I was asked this in an interview, add it" (a custom role or a new question) | "Adding a question from a real interview" |
 | The page didn't update, or the Lock question bank run failed | "Locking on GitHub" |
+| "Make the answers look better", or a change to the answer page or its diagrams | "How an answer page looks and works" and "Diagrams" |
+
+**Writing an answer?** Read [ANSWER-GUIDE.md](ANSWER-GUIDE.md) as well: what each section must hold, a good and a weak example of each, and a checklist.
 
 **The rules that matter most**
 
@@ -102,7 +105,7 @@ The question text for the practice view is only the question's own title and fac
 
 ## Full answers
 
-A question can have a full answer: tap it (Read answer, or the title) and it opens as a study page at `#q=<id>` (older links `#a=<id>` and `#a=<section>/<id>` still work). The page has the interviewer's own wording first, then how to approach it, the answer with diagrams where they help, the spoken answer, follow-ups with answers, related questions, points that score extra and mistakes to avoid. Each part is a section that folds, with a sticky row of chips to jump between them, Test yourself (folds everything but the question), Ask AI and notes on any sentence (kept per answer under `/locked/questions/a/<id>/`), and the same Practised, Nailed and Star marks as the list.
+A question can have a full answer: tap it (Read answer, or the title) and it opens as a study page at `#q=<id>` (older links `#a=<id>` and `#a=<section>/<id>` still work). The page has the interviewer's own wording first, then a "try it yourself" task that hides the rest until the reader is ready, how to approach it, the answer with diagrams where they help, the spoken answer, follow-ups to answer before revealing, related questions, points that score extra, mistakes to avoid, key takeaways and a self-check quiz. Each part is a coloured section that folds, with a sticky row of chips to jump between them, Test yourself (folds everything but the question), Ask AI and notes on any sentence (kept per answer under `/locked/questions/a/<id>/`), and the same Practised, Nailed and Star marks as the list. "How an answer page looks and works" has the details.
 
 ### Every question has its own link
 
@@ -136,9 +139,10 @@ The owner asked for one answer per round first, in round order, starting with ea
 
 ### What a great answer looks like
 
-The owner studies from these, so each one is a complete lesson, not a summary:
+**[ANSWER-GUIDE.md](ANSWER-GUIDE.md) is the full guide**: the standard, what each section must hold, good and weak examples, which sections each round needs, and the checks before pushing. In short, the owner studies from these, so each one is a complete lesson, not a summary:
 
 - **How the interviewer asks it**: the scenario exactly as an interviewer would say it in the room, with numbers, constraints and context, in a quote. Then two or three other phrasings, then "What they are really checking".
+- **Try it yourself**: four to six `- [ ]` tasks to sketch in ten minutes before reading on, and one `[!tip]` nudge.
 - **How to approach it**: a timed plan (a table of minutes, step, what you say) and one `[!tip]` with the opening line that impresses.
 - **The answer**: numbered subsections, tables for comparisons, real commands, code or config where they make it concrete, `[!note]` and `[!warn]` callouts. Accurate and current: name real tools, standards and limits, and don't invent numbers.
 - **Diagrams** for System Design, Security Design, Threat Modeling, ML System Design, Incident Response, Troubleshooting, Decomposition and LLD, and anywhere a picture beats words. Put each where it helps (one for the whole system, more for the hard parts), not all at the end. Check that labels don't overlap: render it (see "Diagrams") and look at it.
@@ -146,6 +150,8 @@ The owner studies from these, so each one is a complete lesson, not a summary:
 - **Follow-up questions**: five or six that interviewers really ask next, each with a short, exact answer.
 - **Related questions**: copied word for word from the bank (`find "<words>"` shows the exact text), so the page links them.
 - **Cross-cutting points that score extra** and **Mistakes to avoid saying**: short bullets.
+- **Key takeaways**: four or five numbered items, each a bold phrase and one sentence.
+- **Self-check**: three to five multiple-choice questions that test applying the idea, each with exactly one right option and a `Why:` line.
 - Behavioral and HR answers give a template and a clearly marked example. Never invent facts about the owner.
 
 ### Adding a question from a real interview
@@ -169,6 +175,8 @@ updated: 2026-12-14
 ---
 
 ## How the interviewer asks it
+## Try it yourself
+- [ ] Something to sketch before reading on
 ## How to approach it
 ## The answer
 ## The spoken answer
@@ -179,11 +187,21 @@ Its answer.
 - One related question per line
 ## Cross-cutting points that score extra
 ## Mistakes to avoid saying
+## Key takeaways
+1. **The idea.** One sentence.
+## Self-check
+### A scenario and a question?
+- [ ] A tempting wrong option
+- [x] The right option
+- [ ] Another wrong option
+Why: Why the right one is right and the others are not.
 ```
 
-Only "How the interviewer asks it" and "The answer" are required; leave out a section that does not fit the round (a coding question has no spoken answer, an HR question no diagram). Rules the check enforces: the id matches the file name and is a known question, nothing comes before the first `##`, no section twice, every follow-up has an answer, no `<script>` or other active HTML.
+Only "How the interviewer asks it" and "The answer" are required; leave out a section that does not fit the round (a coding question has no spoken answer, an HR question no diagram). Rules the check enforces: the id matches the file name and is a known question, nothing comes before the first `##`, no section twice, every follow-up has an answer, every self-check question has at least two options, exactly one `[x]` and a `Why:` line, no `<script>` or other active HTML.
 
 - **How the interviewer asks it**: the full question as said in the room, in a quote, with the numbers and constraints they give, then other phrasings and what they are checking. Never only a title like "Two Sum".
+- **Labelled lists**: a line `Other ways you'll hear it:` (or `What they are really checking:`) followed by a list is drawn as phrasing chips (or a list with ticks). Any other `Label:` line before a list becomes a small heading.
+- **Numbers**: `### 1. Title` in The answer and How to approach it gets a number badge.
 - **Callouts**: a quote starting `[!tip]`, `[!note]`, `[!warn]`, `[!key]` or `[!say]` becomes a coloured box.
 - **Code**: fenced blocks with a language, as in posts. They get colours and a Copy button.
 - **Related questions**: written as they appear in the bank, so the page can link each one to its answer or round.
@@ -191,23 +209,84 @@ Only "How the interviewer asks it" and "The answer" are required; leave out a se
 
 ### Diagrams
 
-A fenced block with the language `diagram` is drawn at build time as an SVG that follows light and dark mode and opens full screen with pinch zoom, drag and the + and − buttons. Put each one in the section where it helps, not all at the end.
+A fenced block with the language `diagram` is drawn at build time as an SVG that follows light and dark mode and opens full screen with pinch zoom, drag and the + and − buttons. Put each one in the section where it helps, not all at the end. ANSWER-GUIDE.md, "Diagrams in an answer", says how to make a good one; this part is the reference.
+
+There are two styles:
+
+- **Icons** (`style icons`, best for architecture): each node is a large illustrated icon (users, a globe, server racks, a database cylinder, a red cache, an orange queue, a green bucket, gears...) with its label under it, as in a polished system design poster. A node can also be a real product's logo.
+- **Boxes** (the default, best for flows and decision steps): each node is a rounded box with a small line icon and its label inside.
 
 ```text
+style icons                                 (leave out for boxes)
 title The whole system: what this diagram shows
-grid 255 135                         (column width and row height, px)
-node pay 1,1 "Payment API" icon=card color=blue sub="authorization" w=1
-group purple "Decision path" fraud fs
-edge pay <-> fraud "score" via=h bend=0.5 ao=0 bo=0 color=red
+grid 255 135                                (column width and row height, px)
+node pay 1,1 "Payment API" icon=servers sub="authorization"
+node bus 2,1 "Event stream" logo=kafka sub="topics"
+node fs 1,2 "Feature store" logo=redis
+group purple "Decision path" pay fs label=bottom
+edge pay ~> bus "events"
+edge pay <-> fs "features" color=red
 note 0,3 "A short note"
 ```
 
-- `node id col,row "Label"` with optional `sub=`, `icon=`, `color=` and `w=` (columns wide). Columns and rows may be decimals.
-- Edges: `->`, `<->`, `~>` (dashed, async) and `<~>`. `via=h` or `via=v` picks the first leg, `ao`/`bo` shift where it leaves or meets a box (px), `bend` moves the elbow.
+- `node id col,row "Label"` with optional `sub=` (a second, smaller line), `icon=`, `color=` and `w=` (the box width, or in icons style the width labels wrap at, in px). Columns and rows may be decimals.
+- In icons style every node needs `icon=` or `logo=`, and a node's colour defaults to its icon's own colour; `color=` recolours it. In boxes style a node without `color=` is gray, and only the line icons can be used.
+- `logo=<name>` (icons style only) draws a product logo on a white tile. Use it only when the answer names that product.
+- `group <color> "Label" <node> <node> ...` draws a dashed, tinted box around those nodes. `label=right` or `label=bottom` moves its name when an edge label would cover it, `pad=` changes the space around the nodes.
+- Edges: `->`, `<->`, `~>` (dashed, async) and `<~>`, with an optional `"label"`. `via=h` or `via=v` picks the first leg, `ao`/`bo` shift where it leaves or meets a node (px), `bend` moves the elbow, `color=` colours the line and arrow.
 - Colours: blue, green, orange, purple, red, teal, gray, pink, amber, indigo.
-- Icons: users user attacker analyst globe dns lb server app api gateway db cache queue stream worker storage cloud cdn lock shield key chart alert model graph vector function container doc log phone card rules search mail firewall dashboard clock flag layers bank lab code terminal network bug eye agent tool check x.
 
-A mistake in a diagram stops `answers` and `build` with the file and line. To look at the diagrams before pushing, run `node scripts/qb-preview.cjs <answer.md>`: it writes one SVG per diagram and an HTML page showing them to `private/question-bank/preview/` (git-ignored). Fix overlapping labels and crossing lines by moving nodes (decimal rows and columns help), shortening `sub=` text, or dropping an edge in favour of a `note`.
+**The icons.** `node scripts/qb-preview.cjs --gallery` draws every icon and logo on one sheet (`private/question-bank/preview/gallery-1.svg`); look at it before choosing. Names, by what they show:
+
+| Kind | Icons |
+| --- | --- |
+| People | `users` (a group), `user`, `analyst` (person with a magnifier), `attacker` (masked) |
+| Network and edge | `globe` (alias `dns`), `cdn`, `lb` (alias `loadbalancer`), `gateway`, `firewall`, `network`, `cloud`, `api` |
+| Compute | `server` (two racks), `servers` (four racks), `worker` (gears), `container`, `function`, `app`, `phone`, `code`, `terminal`, `agent` (an AI agent), `tool` |
+| Data | `db` (cylinder), `cache` (red stack, like Redis), `queue` (orange), `stream`, `storage` (green bucket), `doc`, `log`, `layers`, `vector`, `graph` |
+| ML | `model`, `lab` (training), `chart` |
+| Security | `lock`, `key`, `shield`, `eye`, `bug`, `rules` |
+| Operations | `alert`, `dashboard`, `clock`, `flag`, `search`, `mail`, `card`, `bank`, `check`, `x` |
+
+The illustrated icons live in `scripts/qb-icons.cjs`; `graph`, `vector`, `function` and `tool` exist only as line icons (in `scripts/qb-diagram.cjs`) and are drawn on a coloured tile in icons style.
+
+**Logos.** `kafka`, `redis` and `flink`, from [Simple Icons](https://simpleicons.org) (CC0; some marks are under the owner's own licence, noted per logo in `scripts/qb-logos.json`). Logos are trademarks: use them only to name the product an answer really uses, never changed or recoloured, and never to suggest the owner is endorsed.
+
+**Adding an icon.** Add an entry to `ICONS` in `scripts/qb-icons.cjs`: `name: ["<default colour>", '<svg markup>']`, drawn on a 64 by 64 grid. Use the shape classes so it follows the node's colour and the theme: `qa` the colour, `qb` a darker shade, `qc` white, `qn` ink, `qk` an outline in the colour, `qg` a green light, `qv` details on ink, `qw` a white line. Run the gallery, check it in light and dark, and add it to the table above.
+
+**Adding a logo.** Install the `simple-icons` npm package in a scratch folder outside the repository, then `node scripts/qb-logos.cjs <that folder>/node_modules/simple-icons kafka=siApachekafka redis=siRedis flink=siApacheflink <name>=<siExport>` rewrites `scripts/qb-logos.json` with the old and new logos (list every logo you want to keep). Check the brand's own guidelines link in the file first.
+
+**Cloud provider icons.** None are in the repository, because the generic icons cover every answer so far. If one is ever needed, these allow use in architecture diagrams: AWS Architecture Icons ("We allow customers and partners to use these toolkits and assets to create architecture diagrams"), Azure architecture icons (allowed in diagrams, training and documentation, but not cropped, flipped, rotated or distorted, and not for your own product) and Google Cloud's official icons (offered for architecture diagrams). Download them from the provider's own page, keep their notice beside them, and never redraw a provider's icon as if it were ours.
+
+A mistake in a diagram stops `answers` and `build` with the file and line, and an unknown icon or logo lists the known names. To look at the diagrams before pushing, run `node scripts/qb-preview.cjs <answer.md>`: it writes one SVG per diagram and an HTML page showing them to `private/question-bank/preview/` (git-ignored). Turn an SVG into a PNG with `cairosvg` (`pip install cairosvg`) to look at it without a browser. Fix overlapping labels and crossing lines by moving nodes (decimal rows and columns help), shortening `sub=` text, moving a group's label, or dropping an edge in favour of a `note`.
+
+## How an answer page looks and works
+
+The page is drawn in the browser by `src/qbank.js` (`drawAnswer`) from the HTML that `scripts/qb-answers.cjs` makes of each answer file, and styled by `src/_css/qbank.css`. Everything follows light and dark mode and keeps the site's look (Inter, the site's colours, radii and spacing tokens).
+
+**Each section has its own colour, icon and subtitle**, as a tinted band at the top of a folding card, with a matching dot on its chip in the sticky row:
+
+| Section | Colour | Drawn as |
+| --- | --- | --- |
+| How the interviewer asks it | blue | A chat bubble from the interviewer; other phrasings as chips; what they check with ticks |
+| Try it yourself | pink | Tickable task cards, a 10-minute timer and Show the answer |
+| How to approach it | violet | The timed plan table and numbered steps |
+| The answer | indigo | Numbered subsections with badges, tables, code with Copy, callouts, diagrams |
+| The spoken answer | teal | A speech bubble from "You" |
+| Follow-up questions | amber | Numbered cards that open on tap, Got it / Not yet on each, and a progress bar |
+| Related questions | gray | Links to each question's own page |
+| Cross-cutting points that score extra | green | Cards with a tick |
+| Mistakes to avoid saying | red | Cards with a cross |
+| Key takeaways | gold | Numbered cards |
+| Self-check | cyan | Tappable options, right or wrong shown with the reason, a score and Try again |
+
+**Try it first.** The first time a reader opens an answer that has a Try it yourself section, every section after it is locked (folded, marked "Locked: try it first") until they tap **Show the answer**. The optional 10-minute timer only says when time is up. Chips and Open all skip locked parts and point back to the task. Once shown, the question's id is kept in `localStorage` `qb-seen` (this device only, the newest 500, not synced on purpose), so the next visit opens unlocked with the task folded. **Test yourself** locks it again.
+
+**Follow-up marks** (Got it, Not yet) and self-check picks last for the visit only; the lasting marks are the page's Practised, Nailed and Star.
+
+**To change the look,** edit `src/_css/qbank.css` (the block from "The parts of an answer" to "End of the answer", and `.qd-*` for diagrams) and `src/qbank.js`. Section kinds come from `KINDS` in `scripts/qb-answers.cjs`; a new kind also needs a name, subtitle and icon in `SEC_NAME`, `SEC_SUB` and `SEC_ICON` in `src/qbank.js` and a colour in qbank.css. Test with the preview below at phone, tablet and desktop widths, in both themes, and check `document.documentElement.scrollWidth` stays at the screen width.
+
+**Preview without the password.** After a site build (`blargh --in src --out html`, in a copy of the repository if you like), `node scripts/question-bank.cjs preview <id> --site html` writes `private/question-bank/preview/<id>.page.html`: one page with the built CSS and `src/qbank.js` inlined, the answer exactly as the site draws it, and Light and Dark buttons. It holds answer text, so it stays in `private/`.
 
 ## Commands
 
@@ -225,6 +304,9 @@ Run from the repository root.
 ❯ node scripts/question-bank.cjs drop main:0123456789 --reason "not an interview question"
 ❯ node scripts/question-bank.cjs answers --from ../meganotes/question-bank-answers
 ❯ node scripts/question-bank.cjs build --password-file private/courses.password.txt
+❯ node scripts/question-bank.cjs preview 88926597d5 --site html
+❯ node scripts/qb-preview.cjs private/question-bank/answers/88926597d5.md
+❯ node scripts/qb-preview.cjs --gallery
 ```
 
 - `fetch` takes the newest daily backup of meganotes (the `app-backups` release of `haranloga/meganotes`, read with `gh`) and writes `private/question-bank/bank.json`. Use `--url http://localhost:3000` instead when meganotes runs on this computer, or `--zip <file>` for a backup you downloaded. It also downloads the full answers from meganotes (see "Full answers").
@@ -233,6 +315,7 @@ Run from the repository root.
 - `update` ranks everything again and writes the ledger: new questions that rank inside a round's top 100 come in (at most 25 a round a month), and new role picks fill roles that have fewer than 30. Run it with `--dry-run` first to see the counts.
 - `review` writes `private/question-bank/review.md`: every question on the page by round, with its id. Read it to find repeats and misfiled questions.
 - `same A B` records that A is another wording of B, `move` files a question under another round, `drop` takes one off the page. Each is saved in `question-bank/review.json` and holds every month after. Run `update` after `same` so the ledger records it.
+- `preview <id>` writes one answer as a page to open in a browser (see "How an answer page looks and works"). `qb-preview.cjs` draws an answer's diagrams, or with `--gallery` every icon and logo.
 - `build` writes the encrypted page. It needs the library password file, and refuses any password that does not open the library. `--skip-unchanged` leaves the page alone when its questions and answers are the same as last time (the build date and the backup's name don't count), so the workflow makes no empty commits.
 
 ## Monthly update

@@ -266,6 +266,86 @@ const TOPIC = {
 };
 
 // Clusters per section: { id, round, members[], title, url, companies, roles, kind, score, ai, ... }
+// Every question in both banks, partitioned into "the same question", so a question is one
+// question everywhere: once per section and with one progress id in both sections.
+//  - the same text or LeetCode problem (the same id), and the same wording under another key
+//    (a LeetCode problem and a candidate's report of it);
+//  - in the same round, a rewording: the same words that carry the meaning, nearly the same
+//    (Jaccard 0.75+), or one wording inside the other with at most 2 extra words;
+//  - in different rounds, only exactly the same meaning words (at least 2), because looser
+//    matching across rounds chains different questions together (an LRU cache to implement
+//    and one to design for a crash);
+//  - a pair recorded with "same" in review.json, whichever section it names.
+// Returns Map(id -> gid), gid being the id of the component's most asked wording.
+let GP = null;
+function globalPartition(bank) {
+    if (GP && GP.bank === bank) return GP.map;
+    const review = loadReview();
+    const byKey = new Map();
+    for (const st of [bank.company, bank.ai]) for (const it of (st && st.items) || []) {
+        if (!String(it.title || "").trim()) continue;
+        const k = keyOf(it);
+        if (!byKey.has(k)) byKey.set(k, { key: k, id: hash(k), n: 0, title: String(it.title), rc: {} });
+        const g = byKey.get(k);
+        g.n++;
+        const r = roundFor(it);
+        g.rc[r] = (g.rc[r] || 0) + 1;
+    }
+    const groups = [...byKey.values()];
+    groups.forEach((g) => {
+        g.round = Object.keys(g.rc).sort((a, b) => g.rc[b] - g.rc[a] || ROUND_ORDER.indexOf(a) - ROUND_ORDER.indexOf(b))[0];
+        const moved = (review.round || {})["main:" + g.id] || (review.round || {})["ai:" + g.id];
+        if (moved && ROUND_ORDER.includes(moved)) g.round = moved;
+        g.core = g.key.startsWith("lc:") ? [] : coreOf(g.title);
+        g.sig = g.core.length >= 2 ? g.core.slice().sort().join(" ") : "";
+    });
+    const parent = groups.map((_, i) => i);
+    const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+    // In the same round: rewordings
+    const byRound = new Map();
+    groups.forEach((g, i) => { if (g.core.length) { if (!byRound.has(g.round)) byRound.set(g.round, []); byRound.get(g.round).push(i); } });
+    for (const idx of byRound.values()) {
+        const df = new Map(), inv = new Map();
+        idx.forEach((i) => groups[i].core.forEach((t) => { df.set(t, (df.get(t) || 0) + 1); if (!inv.has(t)) inv.set(t, []); inv.get(t).push(i); }));
+        for (const i of idx) {
+            const A = groups[i].core;
+            const rare = A.slice().sort((a, b) => df.get(a) - df.get(b) || (a < b ? -1 : 1))[0];
+            const aset = new Set(A);
+            for (const j of inv.get(rare)) {
+                if (j <= i || find(i) === find(j)) continue;
+                const B = groups[j].core;
+                let inter = 0;
+                B.forEach((t) => { if (aset.has(t)) inter++; });
+                const small = Math.min(A.length, B.length), big = Math.max(A.length, B.length);
+                const jac = inter / (A.length + B.length - inter);
+                if (A.length === 1 || B.length === 1) { if (jac === 1) parent[find(i)] = find(j); continue; }
+                if (jac >= 0.75 || (inter === small && small >= 2 && big - small <= 2 && small / big >= 0.5)) parent[find(i)] = find(j);
+            }
+        }
+    }
+    // The same wording, whatever its key: a LeetCode problem and a candidate's report of it
+    const byText = new Map();
+    groups.forEach((g, i) => { const t = normText(g.title); if (!t) return; if (byText.has(t)) parent[find(i)] = find(byText.get(t)); else byText.set(t, i); });
+    // Across rounds: exactly the same meaning words
+    const bySig = new Map();
+    groups.forEach((g, i) => { if (!g.sig) return; if (bySig.has(g.sig)) parent[find(i)] = find(bySig.get(g.sig)); else bySig.set(g.sig, i); });
+    // Pairs found by reading hold in both sections, whichever section they were recorded in
+    const at = new Map(groups.map((g, i) => [g.id, i]));
+    for (const [a, b] of Object.entries(review.same || {})) {
+        const ia = a.split(":")[1], ib = b.split(":")[1];
+        if (at.has(ia) && at.has(ib)) parent[find(at.get(ia))] = find(at.get(ib));
+    }
+    const comp = new Map();
+    groups.forEach((g, i) => { const r = find(i); if (!comp.has(r)) comp.set(r, []); comp.get(r).push(g); });
+    const map = new Map();
+    for (const gs of comp.values()) {
+        const best = gs.slice().sort((a, b) => b.n - a.n || Math.min(220, b.title.length) - Math.min(220, a.title.length) || (a.id < b.id ? -1 : 1))[0];
+        gs.forEach((g) => map.set(g.id, best.id));
+    }
+    GP = { bank, map };
+    return map;
+}
+
 let REVIEW = null;
 function analyse(bank, section) {
     REVIEW = loadReview();
@@ -300,41 +380,17 @@ function analyse(bank, section) {
         if (moved && ROUND_ORDER.includes(moved)) g.round = moved;
         g.tokens = tokensOf(g.xs[0].it.title);
     });
-    // 2. Reworded repeats in the same round, compared on the words that carry the meaning:
-    //    the same words, nearly the same (Jaccard 0.75+), or one wording inside the other with at most 2 extra words
+    // 2. Reworded repeats, and repeats across rounds and across the two sections, come from one
+    //    partition of every question in both banks (globalPartition), so a question is one
+    //    question everywhere: once per section, and with one progress id (pid) in both sections
+    const gp = globalPartition(bank);
     const parent = groups.map((_, i) => i);
     const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
-    const byRound = new Map();
-    groups.forEach((g, i) => { g.core = g.key.startsWith("lc:") ? [] : coreOf(g.xs[0].it.title); if (g.core.length >= 1) { if (!byRound.has(g.round)) byRound.set(g.round, []); byRound.get(g.round).push(i); } });
-    for (const idx of byRound.values()) {
-        const df = new Map();
-        idx.forEach((i) => groups[i].core.forEach((t) => df.set(t, (df.get(t) || 0) + 1)));
-        const inv = new Map();
-        idx.forEach((i) => groups[i].core.forEach((t) => { if (!inv.has(t)) inv.set(t, []); inv.get(t).push(i); }));
-        for (const i of idx) {
-            const A = groups[i].core;
-            const rare = A.slice().sort((a, b) => df.get(a) - df.get(b) || (a < b ? -1 : 1))[0];
-            const aset = new Set(A);
-            for (const j of inv.get(rare)) {
-                if (j <= i || find(i) === find(j)) continue;
-                const B = groups[j].core;
-                let inter = 0;
-                B.forEach((t) => { if (aset.has(t)) inter++; });
-                const small = Math.min(A.length, B.length), big = Math.max(A.length, B.length);
-                const jac = inter / (A.length + B.length - inter);
-                if (A.length === 1 || B.length === 1) { if (jac === 1) parent[find(i)] = find(j); continue; }
-                if (jac >= 0.75 || (inter === small && small >= 2 && big - small <= 2 && small / big >= 0.5)) parent[find(i)] = find(j);
-            }
-        }
-    }
-    // 2b. Repeats found by reading (review.json "same": "<section>:<id>" -> "<section>:<id> it repeats")
-    const same = REVIEW.same || {};
-    const at = new Map(groups.map((g, i) => [g.id, i]));
-    for (const [a, b] of Object.entries(same)) {
-        const [sa, ia] = a.split(":"), [sb, ib] = b.split(":");
-        if (sa !== section || sb !== section || !at.has(ia) || !at.has(ib)) continue;
-        parent[find(at.get(ia))] = find(at.get(ib));
-    }
+    const firstOf = new Map();
+    groups.forEach((g, i) => {
+        g.gid = gp.get(g.id) || g.id;
+        if (firstOf.has(g.gid)) parent[find(i)] = find(firstOf.get(g.gid)); else firstOf.set(g.gid, i);
+    });
     const clusters = new Map();
     groups.forEach((g, i) => { const p = find(i); if (!clusters.has(p)) clusters.set(p, []); clusters.get(p).push(g); });
     // 3. One record per cluster, scored
@@ -365,7 +421,7 @@ function analyse(bank, section) {
         const urls = [...new Set(xs.map((x) => String(x.it.sourceUrl || "")).filter((u) => /^https:\/\/[^\s<>"]+$/.test(u)))];
         const lcUrl = urls.find((u) => /leetcode\.com\/problems\//.test(u));
         out.push({
-            id: canon.id, ids: gs.map((g) => g.id), round, title: t0.title.trim(), kind, n, companies, roles,
+            id: canon.id, pid: canon.gid, ids: gs.map((g) => g.id), round, title: t0.title.trim(), kind, n, companies, roles,
             asked: askedLabel(best.it), freq, diff: (xs.find((x) => x.it.difficulty) || { it: {} }).it.difficulty || "",
             url: lcUrl || urls[0] || "", sources: urls.length, ai, score: Math.round(score * 1000) / 1000,
             unclear: xs.every((x) => unclear(x.it)) ? "unclear" : "",
@@ -388,7 +444,7 @@ function rankRound(list, section, round) {
 function loadLedger() {
     const l = readJson(LEDGER_FILE, null);
     if (l) return l;
-    return { v: 1, note: "Every interview question the question bank has seen, by id. See QUESTION-BANK.md. Ids are the first 10 hex characters of sha256 of the question's normalised text (keyOf in scripts/question-bank.cjs). Each entry: [status, round, month first seen or added, reason, id it repeats]. status: added (reason \"role\" = a role pick, shown when that role is picked), removed, left (reason below-cut, unclear or removed-by-review), repeat.", runs: [], sections: { main: {}, ai: {} } };
+    return { v: 1, note: "Every interview question the question bank has seen, by id. See QUESTION-BANK.md. Ids are the first 10 hex characters of sha256 of the question's normalised text (keyOf in scripts/question-bank.cjs). Each entry: [status, round, month first seen or added, reason, id it repeats]. status: added (reason \"role\" = a role pick, shown when that role is picked), removed, left (reason below-cut, unclear or removed-by-review), repeat. An added entry may have a 6th field: its progress id, shared by the same question in the other section.", runs: [], sections: { main: {}, ai: {} } };
 }
 // One line per question, so a diff shows exactly what changed
 function saveLedger(l) {
@@ -477,6 +533,14 @@ function updateCmd() {
             rs.picks = picksNew;
             stat.rounds[round] = rs;
         }
+        // The progress id of each question on the page, when it differs from its id here:
+        // the same question in the other section or another round has the same one
+        for (const c of clusters) {
+            const o = entryOf(c, L);
+            if (!o || L[o][0] !== "added") continue;
+            const e = L[o];
+            if (c.pid && c.pid !== o) { while (e.length < 5) e.push(""); e[5] = c.pid; } else if (e.length > 5) e.length = 5;
+        }
         run.sections[section] = { added: stat.added, newRepeats: stat.repeats };
         console.log(`\n${section === "main" ? "All rounds" : "AI engineer"}: ${stat.added} new question(s) added this run.`);
         (section === "ai" ? AI_ROUND_ORDER : ROUND_ORDER).forEach((r) => { const s = stat.rounds[r]; if (s) console.log(`  ${r.padEnd(26)} top ${String(s.added).padStart(4)}   new now ${String(s.new || 0).padStart(3)}   role picks added ${String(s.picks || 0).padStart(4)}   of ${s.total} distinct`); });
@@ -540,7 +604,7 @@ function dropCmd() {
 function sameCmd() {
     const a = args[1] || "", b = args[2] || "";
     const re = /^(main|ai):[0-9a-f]{10}$/;
-    if (!re.test(a) || !re.test(b) || a.split(":")[0] !== b.split(":")[0]) die("Usage: same <section>:<id> <section>:<id it repeats>   (both in one section)");
+    if (!re.test(a) || !re.test(b)) die("Usage: same <section>:<id> <section>:<id it repeats>   (it holds in both sections)");
     const review = loadReview();
     review.same[a] = b;
     saveReview(review);
@@ -651,7 +715,9 @@ function pageData(bank, led) {
                     if (!pick) rank++;
                     pos++;
                     const co = c.companies.filter((x) => !/^\u2605/.test(x)); // "★ Practice: ..." is not a company
-                    qs.push({ i: o, t: c.title, r: round, k: c.kind, n: co.length ? Math.max(c.n, co.length) : 0, co: co.slice(0, 80), ro: c.roles, a: c.asked, f: c.freq, d: c.diff, u: c.url, ai: c.ai ? 1 : 0, m: L[o][2], o: pick ? 0 : rank, p: pos, x: pick ? 1 : 0 });
+                    qs.push({ i: o, t: c.title, r: round, k: c.kind, n: co.length ? Math.max(c.n, co.length) : 0, co: co.slice(0, 80), ro: c.roles, a: c.asked, f: c.freq, d: c.diff, u: c.url, ai: c.ai ? 1 : 0, m: L[o][2], o: pick ? 0 : rank, p: pos, x: pick ? 1 : 0,
+                        g: c.pid !== o ? c.pid : undefined, // progress id, the same in both sections
+                        al: (() => { const a = c.ids.filter((x) => x !== o && x !== c.pid).slice(0, 20); return a.length ? a : undefined; })() }); // older ids a mark may be under
                 } else if (o && L[o][0] === "removed") lf.removed++;
                 else {
                     const e = L[c.id];

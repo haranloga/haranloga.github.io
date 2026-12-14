@@ -65,8 +65,12 @@
 
     function clean(q, sec) {
         if (!q || typeof q.i !== "string" || !/^[0-9a-f]{10}$/.test(q.i) || typeof q.t !== "string") return null;
+        const ok = (x) => typeof x === "string" && /^[0-9a-f]{10}$/.test(x);
         return {
             id: q.i,
+            // Progress id: one per question across both sections and every round, so a mark shows everywhere
+            pid: ok(q.g) ? q.g : q.i,
+            old: Array.isArray(q.al) ? q.al.filter(ok) : [], // ids a mark may have been saved under before
             sec,
             title: q.t,
             round: String(q.r || "Other"),
@@ -109,6 +113,14 @@
         // Progress: {v, p: {id: [s, t, star]}}, s 0 none, 1 practised, 2 nailed
         let state = read(STATE_KEY, null);
         if (!state || typeof state.p !== "object" || !state.p) state = { v: 1, p: {} };
+        // Marks saved under an older id (before repeats were joined) move to the question's progress id
+        let moved = false;
+        for (const sec of Object.keys(qs)) for (const q of qs[sec]) {
+            if (state.p[q.pid]) continue;
+            const from = [q.id].concat(q.old).filter((x) => x !== q.pid && state.p[x]).sort((a, b) => (+state.p[b][1] || 0) - (+state.p[a][1] || 0))[0];
+            if (from) { state.p[q.pid] = state.p[from].slice(); moved = true; }
+        }
+        if (moved) write(STATE_KEY, state);
         const status = (id) => (state.p[id] && +state.p[id][0]) || 0;
         const starred = (id) => !!(state.p[id] && state.p[id][2]);
         function setStatus(id, s, star) {
@@ -154,7 +166,7 @@
         // ── Shared pieces ──────────────────────────────────────────────────
         function counts(list) {
             let p = 0, n = 0;
-            list.forEach((q) => { const s = status(q.id); if (s === 2) n++; else if (s === 1) p++; });
+            list.forEach((q) => { const s = status(q.pid); if (s === 2) n++; else if (s === 1) p++; });
             return { p, n, total: list.length };
         }
         function bar(c) {
@@ -185,7 +197,7 @@
 
         // ── A question ─────────────────────────────────────────────────────
         function card(q, showRound, num) {
-            const s = status(q.id);
+            const s = status(q.pid);
             const kind = KIND[q.kind];
             const top = h("div", { class: "qb-q__top" },
                 num ? h("span", { class: "qb-rank", title: view.role ? "Rank among " + view.role + " questions in " + q.round : "Rank in " + q.round, text: "#" + num }) : null,
@@ -221,11 +233,11 @@
 
             const mark = (val, label) => h("button", {
                 type: "button", class: "qb-act qb-act--" + label.toLowerCase(), "aria-pressed": String(s === val),
-                onclick: (e) => { setStatus(q.id, status(q.id) === val ? 0 : val); refreshCard(e.currentTarget.closest(".qb-q"), q, showRound, num); },
+                onclick: (e) => { setStatus(q.pid, status(q.pid) === val ? 0 : val); refreshCard(e.currentTarget.closest(".qb-q"), q, showRound, num); },
             }, label);
             const star = h("button", {
-                type: "button", class: "qb-act qb-act--star", "aria-pressed": String(starred(q.id)), "aria-label": starred(q.id) ? "Unstar" : "Star", title: starred(q.id) ? "Unstar" : "Star to come back to it",
-                onclick: (e) => { setStatus(q.id, null, !starred(q.id)); refreshCard(e.currentTarget.closest(".qb-q"), q, showRound, num); },
+                type: "button", class: "qb-act qb-act--star", "aria-pressed": String(starred(q.pid)), "aria-label": starred(q.pid) ? "Unstar" : "Star", title: starred(q.pid) ? "Unstar" : "Star to come back to it",
+                onclick: (e) => { setStatus(q.pid, null, !starred(q.pid)); refreshCard(e.currentTarget.closest(".qb-q"), q, showRound, num); },
             }, "★");
             const copy = h("button", {
                 type: "button", class: "qb-act", title: "Copy the question",
@@ -370,10 +382,10 @@
                 const words = wordsOf(view.rq);
                 let shown = all.filter((q) => (view.role ? q.roles.includes(view.role) : !q.pick) && (!view.onlyNew || isNew(q)) && matches(q, words) && (
                     view.status === "all" ||
-                    (view.status === "todo" && !status(q.id)) ||
-                    (view.status === "practised" && status(q.id) === 1) ||
-                    (view.status === "nailed" && status(q.id) === 2) ||
-                    (view.status === "starred" && starred(q.id))));
+                    (view.status === "todo" && !status(q.pid)) ||
+                    (view.status === "practised" && status(q.pid) === 1) ||
+                    (view.status === "nailed" && status(q.pid) === 2) ||
+                    (view.status === "starred" && starred(q.pid))));
                 const by = {
                     best: (a, b) => a.pos - b.pos,
                     companies: (a, b) => b.n - a.n || a.pos - b.pos,

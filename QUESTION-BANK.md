@@ -27,13 +27,25 @@ The site is public. Question text is the owner's research and goes into git **on
 
 Each question gets an id: the first 10 hex characters of the sha256 of its key. The key is `lc:<slug>` for a LeetCode problem, otherwise its text lowercased with punctuation and extra spaces removed (`keyOf` in the script). Wordings that differ only a little are grouped as one question (`coreOf`: shared words after dropping filler words); the group is known by its best member's id, and the others are recorded as repeats of it.
 
+**One question, one progress id, everywhere.** A question appears once per section, and a mark (practised, nailed, starred) made in one place shows wherever the same question appears: in any round of All rounds and in AI engineer. `globalPartition` decides what counts as the same question, over both banks at once:
+
+- the same id (same text, or the same LeetCode problem);
+- the same wording under another key (a LeetCode problem and a candidate's report of it);
+- small rewordings within the same round (`coreOf`, the fuzzy rule);
+- across rounds, only the exact same meaning words (at least two), because fuzzy matching across rounds chains unrelated questions together;
+- every `same` pair in `review.json`, from either section (a `same` holds in both).
+
+Each group's progress id is the id of its most asked wording. The page stores marks under it, so the question in Coding and the copy in the AI engineer section share one mark. When a section shows the question under another id, the ledger keeps the progress id as a 6th field, and the page also carries the other ids of the group (`al`), so a mark saved under an old id moves to the progress id the first time the page opens. Never drop that sixth field, and never change how the progress id is chosen without mapping old ones in the same commit.
+
 ## The ledger
 
 `question-bank/ledger.json` has one entry per id, per section (`main` is All rounds, `ai` is AI engineer):
 
 ```text
-"id": [status, round, month, reason, id it repeats]
+"id": [status, round, month, reason, id it repeats, progress id]
 ```
+
+The progress id is only there when it differs from the entry's own id (see above).
 
 - `added`: on the page. Reason `""` means it is in the round's top list; reason `role` means it is a **role pick** (below).
 - `left`: seen but not added. Reason `below-cut` (asked less often than what is on the page), `unclear` (too short or vague to practise) or `removed-by-review`.
@@ -83,7 +95,7 @@ The owner updates the question banks in meganotes, then asks: "Update the interv
 
 1. `git pull`, then `node scripts/question-bank.cjs fetch`. Check that the date of the backup it names is after the owner's update; if not, ask them to run a backup in meganotes or use `--url`.
 2. `node scripts/question-bank.cjs update --dry-run`, then `update`.
-3. `node scripts/question-bank.cjs review` and read the new questions (they have this month's date in the ledger). Merge repeats with `same`, fix rounds with `move`, remove junk with `drop`, then `update` again.
+3. `node scripts/question-bank.cjs review` and read the new questions (they have this month's date in the ledger). Merge repeats with `same` (also across rounds and sections: then they share one mark), fix rounds with `move`, remove junk with `drop`, then `update` again.
 4. Commit `question-bank/` and push. This holds only ids, so it is safe anywhere.
 5. The page itself has to be locked with the library password. In a cloud session that has no `private/courses.password.txt`, stop here and tell the owner to run the steps below on their computer. Do not ask them for the password.
 
@@ -108,4 +120,4 @@ One command per line, so the steps work in Windows PowerShell 5 too (it does not
 - **A new round appears**: add it to `ROUND_ORDER` (and `AI_ROUND_ORDER`) where the owner wants it. A round not listed is still shown, after the listed ones.
 - **The key function changes**: every id changes, so the ledger no longer matches. Don't change `keyOf` or `normText`; if you must, map old ids to new ones in the same commit.
 - **The library password is rotated**: `scripts/rotate-password.cjs` re-encrypts this page with the others.
-- **Progress** (practised, nailed, starred) is kept in the reader's browser under `qb:state`, by id, and goes with backup and sync like other notes. It survives updates because ids don't change.
+- **Progress** (practised, nailed, starred) is kept in the reader's browser under `qb:state`, by id, and goes with backup and sync like other notes. It survives updates because ids don't change, and it is shared across sections and rounds by the progress id.

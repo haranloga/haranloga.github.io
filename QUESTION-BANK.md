@@ -307,7 +307,7 @@ The illustrated icons live in `scripts/qb-icons.cjs`; `graph`, `vector`, `functi
 
 Never draw a provider's icon ourselves or alter one to fit: either use a generic icon or the official one as it is.
 
-A mistake in a diagram stops `answers` and `build` with the file and line, and an unknown icon or logo lists the known names. To look at the diagrams before pushing, run `node scripts/qb-preview.cjs <answer.md>`: it writes one SVG per diagram and an HTML page showing them to `private/question-bank/preview/` (git-ignored). Turn an SVG into a PNG with `cairosvg` (`pip install cairosvg`) to look at it without a browser. Fix overlapping labels and crossing lines by moving nodes (decimal rows and columns help), shortening `sub=` text, moving a group's label, or dropping an edge in favour of a `note`.
+A mistake in a diagram stops `answers` and `build` with the file and line, and an unknown icon or logo lists the known names. To look at the diagrams before pushing, run `node scripts/qb-preview.cjs <answer.md>`: it writes one SVG per diagram and an HTML page showing them to `private/question-bank/preview/` (git-ignored). Turn an SVG into a PNG with `cairosvg` (`pip install cairosvg`) to look at it without a browser. Text sizes are the constants `FL`, `FS`, `FE` and `FG` in `scripts/qb-diagram.cjs` (15, 12.5, 12.5 and 12 px, chosen to read on a phone) and must match `.qd-l`, `.qd-s`, `.qd-et`/`.qd-note` and `.qd-gl` in `src/_css/qbank.css`, because box sizes are worked out from them. Fix overlapping labels and crossing lines by moving nodes (decimal rows and columns help), shortening `sub=` text, moving a group's label, or dropping an edge in favour of a `note`.
 
 ## How an answer page looks and works
 

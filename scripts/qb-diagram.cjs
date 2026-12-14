@@ -168,15 +168,16 @@ function render(src, where) {
     }
 
     // Node boxes
-    const PAD = 20, BOX_H = 52, LINE = 16, IC = 56;
+    // Text sizes: big enough to read on a phone without zooming (label, sub line, edge label, group label)
+    const PAD = 20, BOX_H = 54, LINE = 18, IC = 56, FL = 15, FS = 12.5, FE = 12.5, FG = 12;
     for (const nd of icons ? nodes.values() : []) {
         // Style icons: the icon on top, its label and sub under it, all centred in the cell
         const max = nd.w || Math.min(cw - 34, 176);
-        nd.lines = wrap(nd.label, 0, max, 13.5);
-        nd.subLines = nd.sub ? wrap(nd.sub, 0, max, 11.5) : [];
-        const tw = Math.max(...nd.lines.map((l) => textW(l, 13.5)), ...nd.subLines.map((l) => textW(l, 11.5)));
+        nd.lines = wrap(nd.label, 0, max, FL);
+        nd.subLines = nd.sub ? wrap(nd.sub, 0, max, FS) : [];
+        const tw = Math.max(...nd.lines.map((l) => textW(l, FL)), ...nd.subLines.map((l) => textW(l, FS)));
         nd.bw = Math.max(IC + 8, Math.ceil(tw * 1.08 + 10));
-        nd.bh = IC + 10 + nd.lines.length * 15 + nd.subLines.length * 13.5;
+        nd.bh = IC + 10 + nd.lines.length * 17 + nd.subLines.length * 15;
         nd.cx = PAD + nd.x * cw + cw / 2;
         nd.cy = PAD + nd.y * ch + ch / 2;
         // The icon's middle sits a fixed 14 px above the cell's middle, so icons in one row line up
@@ -187,11 +188,11 @@ function render(src, where) {
     }
     for (const nd of icons ? [] : nodes.values()) {
         const inner = (nd.w || cw - 56) - (nd.icon ? 64 : 30); // room for text inside the widest box this cell allows
-        nd.lines = wrap(nd.label, 0, inner, 13.5);
-        nd.subLines = nd.sub ? wrap(nd.sub, 0, inner, 11.5) : [];
-        const tw = Math.max(...nd.lines.map((l) => textW(l, 13.5)), ...nd.subLines.map((l) => textW(l, 11.5)));
+        nd.lines = wrap(nd.label, 0, inner, FL);
+        nd.subLines = nd.sub ? wrap(nd.sub, 0, inner, FS) : [];
+        const tw = Math.max(...nd.lines.map((l) => textW(l, FL)), ...nd.subLines.map((l) => textW(l, FS)));
         nd.bw = nd.w || Math.max(140, Math.min(cw - 56, Math.ceil(tw + (nd.icon ? 64 : 30)))); // at least 56 px between boxes, for edges and their labels
-        nd.bh = Math.max(BOX_H, 22 + nd.lines.length * LINE + nd.subLines.length * 14);
+        nd.bh = Math.max(BOX_H, 22 + nd.lines.length * LINE + nd.subLines.length * 15.5);
         nd.cx = PAD + nd.x * cw + cw / 2;
         nd.cy = PAD + nd.y * ch + ch / 2;
         nd.l = nd.cx - nd.bw / 2; nd.r = nd.cx + nd.bw / 2; nd.t = nd.cy - nd.bh / 2; nd.b = nd.cy + nd.bh / 2;
@@ -212,7 +213,7 @@ function render(src, where) {
         grow(l, tp, r, b);
         out.push(`<g class="qd-grp qd-c-${g.color}"><rect x="${l}" y="${tp}" width="${r - l}" height="${b - tp}" rx="14"/></g>`);
         // Its name goes on top of any edge that crosses it, on a patch of page colour
-        if (g.label) { const gl = g.label.toUpperCase(), gw = textW(gl, 11) * 1.12 + 10; const gx = g.right ? r - 9 - Math.round(gw) : l + 9, gy = g.bottom ? b - 24 : tp + 6; glabels.push(`<g class="qd-grp qd-c-${g.color}"><rect class="qd-glb" x="${gx}" y="${gy}" width="${Math.round(gw)}" height="18" rx="4"/><text class="qd-gl" x="${gx + 5}" y="${gy + 13}">${esc(gl)}</text></g>`); }
+        if (g.label) { const gl = g.label.toUpperCase(), gw = textW(gl, FG) * 1.12 + 10; const gx = g.right ? r - 9 - Math.round(gw) : l + 9, gy = g.bottom ? b - 24 : tp + 6; glabels.push(`<g class="qd-grp qd-c-${g.color}"><rect class="qd-glb" x="${gx}" y="${gy}" width="${Math.round(gw)}" height="20" rx="4"/><text class="qd-gl" x="${gx + 5}" y="${gy + 14.5}">${esc(gl)}</text></g>`); }
     });
 
     // Edges (their labels are drawn last, over everything)
@@ -261,16 +262,16 @@ function render(src, where) {
             for (let i = 1; i < pts.length; i++) { const L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (L > best) { best = L; bi = i; } }
             let lx = (pts[bi][0] + pts[bi - 1][0]) / 2, ly = (pts[bi][1] + pts[bi - 1][1]) / 2;
             const flat = Math.abs(pts[bi][1] - pts[bi - 1][1]) < 1;
-            let lines = wrap(e.label, 22), w = Math.max(...lines.map((l) => textW(l, 11.5))) + 12;
+            let lines = wrap(e.label, 22), w = Math.max(...lines.map((l) => textW(l, FE))) + 12;
             // Too short a piece to hold the label: narrower lines, above the line, so it stays off the boxes
-            if (flat && best < w + 14) { lines = wrap(e.label, 0, Math.max(44, best - 22), 11.5); w = Math.max(...lines.map((l) => textW(l, 11.5))) + 12; }
-            const hh = lines.length * 14 + 6;
+            if (flat && best < w + 14) { lines = wrap(e.label, 0, Math.max(44, best - 22), FE); w = Math.max(...lines.map((l) => textW(l, FE))) + 12; }
+            const hh = lines.length * 15.5 + 6;
             if (flat && best < w + 14) ly -= hh / 2 + 5;
             else if (flat && best < w + 30) ly -= hh / 2 + 5;
             else if (!flat && best < hh + 14) lx += w / 2 + 6;
             grow(lx - w / 2, ly - hh / 2, lx + w / 2, ly + hh / 2);
             lab = `<rect class="qd-elb" x="${fmt(lx - w / 2)}" y="${fmt(ly - hh / 2)}" width="${fmt(w)}" height="${hh}" rx="5"/>` +
-                lines.map((l, i) => `<text class="qd-et" x="${fmt(lx)}" y="${fmt(ly - hh / 2 + 14 + i * 14)}" text-anchor="middle">${esc(l)}</text>`).join("");
+                lines.map((l, i) => `<text class="qd-et" x="${fmt(lx)}" y="${fmt(ly - hh / 2 + 15 + i * 15.5)}" text-anchor="middle">${esc(l)}</text>`).join("");
         }
         const n = pts.length;
         out.push(`<g class="qd-e${e.dash ? " qd-e--dash" : ""}${e.color ? " qd-c-" + e.color : ""}"><path class="qd-ep" d="${d}"/>${head(pts[n - 1], pts[n - 2])}${e.both ? head(pts[0], pts[1]) : ""}</g>`);
@@ -288,28 +289,28 @@ function render(src, where) {
             const body = ILL.ICONS[nd.icon] ? ILL.ICONS[nd.icon][1] : ILL.tile(ICONS[nd.icon]);
             art = `<g class="qd-ia" transform="translate(${fmt(ix)} ${fmt(nd.t)}) scale(${IC / 64})">${body}</g>`;
         }
-        let y = nd.t + IC + 19, txt = "";
-        nd.lines.forEach((l) => { txt += `<text class="qd-l" x="${fmt(nd.cx)}" y="${fmt(y)}" text-anchor="middle">${esc(l)}</text>`; y += 15; });
+        let y = nd.t + IC + 20, txt = "";
+        nd.lines.forEach((l) => { txt += `<text class="qd-l" x="${fmt(nd.cx)}" y="${fmt(y)}" text-anchor="middle">${esc(l)}</text>`; y += 17; });
         y -= 1.5;
-        nd.subLines.forEach((l) => { txt += `<text class="qd-s" x="${fmt(nd.cx)}" y="${fmt(y)}" text-anchor="middle">${esc(l)}</text>`; y += 13.5; });
+        nd.subLines.forEach((l) => { txt += `<text class="qd-s" x="${fmt(nd.cx)}" y="${fmt(y)}" text-anchor="middle">${esc(l)}</text>`; y += 15; });
         out.push(`<g class="qd-n qd-ni qd-c-${nd.color}">${art}${txt}</g>`);
     }
     for (const nd of icons ? [] : nodes.values()) {
         const tx = nd.icon ? nd.l + 50 : nd.cx, anchor = nd.icon ? "start" : "middle";
-        const total = nd.lines.length * LINE + nd.subLines.length * 14;
-        let y = nd.cy - total / 2 + 12;
+        const total = nd.lines.length * LINE + nd.subLines.length * 15.5;
+        let y = nd.cy - total / 2 + 13;
         let txt = "";
         nd.lines.forEach((l) => { txt += `<text class="qd-l" x="${fmt(tx)}" y="${fmt(y)}" text-anchor="${anchor}">${esc(l)}</text>`; y += LINE; });
         y -= 1;
-        nd.subLines.forEach((l) => { txt += `<text class="qd-s" x="${fmt(tx)}" y="${fmt(y)}" text-anchor="${anchor}">${esc(l)}</text>`; y += 14; });
+        nd.subLines.forEach((l) => { txt += `<text class="qd-s" x="${fmt(tx)}" y="${fmt(y)}" text-anchor="${anchor}">${esc(l)}</text>`; y += 15.5; });
         const icon = nd.icon ? `<circle class="qd-ic" cx="${fmt(nd.l + 25)}" cy="${fmt(nd.cy)}" r="16"/><g class="qd-ig" transform="translate(${fmt(nd.l + 25 - 10.8)} ${fmt(nd.cy - 10.8)}) scale(0.9)">${ICONS[nd.icon]}</g>` : "";
         out.push(`<g class="qd-n qd-c-${nd.color}"><rect class="qd-box" x="${fmt(nd.l)}" y="${fmt(nd.t)}" width="${fmt(nd.bw)}" height="${fmt(nd.bh)}" rx="11"/>${icon}${txt}</g>`);
     }
     notes.forEach((nt) => {
         const x = PAD + nt.x * cw + cw / 2, y = PAD + nt.y * ch + ch / 2;
-        const lines = wrap(nt.text, 30), w = Math.max(...lines.map((l) => textW(l, 11.5)));
-        grow(x - w / 2 - 4, y - 12, x + w / 2 + 4, y + lines.length * 14);
-        out.push(lines.map((l, i) => `<text class="qd-note" x="${fmt(x)}" y="${fmt(y + i * 14)}" text-anchor="middle">${esc(l)}</text>`).join(""));
+        const lines = wrap(nt.text, 30), w = Math.max(...lines.map((l) => textW(l, FE)));
+        grow(x - w / 2 - 4, y - 13, x + w / 2 + 4, y + lines.length * 15.5);
+        out.push(lines.map((l, i) => `<text class="qd-note" x="${fmt(x)}" y="${fmt(y + i * 15.5)}" text-anchor="middle">${esc(l)}</text>`).join(""));
     });
 
     out.push(...glabels, ...labels);

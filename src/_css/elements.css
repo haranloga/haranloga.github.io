@@ -5261,3 +5261,15 @@ html:has(> body.locked-app), body.locked-app { touch-action: manipulation; }
 @media (pointer: coarse) {
     body.locked-app :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=button]):not([type=submit]), textarea):not(.ce-ta) { font-size: max(16px, 1em); }
 }
+
+/* Library home button in the site header (locked pages): one tap back to /locked/ from anywhere.
+   On phones the tab bar's Library tab does the same, so the header keeps its room there. */
+.home-btn { flex: none; margin-left: 0; margin-right: 0.15rem; }
+.home-btn[aria-current="page"] { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 55%, var(--border)); }
+/* Room for it: on locked pages the header drops Topics below 1000 px, the surname below 760 px and the
+   blog's own links (Writing, Projects, TL;DR, About; still in the footer) at 600 px and below, where the
+   header was already wider than the screen */
+@media (max-width: 1000px) { .locked-app .site-nav__link--wide { display: none; } }
+@media (max-width: 760px) { .locked-app .brand__last { display: none; } }
+@media (max-width: 600px) { .locked-app .site-nav__link { display: none; } }
+@media print { .home-btn { display: none !important; } }

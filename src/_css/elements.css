@@ -3548,6 +3548,12 @@ button.lib-stat:hover { border-color: var(--border-strong); }
 .lib-progress__bar { flex: 1; height: 6px; border-radius: var(--radius-pill); background: var(--bg-hover); overflow: hidden; }
 .lib-progress__bar > span { display: block; height: 100%; border-radius: inherit; background: var(--tint); }
 .lib-progress__l { font-size: var(--fs-xs); color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
+/* Chapters (or to-dos) and flashcards studied, one bar each; the labels share a width so the bars line up */
+.lib-progs { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.4rem 0.6rem; }
+.lib-progs .lib-progress { display: contents; }
+.lib-progs .lib-progress__l { text-align: right; white-space: nowrap; }
+.lib-grid:not([data-view="list"]) .lib-fc__seen { display: none; }
+.lib-progress--cards .lib-progress__bar > span { background: color-mix(in oklab, var(--tint) 55%, var(--fg-subtle)); }
 .lib-card__meta { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin: auto 0 0; padding-top: 0.55rem; border-top: 1px solid var(--border); font-size: var(--fs-xs); color: var(--fg-subtle); }
 .lib-due { color: var(--diff-medium); font-weight: 600; }
 .lib-status { display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-2xs); font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
@@ -3564,7 +3570,7 @@ button.lib-stat:hover { border-color: var(--border-strong); }
 .lib-grid[data-view="list"] .lib-card::before { inset: 0 auto 0 0; width: 3px; height: auto; border-radius: 0; }
 .lib-grid[data-view="list"] .lib-card__head { display: contents; }
 .lib-grid[data-view="list"] .lib-mono { grid-area: mono; }
-.lib-grid[data-view="list"] .lib-card__kicker, .lib-grid[data-view="list"] .lib-card__tags, .lib-grid[data-view="list"] .lib-progress { display: none; }
+.lib-grid[data-view="list"] .lib-card__kicker, .lib-grid[data-view="list"] .lib-card__tags, .lib-grid[data-view="list"] .lib-progs { display: none; }
 .lib-grid[data-view="list"] .lib-card__title { grid-area: title; font-size: var(--fs-lg); }
 .lib-grid[data-view="list"] .lib-card__sum { grid-area: sum; -webkit-line-clamp: 1; font-size: var(--fs-xs); }
 .lib-grid[data-view="list"] .lib-card__meta { grid-area: meta; margin: 0; padding: 0; border: 0; justify-content: flex-end; max-width: 260px; }

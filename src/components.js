@@ -1449,7 +1449,17 @@ const LS = (() => {
             changed(m.k, true);
         } else if (m.c === "req" && leader && OPS.has(m.op)) {
             wcall(m.op, m.a).then(
-                (r) => chan.postMessage({ c: "res", id: m.id, to: m.from, ok: true, r }),
+                (r) => {
+                    // Another tab's saved changes: this tab takes them in too (a "chg" it missed while it was in the
+                    // background would otherwise leave it showing old progress, such as a library card behind its book)
+                    if (m.op === "put" && m.a && Array.isArray(m.a.rows) && mode === "sqlite") {
+                        const rows = m.a.rows.filter((x) => x && typeof x.k === "string" && Number.isFinite(+x.t)).map((x) => [x.k, x.v == null ? null : String(x.v), +x.t]);
+                        const fresh = rows.filter(([k, , t]) => DATA.test(k) && (stamp.get(k) || 0) < t);
+                        merge(rows);
+                        fresh.forEach(([k]) => changed(k, true));
+                    }
+                    chan.postMessage({ c: "res", id: m.id, to: m.from, ok: true, r });
+                },
                 (e) => chan.postMessage({ c: "res", id: m.id, to: m.from, ok: false, e: { name: e.name, code: e.code, message: e.message } }));
         } else if (m.c === "res" && m.to === TAB) {
             const p = pend.get(m.id);
@@ -1568,12 +1578,21 @@ const LS = (() => {
             if (mode !== "sqlite" || volatile) return;
             await new Promise((r) => setTimeout(r, 30)); // a "resume" event first starts taking the database back
             if (rejoin) { const p = rejoin; await p; if (rejoin === p) rejoin = null; }
-            if (!leader) { try { merge(await rpc("dump", {}, 4000)); } catch (e) { /* the tab that runs it is changing; lead() merges once this one takes over */ } }
+            // The tab that runs the database reads it too: other tabs may have saved changes it never heard about
+            try { merge(await rpc("dump", {}, 4000)); } catch (e) { /* the tab that runs it is changing; lead() merges once this one takes over */ }
             replay(true);
         })().finally(() => { refreshing = null; }));
     }
     document.addEventListener("prerenderingchange", () => { refresh(); });
     addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
+    // Shown again after a while in the background (a phone or tablet can pause a tab or the installed app without
+    // telling it): read the database again, so progress made in another tab shows here too
+    let hiddenAt = 0;
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+        if (hiddenAt && Date.now() - hiddenAt > 15000 && !document.prerendering && /^\/locked\//.test(location.pathname)) refresh();
+        hiddenAt = 0;
+    });
     document.addEventListener("resume", () => { refresh(); });
     function start() {
         if (startP) return startP;
@@ -2809,19 +2828,29 @@ ${ICON.search}
             if (b && n.chapters.length) return b.done / n.chapters.length;
             return n.tasks.total ? n.tasks.done / n.tasks.total : (n.status === "done" ? 1 : 0);
         }
-        function fcMeta(slug) {
-            const s = window.__cardsStat ? window.__cardsStat(slug) : null;
-            if (!s || !(s.total || s.seen)) return "";
+        const fcStat = (slug) => (window.__cardsStat ? window.__cardsStat(slug) : null) || { total: 0, seen: 0, due: 0 };
+        // The deck size goes on the meta line; once it is known, how many are studied is the bar above it
+        function fcMeta(s) {
+            if (!(s.total || s.seen)) return "";
             const n = s.total || s.seen, word = n + " flashcard" + (n === 1 ? "" : "s");
-            const label = s.total ? word + (s.seen && s.seen < s.total ? ", " + s.seen + " studied" : "") : word + " studied";
-            return `<span class="lib-fc" title="${s.due ? s.due + " due for review now" : "None due right now"}">${esc(label)}${s.due ? ` <b class="lib-fc__due">${s.due} due</b>` : ""}</span>`;
+            const label = s.total ? word : word + " studied";
+            // In the list layout there are no bars, so the number studied stays on the line there
+            const seen = s.total && s.seen ? `<span class="lib-fc__seen">, ${Math.min(s.seen, s.total)} studied</span>` : "";
+            return `<span class="lib-fc" title="${s.due ? s.due + " due for review now" : "None due right now"}">${esc(label)}${seen}${s.due ? ` <b class="lib-fc__due">${s.due} due</b>` : ""}</span>`;
         }
+        // One progress row: a bar and "done/total word". A small start shows as a sliver, not an empty bar
+        const bar = (done, total, word, title, cls) => {
+            const p = total ? Math.min(100, 100 * done / total) : 0;
+            return `<div class="lib-progress${cls ? " " + cls : ""}" title="${esc(title)}"><span class="lib-progress__bar"><span style="width:${done > 0 ? `max(${p.toFixed(1)}%, 4px)` : "0%"}"></span></span><span class="lib-progress__l">${done}/${total}${word ? " " + word : ""}</span></div>`;
+        };
         function card(n, v, pins) {
             const pinned = pins.includes(n.slug);
             const due = isDue(n, v);
             const b = bookDone(n);
             const [pdone, ptotal, pword] = b ? [b.done, n.chapters.length, "chapters"] : [n.tasks.done, n.tasks.total, "to-dos"];
-            const pct = ptotal ? Math.round(100 * pdone / ptotal) : null;
+            const fc = fcStat(n.slug), studied = Math.min(fc.seen, fc.total);
+            const rows = (ptotal ? bar(pdone, ptotal, b ? "ch" : "", `${pdone} of ${ptotal} ${pword} done`) : "")
+                + (fc.total ? bar(studied, fc.total, "cards", `${studied} of ${fc.total} flashcards studied`, "lib-progress--cards") : "");
             return `<article class="lib-card" style="--hue:${hue(n.shelf)}">
 <div class="lib-card__head"><span class="lib-mono" aria-hidden="true">${esc(initials(n.title))}</span>
 <span class="lib-card__kicker"><span class="lib-card__shelf">${esc(n.shelf)}</span><span class="lib-status" data-status="${n.status}">${STATUS[n.status]}</span></span>
@@ -2829,8 +2858,8 @@ ${ICON.search}
 <h3 class="lib-card__title"><a href="${href(n)}">${esc(n.title)}</a></h3>
 ${n.summary ? `<p class="lib-card__sum">${esc(n.summary)}</p>` : ""}
 ${n.tags.length ? `<div class="lib-card__tags">${n.tags.slice(0, 5).map((t) => `<button type="button" class="lib-tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
-${pct !== null ? `<div class="lib-progress" title="${pdone} of ${ptotal} ${pword} done"><span class="lib-progress__bar"><span style="width:${pct}%"></span></span><span class="lib-progress__l">${pdone}/${ptotal}${b ? " ch" : ""}</span></div>` : ""}
-<p class="lib-card__meta">${n.kind === "book" ? `<span class="lib-book">${n.chapters.length} chapter${n.chapters.length === 1 ? "" : "s"}</span>` : ""}<span>${n.topics.length} topic${n.topics.length === 1 ? "" : "s"}</span>${n.questions ? `<span>${n.questions} question${n.questions === 1 ? "" : "s"}</span>` : ""}<span>${n.minutes} min</span>${fcMeta(n.slug)}<span>${v[n.slug] ? "Opened " + esc(rel(v[n.slug])) : n.updated ? "Updated " + esc(rel(n.updated)) : ""}</span>${due && !(window.__cardsDue && window.__cardsDue(n.slug)) ? '<span class="lib-due">Review due</span>' : ""}</p>
+${rows ? `<div class="lib-progs">${rows}</div>` : ""}
+<p class="lib-card__meta">${n.kind === "book" ? `<span class="lib-book">${n.chapters.length} chapter${n.chapters.length === 1 ? "" : "s"}</span>` : ""}<span>${n.topics.length} topic${n.topics.length === 1 ? "" : "s"}</span>${n.questions ? `<span>${n.questions} question${n.questions === 1 ? "" : "s"}</span>` : ""}<span>${n.minutes} min</span>${fcMeta(fc)}<span>${v[n.slug] ? "Opened " + esc(rel(v[n.slug])) : n.updated ? "Updated " + esc(rel(n.updated)) : ""}</span>${due && !(window.__cardsDue && window.__cardsDue(n.slug)) ? '<span class="lib-due">Review due</span>' : ""}</p>
 </article>`;
         }
 
@@ -3011,7 +3040,7 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         let redrawT = 0;
         const onStore = (e) => {
             if (!wrap.isConnected) { window.removeEventListener("storage", onStore); return; }
-            if (e.key !== null && !/^(book-done:|book-cards:|library-visits$|library-pins$)/.test(e.key)) return;
+            if (e.key !== null && !/^(book-done:|book-cards:|cards:|library-cards$|library-visits$|library-pins$)/.test(e.key)) return;
             clearTimeout(redrawT);
             redrawT = setTimeout(() => { if (wrap.isConnected && st.view !== "graph") draw(); }, 80);
         };

@@ -1068,24 +1068,107 @@
             return out;
         };
         const inkLines = (s, step) => (!s.k || s.k === "hl" ? [densify(inkPts(s.p), step)] : shapeLines(s.k, inkPts(s.p), s.w).map((l) => densify(l, step)));
-        // A note from Ask AI is text with a width (bw): it wraps inside a box whose top left corner is its point
+        // A note from Ask AI is text with a width (bw): it wraps inside a card whose top left corner is its point. Its words
+        // are Markdown (older notes are plain text, which reads the same): headings and **bold** lines in bold, lists with
+        // their bullets or numbers and a hanging indent, code in a fixed-width font, a small gap between paragraphs. A long
+        // note shows its first NOTE_FOLD lines and a Read more row; Read more opens it in place (this device, this visit)
         const noteFs = (w) => Math.round(inkFs(w) * 0.8); // Thin 14, Medium 18, Thick 24
-        const noteLines = (tx, bw, fs) => {
-            const per = Math.max(8, Math.floor((bw - 18) / (fs * 0.54))), out = [];
-            String(tx || "").split("\n").forEach((para) => {
-                const words = para.split(/\s+/).filter(Boolean);
-                if (!words.length) { if (out.length && out[out.length - 1] !== "") out.push(""); return; }
-                let line = "";
-                words.forEach((w) => {
-                    while (w.length > per) { if (line) { out.push(line); line = ""; } out.push(w.slice(0, per)); w = w.slice(per); }
-                    if (!line) line = w; else if ((line + " " + w).length <= per) line += " " + w; else { out.push(line); line = w; }
-                });
-                if (line) out.push(line);
+        const NOTE_FOLD = 9, NOTE_PAD = 12, NOTE_LEFT = 16;
+        const noteOpen = new Set();
+        // A line of Markdown as styled runs: **bold**, `code`; links keep their words, other marks are dropped
+        const noteRuns = (t) => {
+            const out = [];
+            String(t || "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").split(/(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__)/).forEach((seg, i) => {
+                if (!seg) return;
+                if (i % 2) { const c = seg[0] === "`"; out.push({ t: c ? seg.slice(1, -1) : seg.slice(2, -2), b: !c, c }); }
+                else out.push({ t: seg.replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,;:!?]|$)/g, "$1$2") });
             });
-            while (out.length && out[out.length - 1] === "") out.pop();
-            return out.length ? out : [""];
+            return out;
         };
-        const noteH = (s) => { const fs = noteFs(s.w); return noteLines(s.tx, s.bw, fs).length * fs * 1.35 + 18; };
+        // The note as blocks: { k: "h" | "p" | "li" | "code" | "gap", mark, depth, runs }
+        const noteBlocks = (tx) => {
+            const out = [];
+            let fence = false;
+            String(tx || "").replace(/\r/g, "").split("\n").forEach((raw) => {
+                if (/^\s*(```|~~~)/.test(raw)) { fence = !fence; return; }
+                if (fence) { out.push({ k: "code", runs: [{ t: raw.replace(/\t/g, "    ") || " ", c: true }] }); return; }
+                const line = raw.replace(/\s+$/, "");
+                if (!line.trim()) { if (out.length && out[out.length - 1].k !== "gap") out.push({ k: "gap" }); return; }
+                let m;
+                if ((m = line.match(/^\s*#{1,6}\s+(.*)$/)) || (m = line.match(/^\s*\*\*([^*]+)\*\*:?\s*$/))) { out.push({ k: "h", runs: [{ t: m[1].replace(/[*_`]/g, ""), b: true }] }); return; }
+                if (/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line)) return; // a table's rule line
+                if (/^\s*\|.*\|\s*$/.test(line)) { out.push({ k: "p", runs: noteRuns(line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()).filter(Boolean).join("  ·  ")) }); return; }
+                const ind = (line.match(/^\s*/)[0].replace(/\t/g, "    ").length >= 2) ? 1 : 0;
+                if ((m = line.match(/^\s*[-*+•]\s+(.*)$/))) { out.push({ k: "li", mark: "•", depth: ind, runs: noteRuns(m[1]) }); return; }
+                if ((m = line.match(/^\s*(\d{1,3}[.)])\s+(.*)$/))) { out.push({ k: "li", mark: m[1].replace(")", "."), depth: ind, runs: noteRuns(m[2]) }); return; }
+                if ((m = line.match(/^\s*>\s?(.*)$/))) { out.push({ k: "p", q: 1, runs: noteRuns(m[1]) }); return; }
+                out.push({ k: "p", runs: noteRuns(line.trim()) });
+            });
+            while (out.length && out[out.length - 1].k === "gap") out.pop();
+            return out.length ? out : [{ k: "p", runs: [{ t: "" }] }];
+        };
+        // How wide a run of text is, in font sizes (estimated: the browser's own measure is not ready while a note is placed)
+        const runW = (t, r) => [...t].reduce((a, ch) => a + (r.c ? 0.6 : /[ilIjtf.,:;'!|()\[\]]/.test(ch) ? 0.3 : /[mwMW@%]/.test(ch) ? 0.86 : /[A-Z0-9#&]/.test(ch) ? 0.64 : ch === " " ? 0.28 : 0.53) * (r.b && !r.c ? 1.06 : 1), 0);
+        // Lines that fit: each { runs, x (indent), mark?, k }. Words never split unless a word alone is wider than the line
+        const noteWrap = (blk, room, fs) => {
+            const lines = [];
+            const markW = blk.k === "li" ? Math.max(1.1, runW(blk.mark + " ", {}) + 0.25) * fs : 0, x0 = blk.k === "li" ? blk.depth * fs * 1.1 : blk.q ? fs * 0.7 : 0;
+            const width = Math.max(fs * 4, room - x0 - markW);
+            let cur = [], used = 0;
+            const push = () => { lines.push({ runs: cur, x: x0 + markW, k: blk.k, q: blk.q, mark: !lines.length && blk.k === "li" ? { t: blk.mark, x: x0 } : null }); cur = []; used = 0; };
+            const addWord = (w, r) => {
+                let ww = runW(w, r) * fs;
+                const sp = cur.length && used ? 0.28 * fs : 0;
+                if (blk.k !== "code" && used && used + sp + ww > width) push();
+                while (ww > width && w.length > 1) { // one long word (a URL, a long identifier): split it
+                    let n = w.length;
+                    while (n > 1 && runW(w.slice(0, n), r) * fs > width - used) n--;
+                    cur.push({ t: (used && cur.length ? " " : "") + w.slice(0, n), b: r.b, c: r.c }); push();
+                    w = w.slice(n); ww = runW(w, r) * fs;
+                }
+                const lead = used ? " " : "";
+                const last = cur[cur.length - 1];
+                if (last && last.b === r.b && last.c === r.c) last.t += lead + w; else cur.push({ t: lead + w, b: r.b, c: r.c });
+                used += (lead ? 0.28 * fs : 0) + ww;
+            };
+            if (blk.k === "code") {
+                const t = blk.runs[0].t;
+                let s = "";
+                [...t].forEach((ch) => { if (runW(s + ch, { c: true }) * fs > width) { cur = [{ t: s, c: true }]; push(); s = ""; } s += ch; });
+                cur = [{ t: s, c: true }]; push();
+                return lines;
+            }
+            blk.runs.forEach((r) => r.t.split(/\s+/).filter(Boolean).forEach((w) => addWord(w, r)));
+            if (cur.length || !lines.length) push();
+            return lines;
+        };
+        const noteCache = new Map();
+        // The whole note laid out: lines with their y (baseline, from the card's top), the card's height, and the Read more row
+        const noteLayout = (s) => {
+            const fs = noteFs(s.w), open = !!(s.id && noteOpen.has(s.id)), key = s.bw + "|" + fs + "|" + (open ? 1 : 0) + "|" + s.tx;
+            const hit = noteCache.get(key);
+            if (hit) return hit;
+            const room = s.bw - NOTE_LEFT - NOTE_PAD, lh = fs * 1.42;
+            const all = [];
+            let y = NOTE_PAD, prev = null;
+            noteBlocks(s.tx).forEach((b) => {
+                if (b.k === "gap") { y += lh * 0.45; prev = b; return; }
+                if (b.k === "h" && prev && prev.k !== "gap") y += lh * 0.35;
+                if (prev && prev.k === "code" && b.k !== "code") y += lh * 0.2;
+                noteWrap(b, room, b.k === "h" ? fs * 1.04 : fs).forEach((l) => { y += lh; l.y = y - lh * 0.28; all.push(l); });
+                prev = b;
+            });
+            let lines = all, more = 0;
+            if (all.length > NOTE_FOLD + 2) { more = open ? -1 : all.length - NOTE_FOLD; if (!open) lines = all.slice(0, NOTE_FOLD); }
+            let h = (lines.length ? lines[lines.length - 1].y + lh * 0.28 : y) + NOTE_PAD;
+            const row = more ? { y: h + lh * 0.1, h: lh * 1.25 } : null;
+            if (row) h = row.y + row.h + NOTE_PAD * 0.5;
+            const out = { fs, lh, lines, more, row, h };
+            if (noteCache.size > 300) noteCache.clear();
+            noteCache.set(key, out);
+            return out;
+        };
+        const noteH = (s) => noteLayout(s).h;
         const textBox = (s) => {
             const a = inkPts(s.p)[0] || [0, 0], fs = inkFs(s.w);
             if (s.bw) return [a[0], a[1], a[0] + s.bw, a[1] + noteH(s)];
@@ -1101,24 +1184,37 @@
         };
         function inkEl(s) {
             if (s.k === "text" && s.bw) {
-                const g = document.createElementNS(SVGNS, "g"), a = inkPts(s.p)[0] || [0, 0], fs = noteFs(s.w), lh = fs * 1.35;
+                const g = document.createElementNS(SVGNS, "g"), a = inkPts(s.p)[0] || [0, 0], L = noteLayout(s);
+                const el = (tag, attrs, cls) => { const e = document.createElementNS(SVGNS, tag); Object.keys(attrs).forEach((k) => e.setAttribute(k, attrs[k])); if (cls) e.setAttribute("class", cls); return e; };
                 g.setAttribute("class", "qd-ink-n" + (s.c === "fg" ? " qd-ink-n--fg" : ""));
+                if (s.id) g.setAttribute("data-id", s.id);
+                // what Pick a part calls it: the note's own words, the same whatever the layout or Read more shows
+                g.setAttribute("data-qp", "My note on the diagram: " + String(s.tx || "").replace(/[*`#>]+/g, "").replace(/\s+/g, " ").trim().slice(0, 260));
                 if (s.c !== "fg") g.style.setProperty("--nc", s.c);
-                const lines = noteLines(s.tx, s.bw, fs);
-                const r = document.createElementNS(SVGNS, "rect");
-                r.setAttribute("x", a[0]); r.setAttribute("y", a[1]); r.setAttribute("width", s.bw); r.setAttribute("height", (lines.length * lh + 18).toFixed(1)); r.setAttribute("rx", 9);
-                r.setAttribute("class", "qd-ink-nb");
-                g.appendChild(r);
-                const t = document.createElementNS(SVGNS, "text");
-                t.setAttribute("class", "qd-ink-nt");
-                t.setAttribute("font-size", fs);
-                lines.forEach((l, i) => {
-                    const sp = document.createElementNS(SVGNS, "tspan");
-                    sp.setAttribute("x", (a[0] + 10).toFixed(1)); sp.setAttribute("y", (a[1] + 9 + fs * 0.95 + i * lh).toFixed(1));
-                    sp.textContent = l || "\u00a0";
-                    t.appendChild(sp);
+                g.appendChild(el("rect", { x: a[0], y: a[1], width: s.bw, height: L.h.toFixed(1), rx: 10 }, "qd-ink-nb"));
+                g.appendChild(el("rect", { x: a[0] + 5, y: a[1] + 9, width: 3.5, height: Math.max(4, L.h - 18).toFixed(1), rx: 1.75 }, "qd-ink-nbar"));
+                const t = el("text", { "font-size": L.fs }, "qd-ink-nt");
+                L.lines.forEach((l) => {
+                    const y = (a[1] + l.y).toFixed(1), x = a[0] + NOTE_LEFT;
+                    if (l.mark) { const m = el("tspan", { x: (x + l.mark.x).toFixed(1), y }, "qd-ink-nm"); m.textContent = l.mark.t; t.appendChild(m); }
+                    l.runs.forEach((r, i) => {
+                        const sp = el("tspan", i ? {} : { x: (x + l.x).toFixed(1), y }, (l.k === "h" ? "qd-ink-nh" : "") + (r.b ? " qd-ink-nb6" : "") + (r.c ? " qd-ink-nc" : "") + (l.q ? " qd-ink-nq" : ""));
+                        if (l.k === "h") sp.setAttribute("font-size", (L.fs * 1.04).toFixed(1));
+                        sp.textContent = r.t || " ";
+                        t.appendChild(sp);
+                    });
+                    if (!l.runs.length) { const sp = el("tspan", { x: (x + l.x).toFixed(1), y }); sp.textContent = " "; t.appendChild(sp); }
                 });
                 g.appendChild(t);
+                if (L.row) {
+                    // Read more / Show less: a button on the card (a tap toggles it; it is never saved)
+                    const r = el("g", { role: "button", tabindex: "0", "data-note": s.id || "", "aria-label": L.more > 0 ? "Read the whole note" : "Show less of the note" }, "qd-ink-more");
+                    r.appendChild(el("rect", { x: a[0] + 8, y: (a[1] + L.row.y).toFixed(1), width: s.bw - 16, height: L.row.h.toFixed(1), rx: 7 }, "qd-ink-moreb"));
+                    const mt = el("text", { x: a[0] + NOTE_LEFT, y: (a[1] + L.row.y + L.row.h * 0.68).toFixed(1), "font-size": (L.fs * 0.92).toFixed(1) }, "qd-ink-moret");
+                    mt.textContent = L.more > 0 ? "Read more  ▾   " + L.more + " more line" + (L.more === 1 ? "" : "s") : "Show less  ▴";
+                    r.appendChild(mt);
+                    g.appendChild(r);
+                }
                 return g;
             }
             if (s.k === "text") {
@@ -1146,23 +1242,47 @@
             const a = v.split(/[\s,]+/).map(Number);
             return { x: a[0] || 0, y: a[1] || 0, w: a[2] || 100, h: a[3] || 100 };
         };
-        const INK_GROW = 1600; // how far below the diagram a note may go
+        const NOTE_MAX = 3000; // a note's words (components.js qdClean keeps the same limit)
+        const INK_GROW = 1600; // how far past the diagram's edges a drawing or note may reach (it grows to hold them)
+        // The diagram's box grows to hold everything drawn around it, on any side, up to INK_GROW past its own edges, so
+        // writing beside or below a diagram is kept and shown. svg.__qdRoom (set while drawing on the answer page) adds
+        // empty room below to write in. The page keeps the diagram at the same scale when it grows sideways
         function fitBox(svg, items) {
             const vb = vbOf(svg);
-            let bottom = vb.y + vb.h;
-            items.forEach((s) => { if (s.k === "text" && s.bw) bottom = Math.max(bottom, Math.min(vb.y + vb.h + INK_GROW, inkBox(s)[3] + 8)); });
-            const h = bottom - vb.y;
-            const want = vb.x + " " + vb.y + " " + vb.w + " " + Math.round(h);
-            if (svg.getAttribute("viewBox") !== want) {
-                svg.setAttribute("viewBox", want);
-                if (/^[\d.]+$/.test(svg.getAttribute("height") || "")) svg.setAttribute("height", Math.round(h * (+svg.getAttribute("width") || vb.w) / vb.w));
-                svg.dispatchEvent(new Event("qd-resize"));
+            let x0 = vb.x, y0 = vb.y, x1 = vb.x + vb.w, y1 = vb.y + vb.h;
+            items.forEach((s) => {
+                if (s.k === "cm") return;
+                const b = inkBox(s), pad = s.k === "text" && s.bw ? 8 : 6;
+                if (!isFinite(b[0]) || !isFinite(b[3])) return;
+                x0 = Math.min(x0, Math.max(vb.x - INK_GROW, b[0] - pad)); y0 = Math.min(y0, Math.max(vb.y - INK_GROW, b[1] - pad));
+                x1 = Math.max(x1, Math.min(vb.x + vb.w + INK_GROW, b[2] + pad)); y1 = Math.max(y1, Math.min(vb.y + vb.h + INK_GROW, b[3] + pad));
+            });
+            if (svg.__qdRoom) y1 = Math.max(y1, Math.min(vb.y + vb.h + INK_GROW, y1 + svg.__qdRoom));
+            const same = x0 === vb.x && y0 === vb.y && x1 === vb.x + vb.w && y1 === vb.y + vb.h;
+            if (!same) { x0 = Math.floor(x0); y0 = Math.floor(y0); x1 = Math.ceil(x1); y1 = Math.ceil(y1); }
+            const want = same ? svg.getAttribute("data-vb0") : x0 + " " + y0 + " " + (x1 - x0) + " " + (y1 - y0);
+            if (svg.getAttribute("viewBox") === want) return;
+            svg.setAttribute("viewBox", want);
+            let w0 = svg.getAttribute("data-w0");
+            if (w0 == null) { w0 = svg.getAttribute("width") || ""; svg.setAttribute("data-w0", w0); }
+            if (/^[\d.]+$/.test(w0) && /^[\d.]+$/.test(svg.getAttribute("height") || "")) {
+                const k = +w0 / vb.w;
+                svg.setAttribute("width", Math.round((x1 - x0) * k));
+                svg.setAttribute("height", Math.round((y1 - y0) * k));
             }
+            // On the answer page the diagram's width is capped by --qd-w: wider by what was drawn beside it
+            const sc = svg.parentElement && svg.parentElement.classList && svg.parentElement.classList.contains("qd-scroll") ? svg.parentElement : null;
+            if (sc) {
+                if (!sc.hasAttribute("data-qdw0")) sc.setAttribute("data-qdw0", parseFloat(sc.style.getPropertyValue("--qd-w")) || vb.w);
+                const q0 = +sc.getAttribute("data-qdw0");
+                sc.style.setProperty("--qd-w", Math.round(q0 * (x1 - x0) / vb.w) + "px");
+            }
+            svg.dispatchEvent(new Event("qd-resize"));
         }
-        // How far a box may move: never past the diagram's sides or top, and a note at most INK_GROW below it
+        // How far a box may move: at most INK_GROW past any edge of the diagram (it grows to hold it)
         const clampMove = (b, dx, dy, vb) => {
             const lim = (d, lo, hi) => Math.min(Math.max(d, Math.min(lo, hi)), Math.max(lo, hi));
-            return [lim(dx, vb.x - b[0], vb.x + vb.w - b[2]), lim(dy, vb.y - b[1], vb.y + vb.h + INK_GROW - b[3])];
+            return [lim(dx, vb.x - INK_GROW - b[0], vb.x + vb.w + INK_GROW - b[2]), lim(dy, vb.y - INK_GROW - b[1], vb.y + vb.h + INK_GROW - b[3])];
         };
         // One per diagram: its strokes, the svgs that show them, undo and redo, and the pen's handlers
         function diagramInk(pid, n) {
@@ -1204,6 +1324,9 @@
                 saved: () => (!api ? "local" : failed ? "error" : pending ? "saving" : "saved"),
                 onChange: (f) => { changed.add(f); return () => changed.delete(f); },
                 show: (svg) => { views.add(svg); paint(svg); return () => views.delete(svg); },
+                refresh: () => paintAll(),
+                // Read more / Show less on a long note: only how it shows here, so nothing is saved and Undo skips it
+                toggleNote: (id) => { if (!id || !live().some((x) => x.id === id && x.bw)) return false; if (noteOpen.has(id)) noteOpen.delete(id); else noteOpen.add(id); paintAll(); return noteOpen.has(id); },
                 undo: () => { const e = undo.pop(); if (!e) return; commit(e.r, e.a.map((s) => s.id)); redo.push(e); },
                 redo: () => { const e = redo.pop(); if (!e) return; commit(e.a, e.r.map((s) => s.id)); undo.push(e); },
                 clear: () => { const l = live(); if (!l.length) return; record([], l.map(inkCopy)); commit([], l.map((s) => s.id)); },
@@ -1224,12 +1347,13 @@
                 // A note from Ask AI: words that wrap in a box, put where they cover the least of the diagram (one undo step)
                 addNote: (tx, c) => {
                     const svg = [...views][0];
-                    const words = String(tx || "").trim().slice(0, 1600);
+                    const words = String(tx || "").trim().slice(0, NOTE_MAX);
                     if (!svg || !words || !ready) return false;
                     const vb = vbOf(svg), w = 2.5;
                     let bw = Math.max(120, Math.min(320, vb.w - 24));
                     const probe = (b) => noteH({ tx: words, bw: b, w });
-                    while (bw < vb.w - 24 && probe(bw) > vb.h * 0.7) bw = Math.min(vb.w - 24, bw + 60); // a long note gets wider before it gets taller
+                    const wMax = Math.max(bw, Math.min(vb.w - 24, 520)); // folded notes stay a readable column, never a banner across the diagram
+                    while (bw < wMax && probe(bw) > vb.h * 0.7) bw = Math.min(wMax, bw + 60); // a long note gets wider before it gets taller
                     const nh = probe(bw);
                     const boxes = [];
                     svg.querySelectorAll("g.qd-n, .qd-grp, rect.qd-elb, text.qd-et, rect.qd-glb, text.qd-gl, text.qd-note").forEach((el) => { try { const r = el.getBBox(); if (r.width && r.height) boxes.push([r.x, r.y, r.x + r.width, r.y + r.height, el.matches(".qd-grp") ? 0.15 : 1]); } catch (x) { /* not drawn */ } });
@@ -1464,8 +1588,21 @@
                 btn.textContent = on ? "Done" : "Draw";
                 if (on && !tools) { tools = inkTools(ink); fig.appendChild(tools.el); }
                 else if (!on && tools) { tools.stop(); tools.el.remove(); tools = null; ink.mode = inkPref().t; }
+                // Room to write under the diagram while the pen is on; it goes again if nothing was written there
+                const room = on ? Math.round(Math.max(140, Math.min(420, vbOf(svg).h * 0.3))) : 0;
+                if ((svg.__qdRoom || 0) !== room) { svg.__qdRoom = room; ink.refresh(); }
                 setCount();
             };
+            // Read more on a long note opens it in place; Show less folds it again (not while drawing: then the pen writes)
+            const more = (e) => {
+                const r = e.target.closest && e.target.closest(".qd-ink-more");
+                if (!r || fig.classList.contains("is-drawing")) return false;
+                e.preventDefault(); e.stopImmediatePropagation();
+                ink.toggleNote(r.getAttribute("data-note"));
+                return true;
+            };
+            svg.addEventListener("click", more, true);
+            svg.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") more(e); }, true);
             btn.addEventListener("click", () => setOn(!fig.classList.contains("is-drawing")));
             const down = (e) => {
                 if (!fig.classList.contains("is-drawing")) return;
@@ -1493,6 +1630,8 @@
         // ── Parts of a diagram: pick one box, arrow, group or note, ask about it, keep comments on it ──
         // Every part the renderer draws carries data-qp, a line that says what it is ("Box: Cache (Redis) [in Data]",
         // "Arrow: API -> Cache: read through"). A page locked before that existed falls back to the part's own words
+        // Comments on the diagram as a whole (from its own chat) are kept under this name; their marker sits at its top right
+        const WHOLE = "Whole diagram";
         const PART_SEL = "g.qd-n, g.qd-lab, g.qd-e, g.qd-nt, g.qd-grp, text.qd-note, g.qd-ink-n";
         const pClip = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; };
         function partLine(el) {
@@ -1540,6 +1679,8 @@
         function partEl(svg, pt) {
             let found = null;
             for (const el of svg.querySelectorAll(PART_SEL)) { if (partLine(el) !== pt) continue; if (!found || (found.matches("g.qd-e") && el.matches("g.qd-lab"))) found = el; }
+            // a comment kept on one of my notes before notes were named by their words: the same words, spaces aside
+            if (!found && /^My note on the diagram: /.test(pt)) { const k = (t) => t.replace(/^My note on the diagram: /, "").replace(/[\s*`#>•\d.]+/g, "").slice(0, 120); const want = k(pt); if (want.length > 8) found = [...svg.querySelectorAll("g.qd-ink-n")].find((el) => k(partLine(el)).indexOf(want.slice(0, 60)) === 0) || null; }
             return found;
         }
         // A small round marker with the number of comments at the top right of each part that has some
@@ -1551,20 +1692,23 @@
             const g = document.createElementNS(SVGNS, "g");
             g.setAttribute("class", "qd-cmks");
             by.forEach((n, pt) => {
-                const el = partEl(svg, pt);
-                if (!el) return;
+                const el = pt === WHOLE ? null : partEl(svg, pt);
+                if (!el && pt !== WHOLE) return;
                 let x, y;
                 try {
+                    if (!el) { const v = vbOf(svg); x = v.x + v.w - 16; y = v.y + 16; } else {
                     const path = el.matches("g.qd-e") && el.querySelector("path.qd-ep");
                     if (path && path.getTotalLength) { const q = path.getPointAtLength(path.getTotalLength() / 2); x = q.x + 12; y = q.y - 12; }
                     else { const b = el.getBBox(); if (!b.width && !b.height) return; x = b.x + b.width - 2; y = b.y + 2; }
+                    }
                 } catch (e) { return; } // not laid out (a hidden tab, or a test without layout)
                 const mk = document.createElementNS(SVGNS, "g");
                 mk.setAttribute("class", "qd-cmk");
                 mk.setAttribute("data-pt", pt);
                 mk.setAttribute("role", "button");
                 mk.setAttribute("tabindex", "0");
-                mk.setAttribute("aria-label", n + (n === 1 ? " comment on " : " comments on ") + partName(pt));
+                mk.setAttribute("aria-label", n + (n === 1 ? " comment on " : " comments on ") + (pt === WHOLE ? "the whole diagram" : partName(pt)));
+                if (pt === WHOLE) mk.classList.add("qd-cmk--all");
                 mk.setAttribute("transform", "translate(" + Math.round(x) + " " + Math.round(y) + ")");
                 const c = document.createElementNS(SVGNS, "circle");
                 c.setAttribute("r", "12");
@@ -1579,49 +1723,67 @@
             svg.appendChild(g);
         }
 
-        // The sheet for one part (or, with no part, every comment on the diagram): quick asks, then its comments, each a
-        // short preview that opens to read in full, with Edit and Delete, and a box to add one. A bottom sheet in portrait,
-        // a panel at the side in landscape, so the diagram stays in view
         let sheet = null;
         const AI_INK = { 1: "#f59e0b", 2: "#16a34a", 3: "#3b82f6", 4: "#db2777", 5: "#8b5cf6" }; // Ask AI's five colours
         const CM_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
         const cmColour = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : "var(--accent)");
         const cmDay = (t) => { const d = new Date(t || Date.now()); return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+        // A part's card: a small window right beside the part (on the diagram, in full screen too), with quick asks, its
+        // comments (a short preview that opens to read in full, Copy, Edit, Ask more, Delete) and a box to write one.
+        // Under 600px wide it is a sheet from the bottom and the part is moved into view above it. With no part it lists
+        // every comment on the diagram. It follows the part when the page scrolls, the view pans or zooms, or the screen turns
         function partSheet(fig, pt, reg) {
             const ink = fig.__ink;
             if (!ink) return;
             if (sheet) sheet.close();
-            const svg = fig.querySelector(".qd-scroll svg");
-            const mark = (on) => { svg.querySelectorAll(".qd-picked").forEach((x) => x.classList.remove("qd-picked")); if (on && pt) { const el = partEl(svg, pt); if (el) el.classList.add("qd-picked"); } };
+            reg = reg || fig.__qdReg || null;
+            const inline = fig.querySelector(".qd-scroll svg");
+            const curSvg = () => (viewer && viewer.fig === fig ? viewer.svg : inline);
+            const mark = (on) => [inline, viewer && viewer.fig === fig ? viewer.svg : null].forEach((g) => {
+                if (!g) return;
+                g.querySelectorAll(".qd-picked").forEach((x) => x.classList.remove("qd-picked"));
+                if (on && pt && pt !== WHOLE) { const el = partEl(g, pt); if (el) el.classList.add("qd-picked"); }
+            });
             mark(true);
             const title = ((fig.querySelector(".qd-cap span") || {}).textContent || "Diagram").trim();
             const open = new Set(); // comments opened to read in full
-            let editing = "", colour = 3;
-            const box = h("section", { class: "qd-ps", role: "dialog", "aria-label": pt ? "About " + partName(pt) : "Comments on " + title });
+            let editing = "", colour = 3, writing = false, draft = "", moved = null, side = "";
+            const kind = pt === WHOLE ? "Diagram" : pt ? partKind(pt) : "";
+            const box = h("section", { class: "qd-ps qd-pop", role: "dialog", "aria-label": pt ? "About " + partName(pt) : "Comments on " + title });
+            box.__qd = { fig, pt: pt || "" }; // asking about words picked in here stays in this part's chat (components.js)
+            const tip = h("span", { class: "qd-pop__tip", "aria-hidden": "true" });
             const body = h("div", { class: "qd-ps__body" });
             const head = h("header", { class: "qd-ps__head" },
                 h("div", { class: "qd-ps__tt" },
-                    h("p", { class: "qd-ps__k", text: pt ? partKind(pt) + " · " + title : "All comments · " + title }),
-                    h("h2", { class: "qd-ps__t", text: pt ? partName(pt) : "Comments on this diagram" })),
+                    h("p", { class: "qd-ps__k", text: pt ? kind + " · " + title : "All comments · " + title }),
+                    h("h2", { class: "qd-ps__t", text: pt === WHOLE ? "The whole diagram" : pt ? partName(pt) : "Comments on this diagram" })),
                 h("button", { type: "button", class: "qd-ps__x", "aria-label": "Close", title: "Close (Esc)", onclick: () => close() }, "×"));
-            add(box, [h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, body]);
+            add(box, [tip, h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, body]);
+            const anchorRect = () => {
+                const g = curSvg();
+                if (!g) return null;
+                const el = pt && pt !== WHOLE ? partEl(g, pt) : null;
+                const r = (el || (viewer && viewer.fig === fig ? viewer.area : g)).getBoundingClientRect();
+                return r.width || r.height ? r : null;
+            };
+            const askRect = () => { const r = anchorRect(); return r || fig.getBoundingClientRect(); };
             const draw = () => {
                 const list = ink.comments().filter((c) => !pt || c.pt === pt);
                 const top = body.scrollTop;
                 body.textContent = "";
                 if (pt) {
-                    // Quick asks: each opens Ask AI about this part and sends at once; the whole diagram and the question go too
-                    const tasks = reg && reg.partTasks ? reg.partTasks() : [];
+                    // Quick asks: each opens this part's chat and sends at once; the whole diagram and the question go too
+                    const tasks = pt !== WHOLE && reg && reg.partTasks ? reg.partTasks() : [];
                     const chips = h("div", { class: "qd-ps__chips" }, tasks.map(([k, label]) => h("button", { type: "button", class: "qd-ps__chip", onclick: () => ask(k) }, label)),
-                        h("button", { type: "button", class: "qd-ps__chip qd-ps__chip--own", onclick: () => ask("") }, "Ask my own"));
-                    add(body, [h("p", { class: "qd-ps__h", text: "Ask AI about it" }), reg ? chips : h("p", { class: "qd-ps__none", text: "Unlock the library to ask the AI." })]);
+                        h("button", { type: "button", class: "qd-ps__chip qd-ps__chip--own", title: "This " + (kind || "part").toLowerCase() + "'s chat: your saved questions and answers, and a box to ask", onclick: () => ask("") }, "Open chat"));
+                    add(body, reg ? chips : h("p", { class: "qd-ps__none", text: "Unlock the library to ask the AI." }));
                 }
                 add(body, h("p", { class: "qd-ps__h", text: list.length ? (list.length === 1 ? "1 comment" : list.length + " comments") : "Comments" }));
-                if (!list.length) body.appendChild(h("p", { class: "qd-ps__none", text: pt ? "No comments on this part yet. Save an answer from Ask AI as a comment, or write your own below." : "No comments on this diagram yet. Tap Pick a part, then a box or arrow, to add one." }));
+                if (!list.length) body.appendChild(h("p", { class: "qd-ps__none", text: pt ? "None yet. Save an answer from its chat with Save as comment, or write your own." : "No comments on this diagram yet. Tap Pick a part, then a box or arrow, to add one." }));
                 let lastPt = "";
                 list.forEach((c) => {
-                    if (!pt && c.pt !== lastPt) { lastPt = c.pt; body.appendChild(h("button", { type: "button", class: "qd-ps__part", title: "Open this part", onclick: () => partSheet(fig, c.pt, reg) }, h("span", { text: partKind(c.pt) }), " " + partName(c.pt) + (partEl(svg, c.pt) ? "" : " (not on the diagram now)"))); }
-                    const card = h("article", { class: "qd-cm" + (open.has(c.id) ? " is-open" : ""), style: "--cm-c:" + cmColour(c.c) });
+                    if (!pt && c.pt !== lastPt) { lastPt = c.pt; body.appendChild(h("button", { type: "button", class: "qd-ps__part", title: "Open this part", onclick: () => partSheet(fig, c.pt, reg) }, h("span", { text: c.pt === WHOLE ? "Diagram" : partKind(c.pt) }), " " + (c.pt === WHOLE ? "The whole diagram" : partName(c.pt)) + (c.pt === WHOLE || partEl(curSvg(), c.pt) ? "" : " (not on the diagram now)"))); }
+                    const card = h("article", { class: "qd-cm" + (open.has(c.id) ? " is-open" : ""), style: "--cm-c:" + cmColour(c.c), "data-pt": c.pt });
                     if (editing === c.id) {
                         const ta = h("textarea", { class: "qd-cm__ta", rows: "6", maxlength: "12000", "aria-label": "Edit comment" });
                         ta.value = c.tx;
@@ -1629,7 +1791,7 @@
                             h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (ink.editComment(c.id, ta.value)) { editing = ""; toast("Comment saved"); } else toast("A comment can't be empty"); } }, "Save"),
                             h("button", { type: "button", class: "qd-ps__btn", onclick: () => { editing = ""; draw(); } }, "Cancel"))]);
                         body.appendChild(card);
-                        setTimeout(() => { try { ta.focus(); } catch (e) { /* gone */ } }, 0);
+                        setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { /* gone */ } }, 0);
                         return;
                     }
                     const txt = h("div", { class: "qd-cm__b prose" });
@@ -1640,37 +1802,142 @@
                     add(card, [txt, h("div", { class: "qd-cm__row" },
                         h("span", { class: "qd-cm__by", text: (c.by || "My note") + " · " + cmDay(c.ct || c.t) }),
                         more,
-                        h("button", { type: "button", class: "qd-cm__act", onclick: () => copyText(c.tx, "Comment copied") }, "Copy"),
+                        h("button", { type: "button", class: "qd-cm__act", onclick: (e) => copyText(c.tx, e.currentTarget) }, "Copy"),
+                        reg ? h("button", { type: "button", class: "qd-cm__act", title: "Ask a follow-up about this comment in the part's chat", onclick: () => ask("", c.tx, c.pt) }, "Ask more") : null,
                         h("button", { type: "button", class: "qd-cm__act", onclick: () => { editing = c.id; draw(); } }, "Edit"),
                         h("button", { type: "button", class: "qd-cm__act qd-cm__act--del", onclick: () => { if (window.confirm("Delete this comment?")) { ink.delComment(c.id); toast("Comment deleted"); } } }, "Delete"))]);
                     body.appendChild(card);
                 });
                 if (pt) {
-                    // Your own comment, in one of Ask AI's colours
-                    const ta = h("textarea", { class: "qd-cm__ta", rows: "3", maxlength: "12000", placeholder: "Write a comment on this " + partKind(pt).toLowerCase(), "aria-label": "New comment" });
-                    const dots = h("div", { class: "qd-ps__dots", role: "radiogroup", "aria-label": "Colour" }, CM_NAMES.map((n, i) => h("button", { type: "button", role: "radio", class: "qd-ps__dot", style: "--cm-c:" + AI_INK[i + 1], "aria-checked": String(colour === i + 1), "aria-label": n, title: n, onclick: () => { colour = i + 1; dots.querySelectorAll(".qd-ps__dot").forEach((d, j) => d.setAttribute("aria-checked", String(j === i))); } })));
-                    add(body, h("div", { class: "qd-ps__new" }, ta, h("div", { class: "qd-cm__row" }, dots,
-                        h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (!ta.value.trim()) return toast("Write something first"); if (ink.addComment(pt, ta.value, AI_INK[colour], "My note")) toast("Comment saved"); else toast("Comments load in a moment. Try again"); } }, "Add comment"))));
+                    // Your own comment, in one of Ask AI's colours: a button until you want to write, so the card stays short
+                    if (!writing) body.appendChild(h("button", { type: "button", class: "qd-ps__write", onclick: () => { writing = true; draw(); } }, "+ Write a comment"));
+                    else {
+                        const ta = h("textarea", { class: "qd-cm__ta", rows: "3", maxlength: "12000", placeholder: "Write a comment on this " + (kind || "part").toLowerCase() + ". Markdown works", "aria-label": "New comment" });
+                        ta.value = draft;
+                        ta.addEventListener("input", () => { draft = ta.value; });
+                        const dots = h("div", { class: "qd-ps__dots", role: "radiogroup", "aria-label": "Colour" }, CM_NAMES.map((n, i) => h("button", { type: "button", role: "radio", class: "qd-ps__dot", style: "--cm-c:" + AI_INK[i + 1], "aria-checked": String(colour === i + 1), "aria-label": n, title: n, onclick: () => { colour = i + 1; dots.querySelectorAll(".qd-ps__dot").forEach((d, j) => d.setAttribute("aria-checked", String(j === i))); } })));
+                        add(body, h("div", { class: "qd-ps__new" }, ta, h("div", { class: "qd-cm__row" }, dots,
+                            h("button", { type: "button", class: "qd-ps__btn", onclick: () => { writing = false; draft = ""; draw(); } }, "Cancel"),
+                            h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (!ta.value.trim()) return toast("Write something first"); if (ink.addComment(pt, ta.value, AI_INK[colour], "My note")) { writing = false; draft = ""; toast("Comment saved"); } else toast("Comments load in a moment. Try again"); } }, "Add"))));
+                        setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { /* gone */ } }, 0);
+                    }
                 }
                 body.scrollTop = top;
+                place();
             };
-            function ask(k) { const r = svg.querySelector(".qd-picked"); const rect = r ? r.getBoundingClientRect() : fig.getBoundingClientRect(); close(true); reg.part(pt, rect, k); }
+            // Opens the chat (a chip sends at once; quote: words the follow-up is about). The card closes, the part stays lit
+            function ask(k, quote, about) {
+                const p = about || pt, rect = askRect();
+                close(true);
+                if (!reg) return toast("Unlock the library to ask the AI");
+                if (p === WHOLE) reg.open(quote || "");
+                else reg.part(p, rect, k, quote || "");
+            }
+            // Where the card goes: beside the part (right, left, below, above, in that order), inside the screen
+            let slid = false;
+            function place() {
+                if (!box.isConnected) return;
+                const de = document.documentElement, vv = window.visualViewport;
+                const vw = de.clientWidth, vh = vv ? vv.height : window.innerHeight, vt = vv ? vv.offsetTop : 0;
+                const narrow = vw < 600;
+                box.classList.toggle("qd-pop--sheet", narrow);
+                if (narrow) { box.style.left = ""; box.style.top = ""; box.style.bottom = Math.max(0, window.innerHeight - vh - vt) + "px"; tip.hidden = true; return; } // above the keyboard
+                box.style.bottom = "";
+                const L = 8, T = 8 + vt, R = vw - 8, B = vt + vh - 8;
+                const w = box.offsetWidth, hh = Math.min(box.offsetHeight, B - T);
+                const clampX = (x) => Math.max(L, Math.min(R - w, x)), clampY = (y) => Math.max(T, Math.min(B - hh, y));
+                let x, y;
+                side = "";
+                if (moved) { x = clampX(moved.x); y = clampY(moved.y); }
+                else {
+                    const r = anchorRect() || { left: vw / 2, right: vw / 2, top: vh / 3, bottom: vh / 3, width: 0, height: 0 };
+                    const g = 14, cy = r.top + r.height / 2, cx = r.left + r.width / 2;
+                    if (r.right + g + w <= R && r.width < vw * 0.6) { side = "right"; x = r.right + g; y = clampY(cy - Math.min(hh / 2, 60)); }
+                    else if (r.left - g - w >= L && r.width < vw * 0.6) { side = "left"; x = r.left - g - w; y = clampY(cy - Math.min(hh / 2, 60)); }
+                    else if (r.bottom + g + hh <= B) { side = "below"; y = clampY(r.bottom + g); x = clampX(cx - w / 2); }
+                    else if (r.top - g - hh >= T) { side = "above"; y = clampY(r.top - g - hh); x = clampX(cx - w / 2); }
+                    else {
+                        // nowhere free beside it (a short landscape screen): the card goes to the side away from the part,
+                        // and in full screen the diagram moves once so the part sits in the free space next to the card
+                        const away = cx < vw / 2;
+                        x = away ? R - w : L; y = clampY(B - hh);
+                        if (viewer && viewer.fig === fig && !slid) {
+                            slid = true;
+                            const a = viewer.area.getBoundingClientRect(), fl = away ? a.left : x + w, fr = away ? x : a.right;
+                            if (fr - fl > 60) viewer.pan((fl + fr) / 2 - cx, (a.top + a.bottom) / 2 - cy);
+                        }
+                    }
+                    // the tip points at the part
+                    if (side === "right" || side === "left") { tip.style.top = Math.max(14, Math.min(hh - 26, cy - y - 6)) + "px"; tip.style.left = ""; }
+                    else if (side) { tip.style.left = Math.max(14, Math.min(w - 26, cx - x - 6)) + "px"; tip.style.top = ""; }
+                }
+                tip.hidden = !side;
+                box.setAttribute("data-side", side);
+                box.style.left = Math.round(x) + "px";
+                box.style.top = Math.round(y) + "px";
+            }
+            // On a phone the sheet covers the bottom: the part moves up into the space above it (when it opens and after the screen turns); beside a part in full screen, a part out of sight comes back
+            const reveal = () => {
+                const r = anchorRect();
+                if (!r) return;
+                const inView = viewer && viewer.fig === fig, a = inView ? viewer.area.getBoundingClientRect() : null;
+                if (!box.classList.contains("qd-pop--sheet")) {
+                    // beside the part: in full screen, a part that went out of sight (the screen turned) comes back to the middle
+                    if (a && (r.right < a.left + 8 || r.left > a.right - 8 || r.bottom < a.top + 8 || r.top > a.bottom - 8)) viewer.pan((a.left + a.right) / 2 - (r.left + r.right) / 2, (a.top + a.bottom) / 2 - (r.top + r.bottom) / 2);
+                    return;
+                }
+                const free = box.getBoundingClientRect().top - 16, top = (a ? a.top : 0) + 12;
+                // in full screen a part pushed off the side (after the screen turns) comes back to the middle too
+                const dx = a && (r.left < a.left + 8 || r.right > a.right - 8) ? (a.left + a.right) / 2 - (r.left + r.right) / 2 : 0;
+                if (r.bottom <= free && r.top >= top && !dx) return;
+                const want = top + Math.max(0, (free - top - r.height) / 3), d = r.bottom <= free && r.top >= top ? 0 : r.top - want;
+                if (inView) viewer.pan(dx, -d); else window.scrollBy({ top: d, behavior: "instant" });
+            };
+            // Drag the card by its top bar to move it off something you want to see
+            let drag = null;
+            head.addEventListener("pointerdown", (e) => {
+                if (e.target.closest("button") || box.classList.contains("qd-pop--sheet") || (e.pointerType === "mouse" && e.button !== 0)) return;
+                const r = box.getBoundingClientRect();
+                drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+                try { head.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+                e.preventDefault();
+            });
+            head.addEventListener("pointermove", (e) => { if (!drag || e.pointerId !== drag.id) return; moved = { x: e.clientX - drag.dx, y: e.clientY - drag.dy }; place(); });
+            const dragEnd = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+            head.addEventListener("pointerup", dragEnd);
+            head.addEventListener("pointercancel", dragEnd);
             const off = ink.onChange(() => { if (!editing) draw(); });
             const onKey = (e) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ai-card:not([hidden])")) { e.preventDefault(); close(); } };
+            // A tap on the page outside the card and the diagram closes it, unless something is being written in it
+            const onDown = (e) => {
+                const t = e.target;
+                if (!t || !t.closest || box.contains(t) || writing || editing || t.closest(".qd-fig, .qd-view, .ai-card, .hl-tool, .hl-pop, .pal, .toast")) return;
+                close();
+            };
+            let raf = 0;
+            const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
             document.addEventListener("keydown", onKey);
+            document.addEventListener("pointerdown", onDown, true);
+            window.addEventListener("scroll", later, true);
+            window.addEventListener("resize", later);
+            if (window.visualViewport) { window.visualViewport.addEventListener("resize", later); window.visualViewport.addEventListener("scroll", later); }
             function close(keep) {
                 if (!sheet || sheet.box !== box) return;
                 sheet = null;
                 off();
                 document.removeEventListener("keydown", onKey);
+                document.removeEventListener("pointerdown", onDown, true);
+                window.removeEventListener("scroll", later, true);
+                window.removeEventListener("resize", later);
+                if (window.visualViewport) { window.visualViewport.removeEventListener("resize", later); window.visualViewport.removeEventListener("scroll", later); }
                 box.remove();
-                document.documentElement.classList.remove("qd-ps-on");
                 if (!keep) mark(false);
             }
-            draw();
             document.body.appendChild(box);
-            document.documentElement.classList.add("qd-ps-on");
-            sheet = { box, close };
+            sheet = { box, close, place: () => { mark(true); place(); }, reveal, fig, pt };
+            draw();
+            reveal();
+            place();
             head.querySelector(".qd-ps__x").focus({ preventScroll: true });
         }
 
@@ -1693,8 +1960,10 @@
                 if (!ink || !ink.addComment) return false;
                 return !!ink.addComment(p, t, AI_INK[c] || "fg", by);
             } }) : null;
+            fig.__qdReg = reg;
+            fig.__askAll = () => { if (reg) reg.open(); else toast("Unlock the library to ask the AI"); };
             const btn = h("button", { type: "button", class: "qd-full qd-ask", title: "Ask AI about this diagram. It reads the boxes, arrows and labels, and knows the question this answer is for" }, "Ask AI");
-            btn.addEventListener("click", () => { if (reg) reg.open(); else toast("Unlock the library to ask the AI"); });
+            btn.addEventListener("click", fig.__askAll);
             const pick = h("button", { type: "button", class: "qd-full qd-pick", "aria-pressed": "false", title: "Tap a box, arrow or note to ask about just that part or keep comments on it" }, "Pick a part");
             const allBtn = h("button", { type: "button", class: "qd-full qd-cms", hidden: true, title: "Every comment on this diagram" });
             const before = cap.querySelector(".qd-draw") || cap.querySelector("[data-qd-full]");
@@ -1751,8 +2020,17 @@
             copy.querySelectorAll("g.qd-inkg").forEach((g) => g.remove());
             const ink = fig.__ink || null;
             const unshow = ink ? ink.show(copy) : () => {};
-            // a note added or moved below the diagram makes it taller: the view keeps its size in step
-            copy.addEventListener("qd-resize", () => { const v = (copy.getAttribute("viewBox") || "").split(/\s+/).map(Number); if (v[3]) { H = v[3]; copy.setAttribute("height", H); if (viewer) { clampPan(); apply(); } } });
+            // Writing or a note past an edge grows the diagram's box: the view keeps its size in step, and what is on
+            // screen stays where it is when it grows on the left or at the top
+            let ox = vb[0] || 0, oy = vb[1] || 0;
+            copy.addEventListener("qd-resize", () => {
+                const v = (copy.getAttribute("viewBox") || "").split(/\s+/).map(Number);
+                if (!v[2] || !v[3]) return;
+                W = v[2]; H = v[3];
+                copy.setAttribute("width", W); copy.setAttribute("height", H);
+                if (viewer) { tx += (v[0] - ox) * sc; ty += (v[1] - oy) * sc; apply(); }
+                ox = v[0]; oy = v[1];
+            });
             const pen = ink ? ink.pen(copy) : null;
             let drawing = false, tools = null;
             copy.setAttribute("width", W);
@@ -1766,13 +2044,19 @@
                     zoomLbl,
                     h("button", { type: "button", class: "qd-btn", "aria-label": "Zoom in", onclick: () => zoomBy(1.4) }, "+"),
                     h("button", { type: "button", class: "qd-btn qd-btn--w", onclick: () => fit() }, "Fit"),
+                    fig.__askAll ? h("button", { type: "button", class: "qd-btn qd-btn--w qd-btn--ask", title: "Ask AI about this diagram", onclick: () => fig.__askAll() }, "Ask AI") : null,
                     fig.__openPart ? h("button", { type: "button", class: "qd-btn qd-btn--w qd-btn--pick", "aria-pressed": "false", title: "Tap a box, arrow or note to ask about it or comment on it", onclick: () => setPick(!picking) }, "Pick") : null,
+                    fig.__openPart ? h("button", { type: "button", class: "qd-btn qd-btn--w qd-btn--cms", hidden: true, title: "Every comment on this diagram", onclick: () => fig.__openPart("") }) : null,
                     ink ? h("button", { type: "button", class: "qd-btn qd-btn--w qd-btn--draw", "aria-pressed": "false", onclick: () => setDraw(!drawing) }, "Draw") : null,
                     h("button", { type: "button", class: "qd-btn qd-btn--x", "aria-label": "Close", onclick: () => close() }, "×")),
                 h("div", { class: "qd-view__area" }, stage),
                 h("p", { class: "qd-view__hint", text: ink ? "The S Pen draws with the tool you picked in Draw (its side button rubs out). A finger moves and pinches to zoom. Draw shows the tools and lets a mouse draw too." : "Pinch or scroll to zoom, drag to move, double tap to zoom in." }));
             const area = box.querySelector(".qd-view__area");
-            // Pick: a tap on a part (or on a comment marker) closes full screen and opens that part's sheet
+            const cmsBtn = box.querySelector(".qd-btn--cms");
+            const fillCms = () => { if (!cmsBtn || !ink) return; const n = ink.comments().length; cmsBtn.hidden = !n; cmsBtn.textContent = "💬 " + n; cmsBtn.setAttribute("aria-label", n + (n === 1 ? " comment" : " comments") + " on this diagram"); };
+            const offCms = ink ? ink.onChange(fillCms) : () => {};
+            fillCms();
+            // Pick: a tap on a part (or on a comment marker) opens that part's card right here, over the diagram
             let picking = false, tap = null;
             function setPick(on) {
                 picking = on;
@@ -1794,20 +2078,30 @@
             document.body.appendChild(box);
             document.documentElement.classList.add("qd-open");
             let sc = 1, tx = 0, ty = 0, minSc = 0.2;
-            const apply = () => { stage.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + sc + ")"; zoomLbl.textContent = Math.round(sc * 100) + "%"; };
+            let fitted = true, moveRaf = 0;
+            const apply = () => {
+                stage.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + sc + ")";
+                zoomLbl.textContent = Math.round(sc * 100) + "%";
+                // a part's card follows the part as the view moves
+                if (!moveRaf && sheet) moveRaf = requestAnimationFrame(() => { moveRaf = 0; if (sheet) sheet.place(); });
+            };
+            // The diagram can be moved anywhere as long as some of it stays in view, so there is room to write beside it
             const clampPan = () => {
-                const r = area.getBoundingClientRect(), w = W * sc, hh = H * sc, m = 60;
-                tx = w <= r.width ? (r.width - w) / 2 : Math.min(m, Math.max(r.width - w - m, tx));
-                ty = hh <= r.height ? (r.height - hh) / 2 : Math.min(m, Math.max(r.height - hh - m, ty));
+                const r = area.getBoundingClientRect(), w = W * sc, hh = H * sc;
+                const kx = Math.max(40, Math.min(w, r.width) * 0.3), ky = Math.max(40, Math.min(hh, r.height) * 0.3);
+                tx = Math.min(r.width - kx, Math.max(kx - w, tx));
+                ty = Math.min(r.height - ky, Math.max(ky - hh, ty));
             };
             function fit() {
                 const r = area.getBoundingClientRect();
                 sc = Math.min(r.width / W, r.height / H) * 0.96;
                 minSc = sc * 0.5;
                 tx = (r.width - W * sc) / 2; ty = (r.height - H * sc) / 2;
+                fitted = true;
                 apply();
             }
             function zoomAt(f, cx, cy) {
+                fitted = false;
                 const ns = Math.max(minSc, Math.min(6, sc * f));
                 tx = cx - (cx - tx) * (ns / sc); ty = cy - (cy - ty) * (ns / sc); sc = ns;
                 clampPan(); apply();
@@ -1818,7 +2112,12 @@
             const local = (e) => { const r = area.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
             // The S Pen always draws here; a mouse draws in Draw mode; fingers move and zoom
             const inks = (e) => pen && !picking && (e.pointerType === "pen" || (drawing && e.pointerType === "mouse") || (drawing && ink.mode === "move" && e.pointerType === "touch" && pen.hitAt(e)));
+            area.addEventListener("click", (e) => {
+                const r = !drawing && ink && e.target.closest && e.target.closest(".qd-ink-more");
+                if (r) { e.preventDefault(); ink.toggleNote(r.getAttribute("data-note")); }
+            });
             area.addEventListener("pointerdown", (e) => {
+                if (!drawing && e.target.closest && e.target.closest(".qd-ink-more")) return; // Read more: its click opens the note
                 const mk = !drawing && e.target.closest && e.target.closest(".qd-cmk");
                 tap = !pts.size && (mk || picking) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), pt: mk ? mk.getAttribute("data-pt") : partLine(partAt(copy, e)) } : null;
                 if (inks(e) && !pts.size && pen.start(e)) return;
@@ -1836,8 +2135,9 @@
                 if (!pts.has(e.pointerId)) return;
                 const p = local(e);
                 if (pts.size === 1) {
-                    const [ox, oy] = pts.get(e.pointerId);
-                    tx += p[0] - ox; ty += p[1] - oy; clampPan(); apply();
+                    const [px, py] = pts.get(e.pointerId);
+                    if (p[0] !== px || p[1] !== py) fitted = false;
+                    tx += p[0] - px; ty += p[1] - py; clampPan(); apply();
                 } else if (pts.size === 2) {
                     const others = [...pts.entries()].filter(([id]) => id !== e.pointerId).map((x) => x[1])[0];
                     const d = Math.hypot(p[0] - others[0], p[1] - others[1]), mid = [(p[0] + others[0]) / 2, (p[1] + others[1]) / 2];
@@ -1852,7 +2152,7 @@
                 const tp = tap;
                 tap = null;
                 if (e.type !== "pointerup" || !tp || tp.id !== e.pointerId || Math.hypot(e.clientX - tp.x, e.clientY - tp.y) > 10 || Date.now() - tp.t > 700) return;
-                if (tp.pt && fig.__openPart) { close(); fig.__openPart(tp.pt); }
+                if (tp.pt && fig.__openPart) fig.__openPart(tp.pt);
                 else if (picking) toast("Tap a box, an arrow, its label or a note");
             };
             area.addEventListener("pointerup", up);
@@ -1860,7 +2160,13 @@
             area.addEventListener("contextmenu", (e) => { if (pen) e.preventDefault(); });
             area.addEventListener("wheel", (e) => { e.preventDefault(); const [x, y] = local(e); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022)), x, y); }, { passive: false });
             const onKey = (e) => {
-                if (e.key === "Escape") { e.preventDefault(); close(); }
+                if (e.target && e.target.closest && e.target.closest("textarea, input, .ai-card, .qd-ps")) { if (e.key !== "Escape") return; }
+                if (e.key === "Escape") {
+                    if (document.querySelector(".ai-card:not([hidden])")) return; // Ask AI closes first (its own Esc)
+                    e.preventDefault();
+                    if (sheet) { sheet.close(); return; }
+                    close();
+                }
                 else if (e.key === "+" || e.key === "=") zoomBy(1.25);
                 else if (e.key === "-") zoomBy(0.8);
                 else if (e.key === "0") fit();
@@ -1869,8 +2175,22 @@
             const onPop = () => close(true);
             let pushed = false;
             try { history.pushState({ qd: 1 }, ""); pushed = true; window.addEventListener("popstate", onPop); } catch (e) { pushed = false; }
-            const onResize = () => fit();
+            let aw = 0, ah = 0;
+            const onResize = () => {
+                const r = area.getBoundingClientRect();
+                if (!r.width || !r.height || (r.width === aw && r.height === ah)) return;
+                if (fitted || !aw) fit();
+                else { tx += (r.width - aw) / 2; ty += (r.height - ah) / 2; clampPan(); apply(); }
+                aw = r.width; ah = r.height;
+                if (sheet) { sheet.place(); if (sheet.reveal) sheet.reveal(); }
+            };
             window.addEventListener("resize", onResize);
+            // the on-screen keyboard's height, so Ask AI docked under the diagram stays above it (qbank.css --qd-kb)
+            const vv = window.visualViewport, root = document.documentElement;
+            const onKb = () => { if (!vv) return; const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)); root.style.setProperty("--qd-kb", (kb > 60 ? kb : 0) + "px"); };
+            if (vv) { vv.addEventListener("resize", onKb); onKb(); }
+            const ro = window.ResizeObserver ? new ResizeObserver(onResize) : null; // Ask AI docking beside it, the keyboard, a turn of the tablet
+            if (ro) ro.observe(area);
             const back = document.activeElement;
             function close(fromPop) {
                 if (!viewer) return;
@@ -1878,16 +2198,23 @@
                 document.removeEventListener("keydown", onKey, true);
                 window.removeEventListener("popstate", onPop);
                 window.removeEventListener("resize", onResize);
+                if (ro) ro.disconnect();
+                if (vv) vv.removeEventListener("resize", onKb);
+                root.style.removeProperty("--qd-kb");
+                offCms();
                 unshow();
                 if (tools) tools.stop();
                 box.remove();
                 document.documentElement.classList.remove("qd-open");
+                copy.querySelectorAll(".qd-picked").forEach((x) => x.classList.remove("qd-picked"));
+                if (sheet) requestAnimationFrame(() => { if (sheet) sheet.place(); }); // a part's card stays, now beside the diagram on the page
                 if (pushed && !fromPop) { try { history.back(); } catch (e) { /* fine */ } }
                 if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (e) { /* gone */ } }
             }
-            viewer = { close };
+            viewer = { close, fig, svg: copy, area, pan: (dx, dy) => { tx += dx; ty += dy; fitted = false; clampPan(); apply(); } };
             if (ink && drawOn) setDraw(true);
             fit();
+            { const r = area.getBoundingClientRect(); aw = r.width; ah = r.height; }
             box.querySelector(".qd-btn--x").focus();
         }
 

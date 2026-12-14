@@ -9,7 +9,8 @@
 // It opens the page, checks the sections, the try-first gate, the self-check, the diagrams, and drives
 // the diagram pen (draw, rub out part of a stroke or all of it, undo, redo, an arrow, the highlighter,
 // text, the saved note, clear all, full screen) and the Ask AI notes (description, Ask AI button, Add to
-// diagram, Move with its edge limits, undo, the eraser, a long or empty answer). It prints what it
+// diagram, Move with its edge limits, undo, the eraser, a long note's Read more, Markdown in notes), writing past
+// the diagram's edges, and a part's card (Pick a part, comments, the whole diagram's marker, full screen). It prints what it
 // checked and exits 1 on the first failure or on any script error on the page.
 "use strict";
 const fs = require("fs");
@@ -54,7 +55,7 @@ setTimeout(async () => {
     if (figs.length) {
         const fig = figs[0], svg = fig.querySelector(".qd-scroll svg");
         fig.querySelector(".qd-draw").click();
-        ok(fig.classList.contains("is-drawing") && fig.querySelector(".qd-tools"), "Draw turns on the pen and its tools");
+        ok(fig.classList.contains("is-drawing") && fig.querySelector(".qd-tools") && svg.__qdRoom > 0, "Draw turns on the pen and its tools, with room to write under the diagram");
         const ev = (type, x, y, extra) => {
             const e = new w.MouseEvent(type, Object.assign({ bubbles: true, clientX: x, clientY: y, button: 0, buttons: 1 }, extra));
             Object.defineProperty(e, "pointerType", { value: "pen" });
@@ -141,7 +142,8 @@ setTimeout(async () => {
         drag([[b[0] + 5, b[1] + 5], [b[0] - 5000, b[1] + 5], [b[0] - 9000, b[1] - 9000]]);
         await tick();
         const a2 = at();
-        ok(a2[0] >= vb[0] - 0.5 && a2[1] >= vb[1] - 0.5, "a note dragged off the edge stops at the diagram's side and top");
+        const vbl = svg.getAttribute("viewBox").split(/[\s,]+/).map(Number);
+        ok(a2[0] >= vb[0] - 1600.5 && a2[1] >= vb[1] - 1600.5 && a2[0] < vb[0] && vbl[0] < vb[0] && vbl[1] < vb[1], "a note dragged off the edge stops 1600 past the diagram's side and top, and the diagram grows there to hold it");
         drag([[a2[0] + 5, a2[1] + 5], [a2[0] + 5, a2[1] + 99999]]);
         await tick();
         const vbg = svg.getAttribute("viewBox").split(/[\s,]+/).map(Number);
@@ -156,13 +158,72 @@ setTimeout(async () => {
         ok(nt(), "Undo brings the note back");
         const long = fig.__ink.addNote("x ".repeat(5000), "#16a34a");
         await tick();
-        const ln = [...svg.querySelectorAll("g.qd-inkg g.qd-ink-n")].pop();
-        ok(long && ln && ln.textContent.length <= 1700, "a very long answer is cut to fit a note");
+        const ln = () => svg.querySelector('g.qd-ink-n[data-id="' + long + '"]');
+        const shown = () => ln().querySelector("text.qd-ink-nt").textContent.length;
+        ok(long && ln() && ln().querySelector(".qd-ink-more") && /Read more/.test(ln().querySelector(".qd-ink-more").textContent) && shown() < 1000, "a long note folds to a few lines with Read more");
+        fig.__ink.toggleNote(long); await tick();
+        ok(shown() > 2000 && shown() <= 3000 && /Show less/.test(ln().querySelector(".qd-ink-more").textContent), "Read more shows the whole note (" + shown() + " characters, cut at 3000)");
+        fig.__ink.toggleNote(long); await tick();
+        ok(shown() < 1000, "Show less folds it again");
         ok(fig.__ink.addNote("   ", "#16a34a") === false, "an empty answer adds nothing");
+        const md = fig.__ink.addNote("**Cache** keeps hot rows.\n\n- reads go to `Redis` first\n- misses go to the database\n\n1. check the cache\n2. fall back", "#3b82f6");
+        await tick();
+        const mn = svg.querySelector('g.qd-ink-n[data-id="' + md + '"]');
+        ok(mn && mn.querySelector("tspan.qd-ink-nb6") && mn.querySelector("tspan.qd-ink-nc") && [...mn.querySelectorAll("tspan.qd-ink-nm")].map((t) => t.textContent).join(" ") === "• • 1. 2." && !/\*\*|`/.test(mn.textContent), "a note's Markdown is drawn: bold, code, bullets and numbers, with no stray marks");
+        ok(mn.getAttribute("data-qp") === "My note on the diagram: Cache keeps hot rows. - reads go to Redis first - misses go to the database 1. check the cache 2. fall back", "a note is named by its own words for Pick a part");
         fig.querySelector("[data-qd-full]").click();
         const v2 = d.querySelector(".qd-view");
-        ok(v2 && v2.querySelectorAll("g.qd-ink-n").length === 2, "full screen shows the notes");
+        ok(v2 && v2.querySelectorAll("g.qd-ink-n").length === 3, "full screen shows the notes");
         v2.querySelector(".qd-btn--x").click();
+        // Writing past the diagram's edges grows its box there (full screen lets the pen go anywhere)
+        tool("pen").click(); await tick();
+        const vbw = svg.getAttribute("viewBox").split(/[\s,]+/).map(Number);
+        drag([[vbw[0] + vbw[2] + 150, vbw[1] + 40], [vbw[0] + vbw[2] + 260, vbw[1] + 90]]);
+        await tick();
+        const vbx = svg.getAttribute("viewBox").split(/[\s,]+/).map(Number);
+        ok(vbx[2] > vbw[2] + 250, "a stroke to the right of the diagram is kept and the diagram widens to show it");
+        btn("Undo").click(); await tick();
+        ok(svg.getAttribute("viewBox") === vbw.join(" "), "Undo takes it away and the diagram is its size again");
+        fig.querySelector(".qd-draw").click(); await tick();
+        ok(!fig.classList.contains("is-drawing") && !svg.__qdRoom, "Done takes away the room to write under the diagram");
+        // Read more on the page: a tap opens the note in place (it is never saved)
+        const more = ln().querySelector(".qd-ink-more");
+        more.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+        await tick();
+        ok(/Show less/.test(ln().querySelector(".qd-ink-more").textContent) && !d.querySelector(".qd-view"), "tapping Read more on the page opens the note there (not full screen)");
+        // A part's card: comments beside the part, in full screen too
+        const ink = fig.__ink;
+        const part = svg.querySelector("g.qd-n");
+        fig.querySelector(".qd-pick").click(); await tick();
+        part.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+        await tick();
+        let card = d.querySelector(".qd-ps.qd-pop");
+        ok(card && card.querySelector(".qd-ps__t").textContent.length > 0 && (card.querySelector(".qd-ps__chip--own") || /Unlock the library/.test(card.textContent)), "Pick a part opens its card (Open chat, or a word to unlock where Ask AI is not loaded)");
+        card.querySelector(".qd-ps__write").click(); await tick();
+        const ta = card.querySelector("textarea");
+        ta.value = "**Watch** the hit rate"; ta.dispatchEvent(new w.Event("input"));
+        [...card.querySelectorAll(".qd-ps__btn")].find((b) => b.textContent === "Add").click();
+        await tick();
+        ok(ink.comments().length === 1 && card.querySelector(".qd-cm[data-pt] .qd-cm__b strong, .qd-cm[data-pt] .qd-cm__b b, .qd-cm[data-pt] .qd-cm__b") && card.querySelector(".qd-ps__write"), "Write a comment adds it to the card and folds the box away");
+        d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        ok(!d.querySelector(".qd-ps"), "Esc closes the card");
+        ink.addComment("Whole diagram", "About the whole design", "#3b82f6", "AI chat");
+        await tick();
+        ok(svg.querySelector(".qd-cmk--all"), "a comment on the whole diagram has its marker at the top right");
+        fig.querySelector(".qd-pick").click(); await tick();
+        fig.querySelector("[data-qd-full]").click();
+        const v3 = d.querySelector(".qd-view");
+        const mk = v3.querySelector(".qd-cmk--all");
+        const pev = (type, el) => { const e = new w.MouseEvent(type, { bubbles: true, clientX: 5, clientY: 5, button: 0, buttons: type === "pointerup" ? 0 : 1 }); Object.defineProperty(e, "pointerType", { value: "touch" }); Object.defineProperty(e, "pointerId", { value: 7 }); el.dispatchEvent(e); };
+        pev("pointerdown", mk); pev("pointerup", mk);
+        await tick();
+        card = d.querySelector(".qd-ps");
+        ok(card && d.querySelector(".qd-view") && /whole diagram/i.test(card.querySelector(".qd-ps__t").textContent), "in full screen a marker opens its card right there, and full screen stays open");
+        ok(v3.querySelector(".qd-btn--cms") && !v3.querySelector(".qd-btn--cms").hidden && /2/.test(v3.querySelector(".qd-btn--cms").textContent), "full screen shows how many comments the diagram has");
+        d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        ok(!d.querySelector(".qd-ps") && d.querySelector(".qd-view"), "Esc closes the card first, then full screen");
+        d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        ok(!d.querySelector(".qd-view"), "a second Esc closes full screen");
     }
     ok(!errors.length, "still no script errors" + (errors.length ? ": " + errors.join("; ") : ""));
     process.exit(0);

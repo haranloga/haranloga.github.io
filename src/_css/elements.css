@@ -3959,6 +3959,17 @@ mark.hl.is-flash { animation: hl-flash 1.4s ease; }
 .ai-s { display: inline; padding: 0.1em 0.2em; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .ai-s:hover { background: color-mix(in oklab, var(--fg) 8%, transparent); }
 .ai-s.is-on { box-shadow: inset 0 -2px 0 var(--border-strong); }
+/* Words in an answer can be selected (Ask about this), and a follow-up shows the words it was about */
+.ai-s, .ai-q { -webkit-user-select: text; user-select: text; }
+.hl-tool.is-over { z-index: 1103; } /* words picked inside the open chat: the toolbar sits above the chat (1101) */
+.ai-quote { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; margin: 0 0 0.45rem; padding: 0.45rem 2.3rem 0.45rem 0.7rem; border-left: 3px solid var(--accent); border-radius: var(--radius-xs); background: color-mix(in oklab, var(--accent) 8%, var(--bg)); font-size: var(--fs-sm); }
+.ai-quote[hidden] { display: none; }
+.ai-quote__l { font-size: var(--fs-2xs, 0.72rem); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); }
+.ai-quote__t { flex: 1 1 100%; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--fg); line-height: 1.45; }
+.ai-quote__x { position: absolute; top: 0.2rem; right: 0.2rem; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; font-size: 1.2rem; line-height: 1; color: var(--fg-muted); cursor: pointer; }
+.ai-quote__x:hover { background: var(--bg-elev); color: var(--fg); }
+.ai-q__quote { margin: 0 0 0.35rem; padding: 0.1rem 0 0.1rem 0.55rem; border-left: 2px solid currentColor; font-size: 0.9em; opacity: 0.8; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ai-arow button[data-act="apin"] { font-weight: 600; }
 .ai-hint { margin: 0.6rem 0 0; font-size: var(--fs-xs); color: var(--fg-muted); }
 .ai-sw { display: flex; gap: 0.5rem; margin: 0.45rem 0; }
 .ai-dot { width: 28px; height: 28px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }

@@ -724,7 +724,8 @@
                 const ink = diagramInk(q.pid, i);
                 fig.__ink = ink;
                 stops.push(inkFigure(fig, ink));
-                const open = () => { if (!fig.classList.contains("is-drawing")) openDiagram(fig); };
+                // a tap opens it full screen, but not while drawing or picking a part, nor at the end of selecting its words
+                const open = () => { const sel = window.getSelection && window.getSelection(); if (fig.classList.contains("is-drawing") || fig.classList.contains("is-picking") || (sel && !sel.isCollapsed && sel.rangeCount && fig.contains(sel.getRangeAt(0).commonAncestorContainer))) return; openDiagram(fig); };
                 const btn = fig.querySelector("[data-qd-full]");
                 if (btn) btn.addEventListener("click", () => openDiagram(fig, fig.classList.contains("is-drawing")));
                 const svg = fig.querySelector("svg");
@@ -732,14 +733,55 @@
             });
             // Copy buttons on code, term pop-ups, as on the other pages
             if (window.__enhanceProse) { try { window.__enhanceProse(body); } catch (e) { /* the page still reads */ } }
-            // Highlights, notes and Ask AI, kept per answer
+            // Highlights, notes and Ask AI, kept per answer. Ask AI is told which question, round and part of the answer it is about
             let hl = null;
-            if (window.__highlights) { try { hl = window.__highlights(body, { path: "/locked/questions/a/" + q.pid + "/" }); } catch (e) { hl = null; } }
+            if (window.__highlights) { try { hl = window.__highlights(body, { path: "/locked/questions/a/" + q.pid + "/", context: (x) => answerCtx(q, A, x) }); } catch (e) { hl = null; } }
             stops.push(() => { if (hl && hl.cleanup) { try { hl.cleanup(); } catch (e) { /* gone */ } } });
             // Ask AI about a diagram: the AI gets it as text (boxes, arrows and their labels), and picked parts of its answer
             // can go on the diagram as a note you drag into place
             el.querySelectorAll("[data-qd]").forEach((fig) => diagramAsk(fig, hl));
+            stops.push(() => { if (sheet) sheet.close(); });
             answer = { q, el, marks: () => { fillMarks(); }, stop: () => stops.forEach((f) => f()) };
+        }
+        // What Ask AI is told about the page, read from the open page each time it asks (never stored): the interview
+        // question, its round, roles and level, where on the answer the asked text or diagram sits, the words just before a
+        // diagram, and the answer's key points, so its answer fits this question. About 2,500 characters at most
+        function answerCtx(q, A, el) {
+            if (el && el.nodeType !== 1) el = el.parentElement || null; // a selection can start in a text node
+            const tx = (n) => (n ? String(n.textContent || "").replace(/\s+/g, " ").trim() : "");
+            const L = ["Interview question: " + pClip(A && A.q ? A.q : q.title, 500)];
+            if (A && A.q && normT(A.q) !== normT(q.title)) L.push("As the question bank lists it: " + pClip(q.title, 300));
+            L.push("Interview round: " + q.round + (q.sec === "ai" ? " (AI engineer questions)" : ""));
+            if (q.roles.length) L.push("Roles it is asked for: " + q.roles.slice(0, 6).join(", "));
+            if (A && A.lv) L.push("Level: " + pClip(A.lv, 80));
+            if (!A && q.companies.length) L.push("Asked at: " + q.companies.slice(0, 6).join(", "));
+            if (!A) L.push("They have no written answer for it yet.");
+            const sec = el && el.closest ? el.closest("details.qa-sec") : null;
+            const h2 = sec && sec.querySelector("summary h2");
+            if (h2) L.push("Part of their answer this is in: " + tx(h2));
+            const fig = el && el.closest ? el.closest("[data-qd]") : null;
+            if (fig) {
+                // the heading it sits under and the lines that lead into it say what it is meant to show
+                const lead = [];
+                let hd = null;
+                for (let p = fig.previousElementSibling; p; p = p.previousElementSibling) {
+                    if (/^H[1-4]$/.test(p.tagName)) { hd = p; break; }
+                    if (p.matches("[data-qd]") || lead.length >= 2) continue;
+                    const t = tx(p);
+                    if (t) lead.unshift(t);
+                }
+                if (hd) L.push("The diagram is under the heading: " + pClip(tx(hd).replace(/^\d+\s*/, ""), 160));
+                if (lead.length) L.push("Text just before the diagram: " + pClip(lead.join(" "), 600));
+            }
+            if (A && el) {
+                const body = el.closest ? el.closest(".qa-body") : null;
+                const pick = (k) => body && body.querySelector(".qa-sec--" + k + " .qa-sec__b");
+                const keys = pick("takeaways"), ans = pick("answer");
+                const pts = keys ? [...keys.querySelectorAll("li")].map(tx).filter(Boolean) : [];
+                if (pts.length) L.push("The answer's key points: " + pClip(pts.map((t, i) => i + 1 + ". " + t).join(" "), 1100));
+                else if (ans) L.push("How their answer starts: " + pClip(tx(ans), 1100));
+            }
+            return { text: L.join("\n").slice(0, 2600), round: q.round };
         }
         // What to send Claude to have this question's answer written or changed: the id is what finds it
         function claudeBox(q) {
@@ -812,7 +854,7 @@
 
             if (window.__enhanceProse) { try { window.__enhanceProse(body); } catch (e) { /* the page still reads */ } }
             let hl = null;
-            if (window.__highlights) { try { hl = window.__highlights(body, { path: "/locked/questions/a/" + q.pid + "/" }); } catch (e) { hl = null; } }
+            if (window.__highlights) { try { hl = window.__highlights(body, { path: "/locked/questions/a/" + q.pid + "/", context: () => answerCtx(q, null, null) }); } catch (e) { hl = null; } }
             askBtn.addEventListener("click", () => {
                 if (hl && hl.ask) hl.ask(qText);
                 else toast("Unlock the library to ask the AI");
@@ -1095,7 +1137,7 @@
             e.setAttribute("stroke-width", s.w);
             return e;
         }
-        const inkCopy = (s) => { const c = { id: s.id, c: s.c, w: s.w, p: s.p }; if (s.k) c.k = s.k; if (s.tx) c.tx = s.tx; if (s.bw) c.bw = s.bw; return c; };
+        const inkCopy = (s) => { const c = { id: s.id, c: s.c, w: s.w, p: s.p }; if (s.k) c.k = s.k; if (s.tx) c.tx = s.tx; if (s.bw) c.bw = s.bw; if (s.pt) c.pt = s.pt; if (s.by) c.by = s.by; if (s.ct) c.ct = s.ct; return c; };
         const inkShift = (s, dx, dy) => Object.assign(inkCopy(s), { p: inkFmt(inkPts(s.p).map((q) => [q[0] + dx, q[1] + dy])) });
         // The diagram's own box (as built), and that box grown down to hold everything drawn below it
         const vbOf = (svg) => {
@@ -1126,9 +1168,11 @@
         function diagramInk(pid, n) {
             let all = [], ready = false, pending = 0, failed = false, busy = 0, note = 0;
             const views = new Set(), undo = [], redo = [], changed = new Set();
-            const live = () => all.filter((s) => !s.del);
+            // Comments on parts (k "cm") ride in the same saved list but are never drawn, erased, moved or cleared as ink
+            const live = () => all.filter((s) => !s.del && s.k !== "cm");
+            const cms = () => all.filter((s) => !s.del && s.k === "cm");
             const layer = (svg) => { let g = svg.querySelector(":scope > g.qd-inkg"); if (!g) { g = document.createElementNS(SVGNS, "g"); g.setAttribute("class", "qd-inkg"); svg.appendChild(g); } return g; };
-            const paint = (svg) => { const g = layer(svg); [...g.children].forEach((c) => { if (!c.classList.contains("qd-ink-ring") && !c.classList.contains("is-live")) c.remove(); }); const ring = g.querySelector(".qd-ink-ring, .is-live"); live().forEach((s) => g.insertBefore(inkEl(s), ring)); fitBox(svg, live()); };
+            const paint = (svg) => { const g = layer(svg); [...g.children].forEach((c) => { if (!c.classList.contains("qd-ink-ring") && !c.classList.contains("is-live")) c.remove(); }); const ring = g.querySelector(".qd-ink-ring, .is-live"); live().forEach((s) => g.insertBefore(inkEl(s), ring)); fitBox(svg, live()); cmMarks(svg, cms()); };
             // Listeners (the tools and the count) hear about a change once per moment, not once per pointer move
             const tell = () => { if (note) return; note = 1; Promise.resolve().then(() => { note = 0; changed.forEach((f) => f()); }); };
             const paintAll = () => { views.forEach(paint); tell(); };
@@ -1163,6 +1207,20 @@
                 undo: () => { const e = undo.pop(); if (!e) return; commit(e.r, e.a.map((s) => s.id)); redo.push(e); },
                 redo: () => { const e = redo.pop(); if (!e) return; commit(e.a, e.r.map((s) => s.id)); undo.push(e); },
                 clear: () => { const l = live(); if (!l.length) return; record([], l.map(inkCopy)); commit([], l.map((s) => s.id)); },
+                // Comments on one part of the diagram (pt: its line from partLine). Not part of the drawing's Undo: each has
+                // its own Edit and Delete in the part's sheet
+                comments: () => cms().slice().sort((a, b) => a.ct - b.ct || a.t - b.t),
+                ready: () => ready,
+                addComment: (pt, tx, c, by) => {
+                    const words = String(tx || "").trim().slice(0, 12000), part = String(pt || "").trim().slice(0, 300);
+                    if (!words || !part || !ready) return false;
+                    const t = Date.now(), s = { id: inkUid(), t, ct: t, c: c || "fg", w: 2.5, k: "cm", pt: part, tx: words, p: "0,0" };
+                    if (by) s.by = String(by).slice(0, 60);
+                    commit([s], []);
+                    return s.id;
+                },
+                editComment: (id, tx) => { const s = cms().find((x) => x.id === id), words = String(tx || "").trim().slice(0, 12000); if (!s || !words) return false; commit([Object.assign(inkCopy(s), { tx: words })], []); return true; },
+                delComment: (id) => { if (!cms().some((x) => x.id === id)) return false; commit([], [id]); return true; },
                 // A note from Ask AI: words that wrap in a box, put where they cover the least of the diagram (one undo step)
                 addNote: (tx, c) => {
                     const svg = [...views][0];
@@ -1426,31 +1484,256 @@
             svg.addEventListener("pointercancel", up);
             svg.addEventListener("contextmenu", (e) => { if (fig.classList.contains("is-drawing")) e.preventDefault(); });
             setCount();
+            fig.__inkSet = setOn;
             // After Ask AI adds a note: Draw opens with Move picked, so the note can be dragged at once
             fig.__inkMove = () => { setOn(true); ink.mode = "move"; if (tools) tools.fill(); };
             return () => { unshow(); offCount(); if (tools) tools.stop(); };
         }
 
-        // The Ask AI button on a diagram's caption. Its description comes with the page (data-qd-desc); a page locked before
-        // that existed falls back to the diagram's title and its boxes, from the svg's own label
+        // ── Parts of a diagram: pick one box, arrow, group or note, ask about it, keep comments on it ──
+        // Every part the renderer draws carries data-qp, a line that says what it is ("Box: Cache (Redis) [in Data]",
+        // "Arrow: API -> Cache: read through"). A page locked before that existed falls back to the part's own words
+        const PART_SEL = "g.qd-n, g.qd-lab, g.qd-e, g.qd-nt, g.qd-grp, text.qd-note, g.qd-ink-n";
+        const pClip = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; };
+        function partLine(el) {
+            if (!el || !el.getAttribute) return "";
+            const qp = el.getAttribute("data-qp");
+            if (qp) return pClip(qp, 300);
+            const tx = (sel) => [...el.querySelectorAll(sel)].map((t) => t.textContent.trim()).filter(Boolean).join(" ");
+            if (el.matches("g.qd-n")) { const sub = tx("text.qd-s"); return pClip("Box: " + tx("text.qd-l") + (sub ? " (" + sub + ")" : ""), 300); }
+            if (el.matches("g.qd-lab")) return pClip("Arrow labelled: " + tx("text"), 300);
+            if (el.matches("g.qd-grp")) { const t = tx("text"); return t ? pClip("Group: " + t, 300) : ""; }
+            if (el.matches("text.qd-note")) return pClip("Note: " + el.textContent, 300);
+            if (el.matches("g.qd-ink-n")) return pClip("My note on the diagram: " + el.textContent, 300);
+            return ""; // an arrow with no words on an older page: nothing says which one it is
+        }
+        const partKind = (pt) => (String(pt).match(/^(Box|Arrow|Group|Note|My note)/) || ["", "Part"])[1].replace("Arrow labelled", "Arrow");
+        // The part's name without its kind ("Cache (Redis)"), for headings and markers
+        const partName = (pt) => String(pt).replace(/^(Box|Arrow labelled|Arrow|Group|Note|My note on the diagram):\s*/, "");
+        // The part under a tap: what was touched, or the nearest box, label or arrow within a finger's width. A group only
+        // when nothing closer was meant, because its area lies behind everything in it
+        function partAt(svg, e) {
+            const own = (el) => el && svg.contains(el) && partLine(el) ? el : null;
+            let hit = own(e.target && e.target.closest ? e.target.closest(PART_SEL) : null);
+            if (hit && !hit.matches("g.qd-grp")) return hit;
+            let best = null, bd = 26;
+            const m = svg.getScreenCTM && svg.getScreenCTM();
+            svg.querySelectorAll("g.qd-n, g.qd-lab, g.qd-e, g.qd-nt, g.qd-ink-n").forEach((el) => {
+                if (!partLine(el)) return;
+                try {
+                    let d = Infinity;
+                    const path = el.matches("g.qd-e") && el.querySelector("path.qd-ep");
+                    if (path && path.getTotalLength && m) {
+                        const L = path.getTotalLength(), pm = path.getScreenCTM() || m;
+                        for (let i = 0; i <= 40; i++) { const q = path.getPointAtLength((L * i) / 40), pt = svg.createSVGPoint(); pt.x = q.x; pt.y = q.y; const r = pt.matrixTransform(pm); d = Math.min(d, Math.hypot(r.x - e.clientX, r.y - e.clientY)); }
+                    } else {
+                        const r = el.getBoundingClientRect();
+                        if (!r.width && !r.height) return;
+                        d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom));
+                    }
+                    if (d < bd) { bd = d; best = el; }
+                } catch (x) { /* not drawn */ }
+            });
+            return best || hit;
+        }
+        // The element that stands for a part (its label when an arrow has one, as the label is easier to see and tap)
+        function partEl(svg, pt) {
+            let found = null;
+            for (const el of svg.querySelectorAll(PART_SEL)) { if (partLine(el) !== pt) continue; if (!found || (found.matches("g.qd-e") && el.matches("g.qd-lab"))) found = el; }
+            return found;
+        }
+        // A small round marker with the number of comments at the top right of each part that has some
+        function cmMarks(svg, list) {
+            svg.querySelectorAll(":scope > g.qd-cmks").forEach((g) => g.remove());
+            if (!list.length) return;
+            const by = new Map();
+            list.forEach((c) => by.set(c.pt, (by.get(c.pt) || 0) + 1));
+            const g = document.createElementNS(SVGNS, "g");
+            g.setAttribute("class", "qd-cmks");
+            by.forEach((n, pt) => {
+                const el = partEl(svg, pt);
+                if (!el) return;
+                let x, y;
+                try {
+                    const path = el.matches("g.qd-e") && el.querySelector("path.qd-ep");
+                    if (path && path.getTotalLength) { const q = path.getPointAtLength(path.getTotalLength() / 2); x = q.x + 12; y = q.y - 12; }
+                    else { const b = el.getBBox(); if (!b.width && !b.height) return; x = b.x + b.width - 2; y = b.y + 2; }
+                } catch (e) { return; } // not laid out (a hidden tab, or a test without layout)
+                const mk = document.createElementNS(SVGNS, "g");
+                mk.setAttribute("class", "qd-cmk");
+                mk.setAttribute("data-pt", pt);
+                mk.setAttribute("role", "button");
+                mk.setAttribute("tabindex", "0");
+                mk.setAttribute("aria-label", n + (n === 1 ? " comment on " : " comments on ") + partName(pt));
+                mk.setAttribute("transform", "translate(" + Math.round(x) + " " + Math.round(y) + ")");
+                const c = document.createElementNS(SVGNS, "circle");
+                c.setAttribute("r", "12");
+                const t = document.createElementNS(SVGNS, "text");
+                t.setAttribute("text-anchor", "middle");
+                t.setAttribute("y", "4.5");
+                t.textContent = n > 9 ? "9+" : String(n);
+                mk.appendChild(c);
+                mk.appendChild(t);
+                g.appendChild(mk);
+            });
+            svg.appendChild(g);
+        }
+
+        // The sheet for one part (or, with no part, every comment on the diagram): quick asks, then its comments, each a
+        // short preview that opens to read in full, with Edit and Delete, and a box to add one. A bottom sheet in portrait,
+        // a panel at the side in landscape, so the diagram stays in view
+        let sheet = null;
         const AI_INK = { 1: "#f59e0b", 2: "#16a34a", 3: "#3b82f6", 4: "#db2777", 5: "#8b5cf6" }; // Ask AI's five colours
-        function diagramAsk(fig, hl) {
+        const CM_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
+        const cmColour = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : "var(--accent)");
+        const cmDay = (t) => { const d = new Date(t || Date.now()); return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+        function partSheet(fig, pt, reg) {
+            const ink = fig.__ink;
+            if (!ink) return;
+            if (sheet) sheet.close();
+            const svg = fig.querySelector(".qd-scroll svg");
+            const mark = (on) => { svg.querySelectorAll(".qd-picked").forEach((x) => x.classList.remove("qd-picked")); if (on && pt) { const el = partEl(svg, pt); if (el) el.classList.add("qd-picked"); } };
+            mark(true);
+            const title = ((fig.querySelector(".qd-cap span") || {}).textContent || "Diagram").trim();
+            const open = new Set(); // comments opened to read in full
+            let editing = "", colour = 3;
+            const box = h("section", { class: "qd-ps", role: "dialog", "aria-label": pt ? "About " + partName(pt) : "Comments on " + title });
+            const body = h("div", { class: "qd-ps__body" });
+            const head = h("header", { class: "qd-ps__head" },
+                h("div", { class: "qd-ps__tt" },
+                    h("p", { class: "qd-ps__k", text: pt ? partKind(pt) + " · " + title : "All comments · " + title }),
+                    h("h2", { class: "qd-ps__t", text: pt ? partName(pt) : "Comments on this diagram" })),
+                h("button", { type: "button", class: "qd-ps__x", "aria-label": "Close", title: "Close (Esc)", onclick: () => close() }, "×"));
+            add(box, [h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, body]);
+            const draw = () => {
+                const list = ink.comments().filter((c) => !pt || c.pt === pt);
+                const top = body.scrollTop;
+                body.textContent = "";
+                if (pt) {
+                    // Quick asks: each opens Ask AI about this part and sends at once; the whole diagram and the question go too
+                    const tasks = reg && reg.partTasks ? reg.partTasks() : [];
+                    const chips = h("div", { class: "qd-ps__chips" }, tasks.map(([k, label]) => h("button", { type: "button", class: "qd-ps__chip", onclick: () => ask(k) }, label)),
+                        h("button", { type: "button", class: "qd-ps__chip qd-ps__chip--own", onclick: () => ask("") }, "Ask my own"));
+                    add(body, [h("p", { class: "qd-ps__h", text: "Ask AI about it" }), reg ? chips : h("p", { class: "qd-ps__none", text: "Unlock the library to ask the AI." })]);
+                }
+                add(body, h("p", { class: "qd-ps__h", text: list.length ? (list.length === 1 ? "1 comment" : list.length + " comments") : "Comments" }));
+                if (!list.length) body.appendChild(h("p", { class: "qd-ps__none", text: pt ? "No comments on this part yet. Save an answer from Ask AI as a comment, or write your own below." : "No comments on this diagram yet. Tap Pick a part, then a box or arrow, to add one." }));
+                let lastPt = "";
+                list.forEach((c) => {
+                    if (!pt && c.pt !== lastPt) { lastPt = c.pt; body.appendChild(h("button", { type: "button", class: "qd-ps__part", title: "Open this part", onclick: () => partSheet(fig, c.pt, reg) }, h("span", { text: partKind(c.pt) }), " " + partName(c.pt) + (partEl(svg, c.pt) ? "" : " (not on the diagram now)"))); }
+                    const card = h("article", { class: "qd-cm" + (open.has(c.id) ? " is-open" : ""), style: "--cm-c:" + cmColour(c.c) });
+                    if (editing === c.id) {
+                        const ta = h("textarea", { class: "qd-cm__ta", rows: "6", maxlength: "12000", "aria-label": "Edit comment" });
+                        ta.value = c.tx;
+                        add(card, [ta, h("div", { class: "qd-cm__row" },
+                            h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (ink.editComment(c.id, ta.value)) { editing = ""; toast("Comment saved"); } else toast("A comment can't be empty"); } }, "Save"),
+                            h("button", { type: "button", class: "qd-ps__btn", onclick: () => { editing = ""; draw(); } }, "Cancel"))]);
+                        body.appendChild(card);
+                        setTimeout(() => { try { ta.focus(); } catch (e) { /* gone */ } }, 0);
+                        return;
+                    }
+                    const txt = h("div", { class: "qd-cm__b prose" });
+                    if (window.__mdRender) { try { window.__mdRender(txt, c.tx); } catch (e) { txt.textContent = c.tx; } } else txt.textContent = c.tx;
+                    const long = c.tx.length > 260 || c.tx.split("\n").length > 4;
+                    const more = long ? h("button", { type: "button", class: "qd-cm__more", "aria-expanded": String(open.has(c.id)), onclick: () => { open.has(c.id) ? open.delete(c.id) : open.add(c.id); draw(); } }, open.has(c.id) ? "Show less" : "Read more") : null;
+                    if (!long) card.classList.add("is-open");
+                    add(card, [txt, h("div", { class: "qd-cm__row" },
+                        h("span", { class: "qd-cm__by", text: (c.by || "My note") + " · " + cmDay(c.ct || c.t) }),
+                        more,
+                        h("button", { type: "button", class: "qd-cm__act", onclick: () => copyText(c.tx, "Comment copied") }, "Copy"),
+                        h("button", { type: "button", class: "qd-cm__act", onclick: () => { editing = c.id; draw(); } }, "Edit"),
+                        h("button", { type: "button", class: "qd-cm__act qd-cm__act--del", onclick: () => { if (window.confirm("Delete this comment?")) { ink.delComment(c.id); toast("Comment deleted"); } } }, "Delete"))]);
+                    body.appendChild(card);
+                });
+                if (pt) {
+                    // Your own comment, in one of Ask AI's colours
+                    const ta = h("textarea", { class: "qd-cm__ta", rows: "3", maxlength: "12000", placeholder: "Write a comment on this " + partKind(pt).toLowerCase(), "aria-label": "New comment" });
+                    const dots = h("div", { class: "qd-ps__dots", role: "radiogroup", "aria-label": "Colour" }, CM_NAMES.map((n, i) => h("button", { type: "button", role: "radio", class: "qd-ps__dot", style: "--cm-c:" + AI_INK[i + 1], "aria-checked": String(colour === i + 1), "aria-label": n, title: n, onclick: () => { colour = i + 1; dots.querySelectorAll(".qd-ps__dot").forEach((d, j) => d.setAttribute("aria-checked", String(j === i))); } })));
+                    add(body, h("div", { class: "qd-ps__new" }, ta, h("div", { class: "qd-cm__row" }, dots,
+                        h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (!ta.value.trim()) return toast("Write something first"); if (ink.addComment(pt, ta.value, AI_INK[colour], "My note")) toast("Comment saved"); else toast("Comments load in a moment. Try again"); } }, "Add comment"))));
+                }
+                body.scrollTop = top;
+            };
+            function ask(k) { const r = svg.querySelector(".qd-picked"); const rect = r ? r.getBoundingClientRect() : fig.getBoundingClientRect(); close(true); reg.part(pt, rect, k); }
+            const off = ink.onChange(() => { if (!editing) draw(); });
+            const onKey = (e) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ai-card:not([hidden])")) { e.preventDefault(); close(); } };
+            document.addEventListener("keydown", onKey);
+            function close(keep) {
+                if (!sheet || sheet.box !== box) return;
+                sheet = null;
+                off();
+                document.removeEventListener("keydown", onKey);
+                box.remove();
+                document.documentElement.classList.remove("qd-ps-on");
+                if (!keep) mark(false);
+            }
+            draw();
+            document.body.appendChild(box);
+            document.documentElement.classList.add("qd-ps-on");
+            sheet = { box, close };
+            head.querySelector(".qd-ps__x").focus({ preventScroll: true });
+        }
+
+        // The Ask AI button on a diagram's caption, Pick a part, and the comments. Its description comes with the page
+        // (data-qd-desc); a page locked before that existed falls back to the diagram's title and its boxes, from the svg's label
+        function diagramAsk(fig, hl, ctx) {
             const cap = fig.querySelector(".qd-cap"), svg = fig.querySelector(".qd-scroll svg");
             if (!cap || !svg || cap.querySelector(".qd-ask")) return;
             const title = ((cap.querySelector("span") || {}).textContent || "Diagram").trim();
             const desc = fig.getAttribute("data-qd-desc") || ("Diagram: " + title + "\n" + (svg.getAttribute("aria-label") || ""));
+            const ink = fig.__ink;
             const reg = hl && hl.diagram ? hl.diagram(fig, { title, desc, add: (t, c) => {
-                const ink = fig.__ink;
                 if (!ink || !ink.addNote) return false;
                 const id = ink.addNote(t, AI_INK[c] || "fg");
                 if (!id) return false;
                 if (fig.__inkMove) fig.__inkMove();
                 fig.scrollIntoView({ block: "nearest", behavior: "smooth" });
                 return true;
+            }, comment: (p, t, c, by) => {
+                if (!ink || !ink.addComment) return false;
+                return !!ink.addComment(p, t, AI_INK[c] || "fg", by);
             } }) : null;
-            const btn = h("button", { type: "button", class: "qd-full qd-ask", title: "Ask AI about this diagram. It reads the boxes, arrows and labels, and you can put parts of the answer on the diagram" }, "Ask AI");
+            const btn = h("button", { type: "button", class: "qd-full qd-ask", title: "Ask AI about this diagram. It reads the boxes, arrows and labels, and knows the question this answer is for" }, "Ask AI");
             btn.addEventListener("click", () => { if (reg) reg.open(); else toast("Unlock the library to ask the AI"); });
-            cap.insertBefore(btn, cap.querySelector(".qd-draw") || cap.querySelector("[data-qd-full]"));
+            const pick = h("button", { type: "button", class: "qd-full qd-pick", "aria-pressed": "false", title: "Tap a box, arrow or note to ask about just that part or keep comments on it" }, "Pick a part");
+            const allBtn = h("button", { type: "button", class: "qd-full qd-cms", hidden: true, title: "Every comment on this diagram" });
+            const before = cap.querySelector(".qd-draw") || cap.querySelector("[data-qd-full]");
+            cap.insertBefore(btn, before);
+            cap.insertBefore(pick, before);
+            cap.insertBefore(allBtn, before);
+            allBtn.addEventListener("click", () => partSheet(fig, "", reg));
+            const fillAll = () => { const n = ink ? ink.comments().length : 0; allBtn.hidden = !n; allBtn.textContent = "💬 " + n; allBtn.setAttribute("aria-label", n + (n === 1 ? " comment" : " comments") + " on this diagram"); };
+            if (ink) { ink.onChange(fillAll); fillAll(); }
+            // Picking: parts light up under a mouse or pen, a tap opens the part's sheet. Draw and picking take turns
+            const setPick = (on) => {
+                fig.classList.toggle("is-picking", on);
+                pick.setAttribute("aria-pressed", String(on));
+                pick.textContent = on ? "Done picking" : "Pick a part";
+                svg.querySelectorAll(PART_SEL).forEach((el) => { if (on && partLine(el)) { el.setAttribute("tabindex", "0"); el.setAttribute("role", "button"); el.setAttribute("aria-label", partLine(el)); } else if (!on) { el.removeAttribute("tabindex"); el.removeAttribute("role"); el.removeAttribute("aria-label"); } });
+                if (on) { if (fig.classList.contains("is-drawing") && fig.__inkSet) fig.__inkSet(false); toast("Tap a box, an arrow or a note to ask about it or comment on it"); }
+            };
+            pick.addEventListener("click", () => setPick(!fig.classList.contains("is-picking")));
+            const drawBtn = cap.querySelector(".qd-draw");
+            if (drawBtn) drawBtn.addEventListener("click", () => { if (fig.classList.contains("is-drawing")) setPick(false); });
+            const openPart = (el) => { const pt = partLine(el); if (pt) partSheet(fig, pt, reg); };
+            fig.__openPart = (pt) => partSheet(fig, pt, reg);
+            fig.__partAt = partAt;
+            svg.addEventListener("click", (e) => {
+                const mk = e.target.closest && e.target.closest(".qd-cmk");
+                if (mk) { e.stopImmediatePropagation(); partSheet(fig, mk.getAttribute("data-pt"), reg); return; }
+                if (!fig.classList.contains("is-picking") || fig.classList.contains("is-drawing")) return;
+                e.stopImmediatePropagation();
+                const el = partAt(svg, e);
+                if (el) openPart(el); else toast("Tap a box, an arrow, its label or a note");
+            }, true);
+            svg.addEventListener("keydown", (e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                const mk = e.target.closest && e.target.closest(".qd-cmk");
+                const el = !mk && fig.classList.contains("is-picking") && e.target.closest && e.target.closest(PART_SEL);
+                if (!mk && !el) return;
+                e.preventDefault(); e.stopImmediatePropagation();
+                if (mk) partSheet(fig, mk.getAttribute("data-pt"), reg); else openPart(el);
+            }, true);
         }
 
         // Full screen diagram: pinch or wheel to zoom, drag to move, double tap to zoom in or back to fit.
@@ -1483,13 +1766,24 @@
                     zoomLbl,
                     h("button", { type: "button", class: "qd-btn", "aria-label": "Zoom in", onclick: () => zoomBy(1.4) }, "+"),
                     h("button", { type: "button", class: "qd-btn qd-btn--w", onclick: () => fit() }, "Fit"),
+                    fig.__openPart ? h("button", { type: "button", class: "qd-btn qd-btn--w qd-btn--pick", "aria-pressed": "false", title: "Tap a box, arrow or note to ask about it or comment on it", onclick: () => setPick(!picking) }, "Pick") : null,
                     ink ? h("button", { type: "button", class: "qd-btn qd-btn--w qd-btn--draw", "aria-pressed": "false", onclick: () => setDraw(!drawing) }, "Draw") : null,
                     h("button", { type: "button", class: "qd-btn qd-btn--x", "aria-label": "Close", onclick: () => close() }, "×")),
                 h("div", { class: "qd-view__area" }, stage),
                 h("p", { class: "qd-view__hint", text: ink ? "The S Pen draws with the tool you picked in Draw (its side button rubs out). A finger moves and pinches to zoom. Draw shows the tools and lets a mouse draw too." : "Pinch or scroll to zoom, drag to move, double tap to zoom in." }));
             const area = box.querySelector(".qd-view__area");
+            // Pick: a tap on a part (or on a comment marker) closes full screen and opens that part's sheet
+            let picking = false, tap = null;
+            function setPick(on) {
+                picking = on;
+                box.classList.toggle("is-picking", on);
+                const b = box.querySelector(".qd-btn--pick");
+                if (b) b.setAttribute("aria-pressed", String(on));
+                if (on && drawing) setDraw(false);
+            }
             function setDraw(on) {
                 drawing = on;
+                if (on && picking) setPick(false);
                 box.classList.toggle("is-drawing", on);
                 const b = box.querySelector(".qd-btn--draw");
                 if (b) b.setAttribute("aria-pressed", String(on));
@@ -1523,8 +1817,10 @@
             let last = null, lastTap = 0;
             const local = (e) => { const r = area.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
             // The S Pen always draws here; a mouse draws in Draw mode; fingers move and zoom
-            const inks = (e) => pen && (e.pointerType === "pen" || (drawing && e.pointerType === "mouse") || (drawing && ink.mode === "move" && e.pointerType === "touch" && pen.hitAt(e)));
+            const inks = (e) => pen && !picking && (e.pointerType === "pen" || (drawing && e.pointerType === "mouse") || (drawing && ink.mode === "move" && e.pointerType === "touch" && pen.hitAt(e)));
             area.addEventListener("pointerdown", (e) => {
+                const mk = !drawing && e.target.closest && e.target.closest(".qd-cmk");
+                tap = !pts.size && (mk || picking) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), pt: mk ? mk.getAttribute("data-pt") : partLine(partAt(copy, e)) } : null;
                 if (inks(e) && !pts.size && pen.start(e)) return;
                 area.setPointerCapture(e.pointerId);
                 pts.set(e.pointerId, local(e));
@@ -1550,7 +1846,15 @@
                 }
                 pts.set(e.pointerId, p);
             });
-            const up = (e) => { if (pen && pen.end(e)) return; pts.delete(e.pointerId); last = null; };
+            const up = (e) => {
+                if (pen && pen.end(e)) return;
+                pts.delete(e.pointerId); last = null;
+                const tp = tap;
+                tap = null;
+                if (e.type !== "pointerup" || !tp || tp.id !== e.pointerId || Math.hypot(e.clientX - tp.x, e.clientY - tp.y) > 10 || Date.now() - tp.t > 700) return;
+                if (tp.pt && fig.__openPart) { close(); fig.__openPart(tp.pt); }
+                else if (picking) toast("Tap a box, an arrow, its label or a note");
+            };
             area.addEventListener("pointerup", up);
             area.addEventListener("pointercancel", up);
             area.addEventListener("contextmenu", (e) => { if (pen) e.preventDefault(); });

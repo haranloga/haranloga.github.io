@@ -3908,6 +3908,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         else { const ta = document.createElement("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (x) { /* blocked */ } ta.remove(); }
     }, true);
     document.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest(".md-code__cp")) e.preventDefault(); }, true);
+    // The question bank's diagram comments draw saved answers the same way (built with textContent, never innerHTML)
+    window.__mdRender = (host, t) => mdRender(host, t);
     function mdRender(host, t) {
         let list = null;
         mdBlocks(t).forEach((b) => {
@@ -6363,7 +6365,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // a shape keeps its two points in p, text its one point and its words in tx. An erased stroke stays as {id, t, del: 1}, so sync (lists joined
     // by id, later t wins) never brings it back.
     const qdKey = (pid, n) => (/^[0-9a-f]{10}$/.test(String(pid)) && /^\d{1,2}$/.test(String(n)) ? "ink:/locked/questions/a/" + pid + "/d" + n + "/" : "");
-    const QD_KINDS = ["hl", "line", "arrow", "rect", "ellipse", "text"];
+    // cm: a comment on one part of the diagram (pt: the part, as its data-qp line says; tx: the words, Markdown; by: who wrote
+    // it). It is kept with the drawing but never drawn as ink: the question bank shows it as a marker and in the part's sheet
+    const QD_KINDS = ["hl", "line", "arrow", "rect", "ellipse", "text", "cm"];
     const qdClean = (d) => {
         const l = (d && Array.isArray(d.s) ? d.s : []).filter((x) => x && typeof x.id === "string" && /^[a-z0-9]{4,20}$/.test(x.id))
             .map((x) => {
@@ -6376,9 +6380,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                     if (bw >= 40 && bw <= 4000) o.bw = Math.round(bw);
                     o.tx = String(x.tx || "").slice(0, o.bw ? 1600 : 200);
                 }
+                if (o.k === "cm") { o.pt = String(x.pt || "").slice(0, 300); o.tx = String(x.tx || "").slice(0, 12000); if (x.by) o.by = String(x.by).slice(0, 60); if (+x.ct > 0) o.ct = +x.ct; o.p = "0,0"; }
                 return o;
             })
-            .filter((x) => x.del || (/^[-\d., ]+$/.test(x.p) && (x.k !== "text" || x.tx)));
+            .filter((x) => x.del || (/^[-\d., ]+$/.test(x.p) && (x.k !== "text" || x.tx) && (x.k !== "cm" || (x.tx && x.pt))));
         const live = l.filter((x) => !x.del).slice(-3000), dead = l.filter((x) => x.del).sort((a, b) => b.t - a.t).slice(0, 800);
         return { v: 1, s: live.concat(dead) };
     };
@@ -7674,7 +7679,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             tool.classList.remove("is-code");
             const q = tn.text.slice(s, e);
             if (!q.trim() || q.length > 3000) return hideTool();
-            pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn, rect: rectOf(r), shown: sel.toString() };
+            pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn, rect: rectOf(r), shown: sel.toString(), at: r.startContainer };
             tool.hidden = false;
             placeTool(r);
         };
@@ -7687,7 +7692,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             // the selection may already be gone after a tap on a touch screen, so what it was is taken from when the toolbar showed
             if (pending.ask) { if (b.dataset.act !== "ai") return; askAi(null, pending.rect, pending.text, pending.el, { af: pending.af, dg: pending.dg }); hideTool(); return; }
             const { s, e: end, tn } = pending;
-            if (b.dataset.act === "ai") { askAi({ s, e: end, tn }, pending.rect, pending.shown); hideTool(); return; }
+            if (b.dataset.act === "ai") { askAi({ s, e: end, tn }, pending.rect, pending.shown, null, { at: pending.at }); hideTool(); return; }
             if (list.length >= 500) { hideTool(); return; }
             const h = { id: (Math.random().toString(36).slice(2) + "000000").slice(0, 8), q: tn.text.slice(s, end), pre: tn.text.slice(Math.max(0, s - 40), s), suf: tn.text.slice(end, end + 40), note: "", at: s, ts: Date.now() };
             list.push(h);
@@ -7780,7 +7785,34 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             labels: ["Labels", "Write 3 to 5 short labels I could put on this diagram, one per line, each under 15 words: the part's name, a colon, and the one thing to remember about it."],
             quiz: ["Quiz me", "Ask me one challenging question about this diagram that makes me apply it: a failure, a bottleneck, a trade-off or what changes at ten times the load, not a plain definition. Then on a new line starting with Answer: give the answer in two or three sentences."],
         };
-        const tasksNow = () => (asking && asking.dg && asking.q === asking.dg.q ? DG_TASKS : asking && asking.hint ? HINT_TASKS : AI_TASKS);
+        // The round the page is about decides one chip: threats for security and threat modelling, scaling for system design
+        const lensOf = (round) => (/threat|secur|appsec|incident|pentest|red team/i.test(round || "") ? "threat" : /design|architect|scal|cloud|kubernetes|devops|infra|platform|ml system|data eng/i.test(round || "") ? "design" : "");
+        const DG_LENS = {
+            threat: ["Threats", "Go through this diagram as a threat model: name its trust boundaries, then the most likely threats (STRIDE where it fits), each with the box or arrow it hits and its mitigation, as numbered steps."],
+            design: ["Scale it", "What breaks first at ten times the load, and how would you change the design to handle it? Name the boxes and arrows involved, as numbered steps."],
+        };
+        // For one picked box, arrow, group or note: quick asks about just that part, in the setting of the whole diagram
+        const DGP_TASKS = {
+            explain: ["Explain this", "Explain what this part does in this design: its job, what goes into it and comes out of it, and why it matters for this interview question. For an arrow: what travels along it, in which direction, and why."],
+            why: ["Why it's here", "Why is this part in this design, and what would go wrong or get worse without it? Name one common alternative and its trade-off."],
+            fails: ["If it fails", "What happens to the rest of the system if this part fails, slows down or is overloaded, and how does the design cope (or how should it)?"],
+            quiz: ["Quiz me", "Ask me one challenging question about this part that makes me apply it: a failure, a bottleneck, an attack or a trade-off, not a plain definition. Then on a new line starting with Answer: give the answer in two or three sentences."],
+        };
+        const DGP_LENS = {
+            threat: ["Threats", "What are the main threats to this part (STRIDE where it fits): what an attacker would try here, what it would get them, and the mitigation for each."],
+            design: ["Scale it", "How does this part scale, what is its bottleneck at ten times the load, and what would you change?"],
+            "": ["Say it", "How would I explain this part in the interview for this question, in two or three sentences, and what follow-up might the interviewer ask about it?"],
+        };
+        const lensNow = () => lensOf(asking && asking.cx ? asking.cx.round : "");
+        const dgTasks = (lens) => { const L = DG_LENS[lens]; return L ? { walk: DG_TASKS.walk, why: DG_TASKS.why, [lens]: L, labels: DG_TASKS.labels, quiz: DG_TASKS.quiz } : DG_TASKS; };
+        const dgpTasks = (lens) => ({ explain: DGP_TASKS.explain, why: DGP_TASKS.why, fails: DGP_TASKS.fails, [lens || "say"]: DGP_LENS[lens] || DGP_LENS[""], quiz: DGP_TASKS.quiz });
+        const tasksNow = () => (asking && asking.dg && asking.q === asking.dg.q ? dgTasks(lensNow()) : asking && asking.dg && asking.part ? dgpTasks(lensNow()) : asking && asking.hint ? HINT_TASKS : AI_TASKS);
+        // A part's conversation is asked as "Diagram: <title> · <the part>", so it is its own chat and found again by that text
+        const PART_SEP = " \u00b7 ";
+        const partOfQ = (q, d) => (d && q && q.indexOf(d.q + PART_SEP) === 0 ? q.slice(d.q.length + PART_SEP.length) : "");
+        // What the page says the reader is studying (the question bank: the interview question, its round, the part of the
+        // answer the text sits in), so the AI answers for that question and not in general. Never stored: asked each time
+        const ctxOf = (el) => { if (typeof opt.context !== "function") return null; try { const c = opt.context(el); return c && c.text ? { text: String(c.text).slice(0, 2600), round: String(c.round || "").slice(0, 80) } : null; } catch (e) { return null; } };
         // What a saved question asked for: a chip's task (with anything you typed along with it), or your own words
         const taskOf = (qm) => { const TK = tasksNow(), lines = qm.t.split("\n"); return qm.k && TK[qm.k] ? TK[qm.k][1] + (lines.length > 1 ? "\nAlso, from me: " + lines.slice(1).join("\n") : "") : qm.t; };
         // Closing the card never stops an answer that is being written: it is saved when it comes
@@ -7813,11 +7845,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const aiBlocks = (t) => mdBlocks(t).map((b) => (b.code != null || b.table ? b : Object.assign({}, b, { s: aiSents(b.text) })));
         function aiShell(inner) {
             const chats = !asking.keysOnly && palKey ? `<button type="button" class="ai-hist" data-act="hist" title="Your chats on this page">Chats</button>` : "";
-            ai.innerHTML = `<div class="ai-top"><p class="hl-pop__q ai-ctx">${asking.keysOnly ? "" : `<span class="ai-ctx__l">${asking.hint ? "Problem" : asking.dg && asking.q === asking.dg.q ? "Diagram" : asking.af ? "From your note" : "About"}</span> `}${esc(clip(asking.q, coarse() ? 100 : 160))}</p>${chats}<button type="button" class="ai-x" data-act="close" aria-label="Close Ask AI" title="Close (Esc)">&times;</button></div>${inner}`;
+            ai.innerHTML = `<div class="ai-top"><p class="hl-pop__q ai-ctx">${asking.keysOnly ? "" : `<span class="ai-ctx__l">${asking.hint ? "Problem" : asking.dg && asking.q === asking.dg.q ? "Diagram" : asking.dg && asking.part ? "Diagram part" : asking.af ? "From your note" : "About"}</span> `}${esc(clip(asking.q, coarse() ? 100 : 160))}</p>${chats}<button type="button" class="ai-x" data-act="close" aria-label="Close Ask AI" title="Close (Esc)">&times;</button></div>${inner}`;
         }
         function aiAsk() {
             const TK = tasksNow(), first = Object.keys(TK)[0];
-            aiShell(`<div class="ai-out" aria-live="polite"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-compose"><div class="ai-chips">${Object.keys(TK).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${TK[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your question or extra context</label><textarea id="ai-q" rows="2" maxlength="1500" placeholder="Type a question or context, or just tap Send"></textarea><button type="button" class="btn btn-primary" data-act="own">Send</button><button type="button" class="btn ai-stop" data-act="stop" hidden>Stop</button></div><p class="ai-fine"><button type="button" class="ai-link" data-act="asis">Ask as is (${TK[first][0]})</button> &middot; Answers can be wrong &middot; <button type="button" class="ai-link" data-act="keys">Keys</button><span class="ai-clr"> &middot; <button type="button" class="ai-link" data-act="clearchat">Delete this chat</button></span></p></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-save__row"><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row ai-save__btns"><button type="button" class="btn btn-primary" data-act="below">Add below</button><button type="button" class="btn" data-act="comment">Add as comment</button><button type="button" class="btn btn-primary" data-act="todg" hidden>Add to diagram</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button></div></div></div>`);
+            aiShell(`<div class="ai-out" aria-live="polite"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-compose"><div class="ai-chips">${Object.keys(TK).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${TK[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your question or extra context</label><textarea id="ai-q" rows="2" maxlength="1500" placeholder="Type a question or context, or just tap Send"></textarea><button type="button" class="btn btn-primary" data-act="own">Send</button><button type="button" class="btn ai-stop" data-act="stop" hidden>Stop</button></div><p class="ai-fine"><button type="button" class="ai-link" data-act="asis">Ask as is (${TK[first][0]})</button> &middot; Answers can be wrong &middot; <button type="button" class="ai-link" data-act="keys">Keys</button><span class="ai-clr"> &middot; <button type="button" class="ai-link" data-act="clearchat">Delete this chat</button></span></p></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-save__row"><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row ai-save__btns"><button type="button" class="btn btn-primary" data-act="below">Add below</button><button type="button" class="btn" data-act="comment">Add as comment</button><button type="button" class="btn btn-primary" data-act="tocm" hidden>Save as comment</button><button type="button" class="btn" data-act="todg" hidden>Add to diagram</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button></div></div></div>`);
             aiDraw();
             reposition();
             const i = ai.querySelector("#ai-q");
@@ -7907,7 +7939,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ai.querySelectorAll("[data-act=below], [data-act=comment]").forEach((x) => { x.hidden = !can; x.disabled = busy; });
             ai.querySelector("[data-act=copy]").disabled = busy;
             const dgBtn = ai.querySelector("[data-act=todg]");
-            if (dgBtn) { dgBtn.hidden = !asking.dg; dgBtn.disabled = busy; }
+            if (dgBtn) { dgBtn.hidden = !asking.dg; dgBtn.disabled = busy; dgBtn.classList.toggle("btn-primary", !asking.part); }
+            const cmBtn = ai.querySelector("[data-act=tocm]");
+            if (cmBtn) { cmBtn.hidden = !(asking.dg && asking.part && asking.dg.comment); cmBtn.disabled = busy; }
             ai.querySelector(".ai-sw").hidden = !can && !asking.dg;
             ai.querySelectorAll("[data-p], [data-act=own], [data-act=asis], [data-act=retry], [data-act=again], [data-act=clearchat]").forEach((x) => { x.disabled = busy; });
             const stop = ai.querySelector("[data-act=stop]"), own = ai.querySelector("[data-act=own]");
@@ -7915,7 +7949,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (own) own.hidden = busy;
             const clr = ai.querySelector(".ai-clr");
             if (clr) clr.hidden = !convOf(asking.cv).length;
-            ai.querySelector(".ai-hint").textContent = busy ? "Wait for the answer to finish." : asking.dg && !can ? (n ? n + (n === 1 ? " part" : " parts") + " picked. Add them to the diagram as a label you can move." : "Tap the parts to put on the diagram (or Select all), pick a colour, then Add to diagram.") : !can ? (asking.hint ? "Hints aren't saved on the page. Tap parts to copy them." : "This part of the page can't hold a note, so you can copy the answer. Tap parts to copy only those.") : n ? n + (n === 1 ? " part" : " parts") + " picked. Add them " + (asking.af ? "as a new note right after your note" : "below the text") + " or as a comment." : "Adds the newest answer. Tap parts, or Select all on an answer, to keep only those.";
+            ai.querySelector(".ai-hint").textContent = busy ? "Wait for the answer to finish." : asking.dg && asking.part && !can ? (n ? n + (n === 1 ? " part" : " parts") + " picked. Save them as a comment on this part, or put them on the diagram as a label." : "Saves the newest answer as a comment on this part. Tap parts, or Select all, to keep only those.") : asking.dg && !can ? (n ? n + (n === 1 ? " part" : " parts") + " picked. Add them to the diagram as a label you can move." : "Tap the parts to put on the diagram (or Select all), pick a colour, then Add to diagram.") : !can ? (asking.hint ? "Hints aren't saved on the page. Tap parts to copy them." : "This part of the page can't hold a note, so you can copy the answer. Tap parts to copy only those.") : n ? n + (n === 1 ? " part" : " parts") + " picked. Add them " + (asking.af ? "as a new note right after your note" : "below the text") + " or as a comment." : "Adds the newest answer. Tap parts, or Select all on an answer, to keep only those.";
         }
         // What will be pasted: the picked parts in order, or the newest answer when none are picked. Code keeps its fences
         function aiNote() {
@@ -8000,10 +8034,15 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             // the page text leaves out code words; what was actually selected is what the AI should see
             const q = (shown || "").replace(/\s+/g, " ").trim().slice(0, 3000) || (sel ? sel.tn.text.slice(sel.s, sel.e) : "");
             asking = { q, sel, el: el || null, rect, cv: aicCv(q), af: o.af && list.some((x) => x.id === o.af && x.ai) ? o.af : "", dg: o.dg || null };
+            asking.part = asking.dg ? partOfQ(q, asking.dg) : "";
+            asking.cx = ctxOf(el || (asking.dg && asking.dg.fig) || o.at || null); // o.at: where a selection in the page text starts, for its section
             asking.canPaste = !asking.dg && !!(sel || asking.af || (el && codeAnchor(el))); // outside the page text there is nowhere to put a note
             ai.hidden = false;
             if (!aiAnyKey()) return aiSetup(aiStale.length ? "Your saved " + aiStale.map((p) => AI_P[p].name).join(" and ") + " key was locked with an older library password, so it can't be read now. Paste it again." : "");
             await openConv(o.seed);
+            // A quick ask picked before the card opened (a part's sheet): sent at once, as if its chip were tapped
+            const TK = tasksNow();
+            if (o.run && TK[o.run] && asking && asking.q === q && !aiRuns[asking.cv]) aiRun(TK[o.run][1], TK[o.run][0], { k: o.run });
         }
         // Shows the card's chat for asking.cv: the input first, then the saved messages once they are read
         async function openConv(seed) {
@@ -8205,11 +8244,17 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (here()) { aiDraw(); const lv = ai.querySelector(".ai-live"); if (lv) lv.scrollIntoView({ block: "nearest", behavior: "instant" }); }
             const fromNote = me.af || (me.el && me.el.closest && me.el.closest(".hl-ai, .hl-cpop"));
             const pcx = me.hint && me.pctx ? `\nThe problem, as their page gives it:\n"""\n${me.pctx}\n"""\n` : "";
+            // What they are studying (the interview question, its round, where on the page this is), so the answer fits that question
+            const cxo = me.cx || ctxOf(me.el || (me.dg && me.dg.fig) || null);
+            const cxt = cxo ? `\nWhat they are studying, from their page:\n\"\"\"\n${cxo.text}\n\"\"\"\nAnswer in the context of that interview question${cxo.round ? " and its " + cxo.round + " round" : ""}: what an interviewer there would expect, using the parts and terms of their answer.` : "";
+            const seeing = cxo ? "" : ` They are reading "${pageTitle()}".`;
             const dgd = me.dg ? `\nThey are looking at a diagram on that page. Here it is as text (its boxes with their notes and groups, then its arrows with their labels):\n"""\n${me.dg.desc}\n"""\nKeep to what the diagram shows, and say so plainly when you add something it does not show.` : "";
-            const prompt = me.dg && cq === me.dg.q ? `You are helping someone study. They are reading "${pageTitle()}".${dgd}\n\n`
+            const part = me.dg ? partOfQ(cq, me.dg) : "";
+            const prompt = me.dg && (cq === me.dg.q || part) ? `You are helping someone study.${seeing}${cxt}${dgd}\n\n`
+                + (part ? `They picked one part of the diagram to ask about:\n\"\"\"\n${part}\n\"\"\"\nTalk about that part, in the setting of the whole diagram and the interview question.\n\n` : "")
                 + (hist.length ? `Our conversation about the diagram so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
                 + `\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Write steps as numbered lines like "1. ...". You may use **bold** for a key term and short bullet lists. No headings, no tables, and do not use dashes as punctuation.`
-                : `You are helping someone study. They are reading "${pageTitle()}".${dgd}${me.el && me.el.closest && me.el.closest("pre, code") ? " The selection is from a code block." : ""}${fromNote ? " The selected text is from an AI note they saved earlier." : ""} Selected text:\n"""\n${cq}\n"""\n${pcx}\n`
+                : `You are helping someone study.${seeing}${cxt}${dgd}${me.el && me.el.closest && me.el.closest("pre, code") ? " The selection is from a code block." : ""}${fromNote ? " The selected text is from an AI note they saved earlier." : ""} Selected text:\n"""\n${cq}\n"""\n${pcx}\n`
                 + (hist.length ? `Our conversation about it so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
                 + `\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. You may use **bold** for a key term, short bullet lists and a small table when they help. No headings, and do not use dashes as punctuation.`;
             const r = await window.__aiStream(prompt, { signal: run.ctl.signal, onPart: (t, by) => { run.text = t; run.by = by; if (here()) liveSoon(); }, onStatus: (s) => { run.wait = s; if (here()) liveSoon(); } });
@@ -8278,8 +8323,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 if (!m) return;
                 // the text it was about, found on the page again, so a note can still be added
                 const tn = textNodes(box), at = tn.text.indexOf(m.cq);
-                const dg = dgOfCv(cv) || (m.cq.indexOf("Diagram: ") === 0 ? null : [...dgs.values()].find((x) => x.has(m.cq)) || null);
+                const dg = dgOfCv(cv) || [...dgs.values()].find((x) => partOfQ(m.cq, x)) || (m.cq.indexOf("Diagram: ") === 0 ? null : [...dgs.values()].find((x) => x.has(m.cq)) || null);
                 asking = { q: m.cq, sel: at >= 0 && !dg ? { s: at, e: at + m.cq.length, tn } : null, el: null, rect: asking.rect, cv, af: "", dg };
+                asking.part = dg ? partOfQ(m.cq, dg) : "";
+                asking.cx = ctxOf(dg ? dg.fig : null);
                 asking.canPaste = !dg && !!asking.sel;
                 aiPick = new Set();
                 openConv();
@@ -8297,6 +8344,16 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (a === "keys") aiSetup();
             else if (a === "back") { if (asking.keysOnly) closeAi(); else if (!aiAnyKey()) aiSetup(); else openConv(); }
             else if (a === "copy") copyText(mdPlain(aiNote()), b);
+            else if (a === "tocm") {
+                if (aiRuns[asking.cv] || !asking.dg || !asking.part || !asking.dg.comment) return;
+                const note = aiNote().replace(/\n{3,}/g, "\n\n").trim();
+                if (!note) return;
+                const by = (aiAns[aiAns.length - 1] && aiAns[aiAns.length - 1].by) || "";
+                let r = false;
+                try { r = asking.dg.comment(asking.part, note, aiColor, "AI" + (by ? " \u00b7 " + by : "")); } catch (x) { r = false; }
+                if (!r) { copyText(mdPlain(note), b); return window.__toast && window.__toast("The diagram is not on this page any more, so the answer was copied."); }
+                if (window.__toast) window.__toast("Saved as a comment on this part. Tap its marker on the diagram to read it.");
+            }
             else if (a === "todg") {
                 if (aiRuns[asking.cv] || !asking.dg) return;
                 const note = mdPlain(aiNote()).replace(/\n{3,}/g, "\n\n").trim();
@@ -8536,9 +8593,18 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             let q = "Diagram: " + title;
             const taken = new Set([...dgs.entries()].filter(([f]) => f !== fig).map(([, x]) => x.q));
             for (let k = 2; taken.has(q); k++) q = "Diagram: " + title + " (" + k + ")"; // two diagrams with one title keep their own chats
-            const d = { q, cv: aicCv(q), desc: String(info.desc).slice(0, 3000), title, add: (t, c) => (fig.isConnected ? info.add(t, c) : false), has: (t) => t && fig.textContent.indexOf(t.slice(0, 40)) >= 0 };
+            const d = { q, cv: aicCv(q), fig, desc: String(info.desc).slice(0, 3000), title, add: (t, c) => (fig.isConnected ? info.add(t, c) : false), has: (t) => t && fig.textContent.indexOf(t.slice(0, 40)) >= 0 };
+            // info.comment(part, text, colour, by): keeps words as a comment on one part; says whether it could
+            if (typeof info.comment === "function") d.comment = (p, t, c, by) => (fig.isConnected ? info.comment(p, t, c, by) : false);
             dgs.set(fig, d);
-            return { open: () => askAi(null, fig.getBoundingClientRect(), q, fig, { dg: d }) };
+            const lens = () => { const c = ctxOf(fig); return lensOf(c ? c.round : ""); };
+            return {
+                open: () => askAi(null, fig.getBoundingClientRect(), q, fig, { dg: d }),
+                // One part (its line, like "Box: Cache (Redis)" or "Arrow: API -> Cache: read"): its own chat, the whole
+                // diagram and the question still sent. run: a quick ask from partTasks() to send at once
+                part: (line, rect, run) => { const p = String(line || "").replace(/\s+/g, " ").trim().slice(0, 300); if (!p) return; askAi(null, rect || fig.getBoundingClientRect(), q + PART_SEP + p, fig, { dg: d, run: run || "" }); },
+                partTasks: () => { const T = dgpTasks(lens()); return Object.keys(T).map((k) => [k, T[k][0]]); },
+            };
         };
         return { count: () => list.length, go, cleanup, ask, diagram };
     };

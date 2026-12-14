@@ -3848,6 +3848,69 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         }
         return out;
     }
+    // A note split into the parts Edit can take out: each line of text, each list item, each table row, each line of code.
+    // raw is the exact source line, so what is kept stays the same Markdown. Blank lines, rules, the table's --- line and the
+    // code fences are fixed: they go only with their table or code block. grp ties a table's or a code block's lines together.
+    function mdUnits(t) {
+        const lines = String(t || "").replace(/\r\n?/g, "\n").split("\n"), out = [];
+        let g = 0, m;
+        for (let i = 0; i < lines.length; i++) {
+            const raw = lines[i], l = raw.trim();
+            if ((m = l.match(/^```(.*)$/))) {
+                const grp = ++g;
+                out.push({ k: "fence", raw, grp, lang: m[1].trim(), fixed: 1 });
+                let j = i + 1;
+                for (; j < lines.length && !/^\s*```/.test(lines[j]); j++) out.push(lines[j].trim() ? { k: "cl", raw: lines[j], grp } : { k: "cl", raw: lines[j], grp, fixed: 1 }); // a blank line in code is not a part of its own
+                if (j < lines.length) out.push({ k: "fence", raw: lines[j], grp, fixed: 1 });
+                i = j;
+                continue;
+            }
+            if (!l || MD_HR.test(l)) { out.push({ k: "gap", raw, fixed: 1 }); continue; }
+            if (l.includes("|") && i + 1 < lines.length && MD_TSEP.test(lines[i + 1]) && lines[i + 1].includes("-")) {
+                const grp = ++g;
+                out.push({ k: "th", raw, grp }, { k: "sep", raw: lines[i + 1], grp, fixed: 1 });
+                i += 2;
+                while (i < lines.length && lines[i].trim().includes("|") && lines[i].trim()) out.push({ k: "tr", raw: lines[i++], grp });
+                i--;
+                continue;
+            }
+            const depth = Math.min(3, Math.floor((raw.match(/^\s*/)[0].replace(/\t/g, "  ").length) / 2));
+            if (/^#{1,6}\s+/.test(l)) out.push({ k: "h", raw });
+            else if ((m = l.match(/^(\d{1,3})[.)]\s+/))) out.push({ k: "li", raw, depth, n: +m[1] });
+            else if (/^[-*+\u2022]\s+/.test(l)) out.push({ k: "li", raw, depth });
+            else if (/^>/.test(l) && !l.replace(/^>\s?/, "").trim()) out.push({ k: "gap", raw, fixed: 1 });
+            else out.push({ k: /^>/.test(l) ? "q" : "p", raw });
+        }
+        return out;
+    }
+    // What taking out some parts leaves: a code block or a table with nothing left goes whole (a table whose header row was
+    // taken out goes whole too), numbered lists are counted again from where they started, and blank runs close up
+    function mdKeep(units, gone) {
+        const drop = new Set(gone);
+        const grps = new Map();
+        units.forEach((u, i) => { if (u.grp) { if (!grps.has(u.grp)) grps.set(u.grp, []); grps.get(u.grp).push(i); } });
+        grps.forEach((ix) => {
+            const body = ix.filter((i) => (units[i].k === "cl" || units[i].k === "tr") && !units[i].fixed);
+            const head = ix.find((i) => units[i].k === "th");
+            const allGone = body.length ? body.every((i) => drop.has(i)) : ix.some((i) => drop.has(i));
+            if (allGone || (head != null && drop.has(head))) ix.forEach((i) => drop.add(i));
+        });
+        const shift = [0, 0, 0, 0], out = [];
+        units.forEach((u, i) => {
+            let raw = u.raw;
+            if (u.k === "h") shift.fill(0);
+            if (u.k === "li") {
+                for (let d = u.depth + 1; d < 4; d++) shift[d] = 0;
+                if (u.n != null) {
+                    if (u.n === 1) shift[u.depth] = 0;
+                    if (drop.has(i)) shift[u.depth]++;
+                    else if (shift[u.depth]) raw = raw.replace(/^(\s*)(\d{1,3})([.)])/, (x, sp, n, p) => sp + Math.max(1, +n - shift[u.depth]) + p);
+                }
+            }
+            if (!drop.has(i)) out.push(raw);
+        });
+        return out.join("\n").replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, "\n\n").trim();
+    }
     // Inline: **bold**, __bold__, *italic*, _italic_, ~~struck~~, `code`, [words](link). Unmatched ** or __ are dropped, not shown
     const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
     function mdInline(el, t) {
@@ -4061,6 +4124,28 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             part.appendChild(c);
         });
         el.appendChild(body);
+        // A long note on the page opens as a short preview with Read more (kept open on this device once opened). The rest is
+        // hidden, not clipped, so pen writing beside a hidden part hides with it instead of floating over the page
+        el.classList.remove("is-folded");
+        if (!inPop && h.id) {
+            const ps = [...body.children], len = ps.map((x) => x.textContent.length), total = len.reduce((a, b) => a + b, 0);
+            let cut = -1, acc = 0;
+            for (let k = 0; k < ps.length; k++) { acc += len[k]; if (acc > 420) { cut = k + 1; break; } }
+            const rest = cut > 0 ? total - len.slice(0, cut).reduce((a, b) => a + b, 0) : 0;
+            if (cut > 0 && cut < ps.length && total > 900 && (ps.length - cut >= 2 || rest > 300)) {
+                const open = aiOpenHas(h.id);
+                ps.slice(cut).forEach((x) => { x.classList.add("hl-ai__part--more"); x.hidden = !open; });
+                const rm = document.createElement("button");
+                rm.type = "button";
+                rm.className = "hl-ai__rm";
+                rm.dataset.n = "rm";
+                rm.dataset.more = ps.length - cut;
+                rm.setAttribute("aria-expanded", open ? "true" : "false");
+                rm.textContent = open ? "Show less" : "Read more (" + (ps.length - cut) + (ps.length - cut === 1 ? " more part)" : " more parts)");
+                el.classList.toggle("is-folded", !open);
+                el.appendChild(rm);
+            }
+        }
         const bar = document.createElement("div");
         bar.className = "hl-ai__bar";
         bar.innerHTML = `<button type="button" data-n="chat">Ask more</button><button type="button" data-n="all">Copy all</button><button type="button" data-n="edit">Edit</button><button type="button" data-n="swap">${h.v === "c" ? "Show below the text" : "Make it a comment"}</button><button type="button" data-n="del" class="hl-ai__del">Delete</button>`;
@@ -4078,6 +4163,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         el.classList.remove("is-open");
         return el;
     }
+    // Which long notes you opened with Read more (ids only, this device only)
+    const AI_OPEN = "hl-ai-open";
+    const aiOpenGet = () => { try { const v = JSON.parse(localStorage.getItem(AI_OPEN) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch (e) { return []; } };
+    const aiOpenHas = (id) => aiOpenGet().includes(id);
+    const aiOpenSet = (id, on) => { const v = aiOpenGet().filter((x) => x !== id); if (on) v.push(id); try { localStorage.setItem(AI_OPEN, JSON.stringify(v.slice(-400))); } catch (e) { /* storage blocked */ } };
     // The text one Copy button gives: its part, or (Copy all) the heading and every part
     const aiPartCopy = (btn) => { const part = btn.closest(".hl-ai__part"); return part ? [...part.children].filter((c) => !c.classList.contains("hl-ai__cp")).map(partText).join("\n") : ""; };
     const aiAllCopy = (h) => (h.sq || h.q).replace(/\s+/g, " ").trim() + "\n\n" + mdPlain(h.note);
@@ -7251,6 +7341,22 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 for (let i = strokes.length - 1; i >= 0 && n < 60; i--) { const s = strokes[i]; if (!truth.has(s) && !gone(s)) { truth.set(s, anchorFor(s)); n++; } }
             }
             const snap = strokes.map((s) => { const a = truth.get(s); return a ? Object.assign({}, s, { h: a.h, pts: a.pts, a: Object.assign({ k: a.k, o: a.o, x: a.x, y: a.y, W: a.W }, a.t ? { t: a.t, j: a.j } : {}) }) : s; }), nsnap = notes.map((n) => Object.assign({}, n)); writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
+        // An AI note changed (parts taken out, or edited as text): writing beside its blocks follows them to their new places,
+        // and writing beside a block that is gone stays where it is and is anchored again to the words now nearest it
+        const onNoteMoved = (e) => {
+            if (!box.isConnected) return document.removeEventListener("hl-note-moved", onNoteMoved);
+            const d = e.detail || {}, pre = "n" + d.id + ".";
+            if (!Array.isArray(d.map) || !/^[\w-]{1,40}$/.test(String(d.id))) return;
+            let n = 0;
+            strokes.forEach((s) => {
+                const a = truth.get(s);
+                if (!a || typeof a.k !== "string" || !a.k.startsWith(pre)) return;
+                const j = d.map[+a.k.slice(pre.length)];
+                if (j >= 0) { if (a.k !== pre + j) { a.k = pre + j; n++; } } else { truth.delete(s); n++; }
+            });
+            if (n) { dirty = true; persist(); schedule(); }
+        };
+        document.addEventListener("hl-note-moved", onNoteMoved);
         const reload = () => inkRead(path).then((d) => { if (!box.isConnected) return; adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
@@ -7337,7 +7443,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const a = document.activeElement;
             if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "range" && a.type !== "color") return;
             const mod = e.ctrlKey || e.metaKey;
-            if (e.key === "Escape" && !document.querySelector(".kb-help, .pal, .fc")) { e.preventDefault(); if (sel.size) { sel = new Set(); refresh(); schedule(); } else setOn(false); }
+            if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".kb-help, .pal, .fc, .ai-card:not([hidden])")) { e.preventDefault(); if (sel.size) { sel = new Set(); refresh(); schedule(); } else setOn(false); }
             else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) { e.preventDefault(); deleteSel(); }
             else if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
             else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
@@ -7411,6 +7517,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             document.removeEventListener("pointerup", onBarrel, true);
             clearTimeout(bTest);
             window.removeEventListener("storage", onStore);
+            document.removeEventListener("hl-note-moved", onNoteMoved);
             if (ro) ro.disconnect();
             if (mo) mo.disconnect();
             clearTimeout(moT);
@@ -7676,6 +7783,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         let list = [], miss = [], writing = Promise.resolve();
         (window.__saving = window.__saving || []).push(() => writing); // the update banner waits for it
         const persist = () => { const snap = list.slice(); writing = writing.then(() => hlWrite(path, snap)).catch(() => {}); };
+        let ed = null; // the AI note being edited (parts taken out), see "Edit" below
+        const repaint = () => { miss = paint(box, list); reEdit(); };
         const slots = opt.slots || [];
         const drawLists = () => {
             slots.forEach((s) => {
@@ -7767,7 +7876,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const elOf = (n) => (n && n.nodeType === 1 ? n : n && n.parentElement);
             const askOnly = () => {
                 const root = elOf(r.commonAncestorContainer), txt = sel.toString().trim();
-                if (!root || !txt || txt.length > 3000 || root.closest("input, textarea, select, [contenteditable], .ai-card, .hl-pop, .hl-tool, .ink-ui, .ink-note, .rp__menu, .rp__undo, .pal")) return hideTool();
+                if (!root || !txt || txt.length > 3000 || root.closest("input, textarea, select, [contenteditable], .ai-card, .hl-pop, .hl-tool, .ink-ui, .ink-note, .rp__menu, .rp__undo, .pal, .hl-ed")) return hideTool();
                 const code = elOf(r.startContainer) && elOf(r.startContainer).closest("pre, code") || elOf(r.endContainer) && elOf(r.endContainer).closest("pre, code");
                 const nb = root.closest(".hl-ai[data-for]");
                 const fig = root.closest("[data-qd]");
@@ -7804,7 +7913,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             persist();
             window.getSelection().removeAllRanges();
             hideTool();
-            miss = paint(box, list);
+            repaint();
             drawLists();
             if (b.dataset.act === "note") openPop(h.id);
         });
@@ -8492,7 +8601,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 list.push(h); list.sort((x, y) => x.at - y.at); persist();
                 closeAi();
                 window.getSelection().removeAllRanges();
-                miss = paint(box, list); drawLists();
+                repaint(); drawLists();
                 const blk = box.querySelector('.hl-ai[data-for="' + h.id + '"], .hl-cm[data-for="' + h.id + '"]');
                 if (blk) { blk.scrollIntoView({ block: "nearest", behavior: "smooth" }); blk.classList.add("is-new"); setTimeout(() => blk.classList.remove("is-new"), 1600); }
                 if (window.__toast) window.__toast(a === "comment" ? "Added as a comment. Tap the mark to read it." : par ? "Added as a new note right after your note. The chat is still saved." : "Added below the text. The chat is still saved.");
@@ -8509,14 +8618,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         document.addEventListener("keydown", onAiEsc);
 
         // Clicking a highlight: its note, or remove it
-        function openPop(id) {
+        function openPop(id, draft) {
             const h = list.find((x) => x.id === id);
             const m = document.getElementById("hl-" + id);
             if (!h || (!m && !h.ai)) return;
             closeNote();
             popId = id;
             pop.classList.toggle("hl-pop--ai", !!h.ai);
-            pop.innerHTML = `<p class="hl-pop__q">${esc(clip(h.sq || h.q, 180))}</p><label class="sr-only" for="hl-note">${h.ai ? "AI note" : "Note"}</label><textarea id="hl-note" rows="${h.ai ? 10 : 3}" maxlength="${h.ai ? AI_NOTE_MAX : 2000}" placeholder="${h.ai ? "The note. Markdown works: **bold**, lists, code blocks" : "Add a note (optional)"}">${esc(h.note)}</textarea><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="save">Save</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button><button type="button" class="btn btn-ghost" data-act="pin" title="Keep this note at the top of the screen">${h.pin ? "Unpin" : "Pin"}</button><button type="button" class="btn btn-ghost" data-act="card" title="Turn this into a flashcard">Make card</button><button type="button" class="btn btn-ghost hl-pop__del" data-act="del">Remove</button></div>`;
+            pop.innerHTML = `<p class="hl-pop__q">${esc(clip(h.sq || h.q, 180))}</p><label class="sr-only" for="hl-note">${h.ai ? "AI note" : "Note"}</label><textarea id="hl-note" rows="${h.ai ? 10 : 3}" maxlength="${h.ai ? AI_NOTE_MAX : 2000}" placeholder="${h.ai ? "The note. Markdown works: **bold**, lists, code blocks" : "Add a note (optional)"}">${esc(draft != null ? draft : h.note)}</textarea><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="save">Save</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button><button type="button" class="btn btn-ghost" data-act="pin" title="Keep this note at the top of the screen">${h.pin ? "Unpin" : "Pin"}</button><button type="button" class="btn btn-ghost" data-act="card" title="Turn this into a flashcard">Make card</button><button type="button" class="btn btn-ghost hl-pop__del" data-act="del">Remove</button></div>`;
             pop.hidden = false;
             const anchor = m || box.querySelector('.hl-ai[data-for="' + id + '"], .hl-cm[data-for="' + id + '"]');
             place(pop, anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 }, true);
@@ -8530,11 +8639,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!h) return closePop();
             if (b.dataset.act === "save") {
                 const v = pop.querySelector("textarea").value.trim();
+                const before = h.ai ? blockTexts(h) : null;
                 if (h.ai && !v) { if (!window.confirm("The note is empty. Delete this AI note?")) return; list = list.filter((x) => x.id !== h.id); }
                 else h.note = v.slice(0, h.ai ? AI_NOTE_MAX : 2000);
-                persist(); miss = paint(box, list); drawLists(); pop.hidden = true;
+                persist(); repaint(); drawLists(); pop.hidden = true;
+                if (before && list.includes(h)) remapInk(h.id, before, blockTexts(h));
             }
-            else if (b.dataset.act === "del") { if (h.ai && !window.confirm("Delete this AI note?")) return; list = list.filter((x) => x.id !== h.id); persist(); miss = paint(box, list); drawLists(); pop.hidden = true; }
+            else if (b.dataset.act === "del") { if (h.ai && !window.confirm("Delete this AI note?")) return; list = list.filter((x) => x.id !== h.id); persist(); repaint(); drawLists(); pop.hidden = true; }
             else if (b.dataset.act === "pin") { h.pin = h.pin ? 0 : 1; persist(); drawPins(); pop.hidden = true; if (window.__toast) window.__toast(h.pin ? "Pinned to the top." : "Unpinned."); }
             else if (b.dataset.act === "copy") copyText(h.q + (h.note ? "\n\nNote: " + h.note : ""), b);
             else if (b.dataset.act === "card") {
@@ -8551,6 +8662,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const cm = e.target.closest(".hl-cm");
             if (cm && box.contains(cm)) { e.preventDefault(); e.stopPropagation(); openNote(cm.dataset.for, cm); return; }
             const ba = e.target.closest(".hl-ai");
+            if (ba && box.contains(ba) && ba.classList.contains("is-editing")) { edClick(e); return; }
             if (ba && box.contains(ba)) { const nb = e.target.closest("[data-n]"); if (nb) { e.preventDefault(); noteAct(nb, ba.dataset.for); } return; } // the note's text can be selected and read; only its buttons act
             const m = e.target.closest("mark.hl");
             if (!m || !box.contains(m) || m.classList.contains("hl--ai") || m.closest("a[href], summary")) return; // a link or a question opens as usual; an AI note opens from the note
@@ -8570,6 +8682,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         function openNote(id, from) {
             const h = list.find((x) => x.id === id);
             if (!h || !h.ai) return;
+            if (ed && ed.pop) ed = null; // another comment opens in the pop-up: an unsaved edit there ends
             pop.hidden = true;
             cpopId = id; cpopFrom = from || null;
             cpop.className = "hl-cpop" + (h.c ? " hl-ai--c" + h.c : "");
@@ -8577,13 +8690,17 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             aiNoteFill(cpop.querySelector(".hl-cpop__in"), h, true);
             if (miss.includes(id)) { const w = document.createElement("p"); w.className = "hl-cpop__miss"; w.textContent = "The text this note was on has changed, so it isn't shown on the page. You can still copy, edit or delete it."; cpop.querySelector(".hl-cpop__in").prepend(w); }
             cpop.hidden = false;
-            const r = from && from.isConnected ? from.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 };
-            if (coarse() && innerWidth < 720) { cpop.classList.add("is-sheet"); cpop.style.left = ""; cpop.style.top = ""; } else place(cpop, r, true);
+            placeNote();
             if (from) from.setAttribute("aria-expanded", "true");
             box.querySelectorAll('mark.hl[data-hl="' + id + '"]').forEach((x) => { x.classList.remove("is-flash"); void x.offsetWidth; x.classList.add("is-flash"); }); // which sentence it is about
             cpop.querySelector(".hl-cpop__x").focus({ preventScroll: true });
         }
+        function placeNote() {
+            const from = cpopFrom, r = from && from.isConnected ? from.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 };
+            if (coarse() && innerWidth < 720) { cpop.classList.add("is-sheet"); cpop.style.left = ""; cpop.style.top = ""; } else { cpop.classList.remove("is-sheet"); place(cpop, r, true); }
+        }
         function closeNote(back) {
+            if (ed && ed.pop) ed = null; // an edit in the pop-up ends with it, unsaved
             if (cpop.hidden) return;
             cpop.hidden = true;
             if (cpopFrom) { cpopFrom.setAttribute("aria-expanded", "false"); if (back && cpopFrom.isConnected) cpopFrom.focus({ preventScroll: true }); }
@@ -8602,9 +8719,22 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 return;
             }
             if (!h) return closeNote();
+            if (n === "rm") { // Read more / Show less on a long note
+                const host = btn.closest(".hl-ai");
+                if (!host) return;
+                const open = btn.getAttribute("aria-expanded") !== "true";
+                host.querySelectorAll(".hl-ai__part--more").forEach((x) => { x.hidden = !open; });
+                host.classList.toggle("is-folded", !open);
+                btn.setAttribute("aria-expanded", open ? "true" : "false");
+                const k = +btn.dataset.more || 0;
+                btn.textContent = open ? "Show less" : "Read more (" + k + (k === 1 ? " more part)" : " more parts)");
+                aiOpenSet(id, open);
+                if (!open && host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+                return;
+            }
             if (n === "cp") { const t = aiPartCopy(btn); if (t) copyIcon(t, btn); }
             else if (n === "all") copyText(aiAllCopy(h), btn);
-            else if (n === "edit") { closeNote(); openPop(id); }
+            else if (n === "edit") edStart(id, btn.closest(".hl-ai, .hl-cpop__in"));
             else if (n === "chat") { // the chat about this note's text, started from the note itself if there is none yet
                 const from = box.querySelector('.hl-ai[data-for="' + id + '"], .hl-cm[data-for="' + id + '"]');
                 closeNote();
@@ -8613,39 +8743,265 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             }
             else if (n === "swap") {
                 h.v = h.v === "c" ? "b" : "c";
-                persist(); closeNote(); miss = paint(box, list); drawLists();
+                persist(); closeNote(); repaint(); drawLists();
                 const el = box.querySelector('.hl-ai[data-for="' + id + '"], .hl-cm[data-for="' + id + '"]');
                 if (el) { el.scrollIntoView({ block: "nearest", behavior: "smooth" }); el.classList.add("is-new"); setTimeout(() => el.classList.remove("is-new"), 1600); }
                 if (window.__toast) window.__toast(h.v === "c" ? "Now a comment. Tap the mark to read it." : "Now shown below the text.");
             }
             else if (n === "del") {
                 if (!window.confirm("Delete this AI note?")) return;
-                list = list.filter((x) => x.id !== id); persist(); closeNote(); miss = paint(box, list); drawLists();
+                list = list.filter((x) => x.id !== id); persist(); closeNote(); repaint(); drawLists();
                 if (window.__toast) window.__toast("Note deleted.");
             }
+        }
+        // ── Edit: take out the parts of an AI note you don't want ──
+        // Edit turns the note into its parts: each paragraph, list item, table row and line of code. Tap one to take it out
+        // (it is struck through and can be tapped again to keep it), then Save. A list item takes its sub-items with it, a
+        // table's header row takes the whole table, and a code block's "Take out all" takes all its lines. Nothing changes
+        // until Save, Cancel leaves the note as it was, Save offers Undo, and taking out every part asks before deleting the
+        // note. "Edit as text" opens the Markdown with the parts already taken out. One note is edited at a time. If the page
+        // is drawn again meanwhile (a change from another tab or device), the edit carries on while the note is unchanged.
+        const NOTE_BLK = "p, li, pre, blockquote, table, figure"; // the blocks the pen anchors writing to (BLOCK in __ink)
+        const blockTexts = (h) => { const el = document.createElement("aside"); aiNoteFill(el, h); return [...el.querySelectorAll(NOTE_BLK)].map((b) => b.textContent); };
+        // Writing on a note is kept beside its blocks by their place in the note; after a change, tell the pen where each block went
+        function remapInk(id, before, after) {
+            const n = before.length, m = after.length;
+            if (n * m > 250000) return;
+            const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+            for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = before[i] === after[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+            const map = new Array(n).fill(-1);
+            for (let i = 0, j = 0; i < n && j < m;) { if (before[i] === after[j]) map[i++] = j++; else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+            if (n === m && map.every((v, k) => v === k)) return;
+            document.dispatchEvent(new CustomEvent("hl-note-moved", { detail: { id, map } }));
+        }
+        const edHost = () => ed && (ed.pop ? (!cpop.hidden && cpopId === ed.id ? cpop.querySelector(".hl-cpop__in") : null) : box.querySelector('.hl-ai[data-for="' + ed.id + '"], .hl-ai[data-ed="' + ed.id + '"]'));
+        function edStart(id, host) {
+            const h = list.find((x) => x.id === id);
+            if (!h || !h.ai || !host) return;
+            if (ed && ed.id === id) return;
+            if (ed) edEnd();
+            const units = mdUnits(h.note), kids = new Map();
+            units.forEach((u, i) => {
+                if (u.k !== "li") return;
+                const c = [];
+                for (let j = i + 1; j < units.length; j++) { const v = units[j]; if (v.k === "gap") continue; if (v.k === "li" && v.depth > u.depth) c.push(j); else break; }
+                if (c.length) kids.set(i, c);
+            });
+            ed = { id, note: h.note, units, kids, gone: new Set(), pop: !!host.closest(".hl-cpop") };
+            edDraw();
+            const first = edHost() && edHost().querySelector("[data-i]");
+            if (first) first.focus({ preventScroll: true });
+            const el = edHost();
+            if (el && !ed.pop) el.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+        }
+        function edDraw() {
+            const h = ed && list.find((x) => x.id === ed.id), host = edHost();
+            if (!h || !host) { ed = null; return; }
+            if (!ed.pop) { host.removeAttribute("data-for"); host.dataset.ed = ed.id; } // the pen leaves writing on this note where it is while it is edited
+            host.classList.add("is-editing");
+            host.classList.remove("is-open", "is-folded");
+            host.textContent = "";
+            const head = document.createElement("p");
+            head.className = "hl-ai__h";
+            head.textContent = clip((h.sq || h.q).replace(/\s+/g, " ").trim(), 280);
+            host.appendChild(head);
+            const w = document.createElement("div");
+            w.className = "hl-ed";
+            w.setAttribute("role", "group");
+            w.setAttribute("aria-label", "Take out parts of this note");
+            const tip = document.createElement("p");
+            tip.className = "hl-ed__tip";
+            tip.textContent = "Tap a part to take it out. Tap it again to keep it.";
+            w.appendChild(tip);
+            const lst = document.createElement("div");
+            lst.className = "hl-ed__list";
+            const unit = (tag, i) => { const el = document.createElement(tag); el.className = "hl-ed__u"; el.dataset.i = i; el.tabIndex = 0; el.setAttribute("role", "button"); return el; };
+            const mark = () => { const x = document.createElement("span"); x.className = "hl-ed__x"; x.setAttribute("aria-hidden", "true"); return x; };
+            let code = null, tbl = null;
+            ed.units.forEach((u, i) => {
+                if (u.k === "fence") {
+                    if (code && code.g === u.grp) { code = null; return; }
+                    const box2 = document.createElement("div");
+                    box2.className = "hl-ed__code";
+                    const ch = document.createElement("div");
+                    ch.className = "hl-ed__ch";
+                    const nm = document.createElement("span");
+                    nm.textContent = u.lang ? "Code (" + u.lang.slice(0, 20) + ")" : "Code";
+                    const all = document.createElement("button");
+                    all.type = "button";
+                    all.className = "hl-ed__all";
+                    all.dataset.g = u.grp;
+                    all.textContent = "Take out all";
+                    ch.append(nm, all);
+                    const lines = document.createElement("div");
+                    lines.className = "hl-ed__lines";
+                    box2.append(ch, lines);
+                    lst.appendChild(box2);
+                    code = { g: u.grp, lines, all };
+                    return;
+                }
+                if (u.k === "cl") {
+                    if (!code) return;
+                    if (u.fixed) { const sp = document.createElement("div"); sp.className = "hl-ed__blank"; code.lines.appendChild(sp); return; }
+                    const el = unit("div", i);
+                    el.classList.add("hl-ed__cl");
+                    const c = document.createElement("code");
+                    c.textContent = u.raw.replace(/\t/g, "    ");
+                    el.append(c, mark());
+                    code.lines.appendChild(el);
+                    return;
+                }
+                if (u.k === "th" || u.k === "tr") {
+                    if (u.k === "th") {
+                        const wr = document.createElement("div");
+                        wr.className = "md-tw hl-ed__tbl";
+                        tbl = document.createElement("table");
+                        wr.appendChild(tbl);
+                        lst.appendChild(wr);
+                    }
+                    if (!tbl) return;
+                    const tr = unit("tr", i);
+                    mdCells(u.raw).forEach((cell) => tr.appendChild(mdInline(document.createElement(u.k === "th" ? "th" : "td"), cell)));
+                    const x = document.createElement(u.k === "th" ? "th" : "td");
+                    x.className = "hl-ed__xc";
+                    x.appendChild(mark());
+                    tr.appendChild(x);
+                    if (u.k === "th") tr.title = "Takes out the whole table";
+                    tbl.appendChild(tr);
+                    return;
+                }
+                if (u.fixed) return;
+                tbl = null;
+                const el = unit("div", i);
+                const c = document.createElement("div");
+                c.className = "hl-ed__c";
+                mdRender(c, u.raw);
+                el.append(c, mark());
+                if (u.k === "li" && u.depth) el.style.marginLeft = (u.depth * 1.2) + "em";
+                lst.appendChild(el);
+            });
+            w.appendChild(lst);
+            const bar = document.createElement("div");
+            bar.className = "hl-ed__bar";
+            bar.innerHTML = '<span class="hl-ed__n" aria-live="polite"></span><span class="hl-ed__btns"><button type="button" class="btn btn-ghost" data-e="text">Edit as text</button><button type="button" class="btn btn-ghost" data-e="cancel">Cancel</button><button type="button" class="btn btn-primary" data-e="save">Save</button></span>';
+            w.appendChild(bar);
+            host.appendChild(w);
+            edMark();
+        }
+        // Show what is taken out, and how many
+        function edMark() {
+            const host = edHost();
+            if (!host) return;
+            host.querySelectorAll("[data-i]").forEach((el) => { const g = ed.gone.has(+el.dataset.i); el.classList.toggle("is-gone", g); el.setAttribute("aria-pressed", g ? "true" : "false"); el.setAttribute("aria-label", (g ? "Taken out: " : "") + el.textContent.trim().slice(0, 120) + (g ? ". Tap to keep it." : ". Tap to take it out.")); });
+            host.querySelectorAll("[data-g]").forEach((b) => { const ix = ed.units.map((u, i) => (u.grp === +b.dataset.g && u.k === "cl" && !u.fixed ? i : -1)).filter((i) => i >= 0); const all = ix.length && ix.every((i) => ed.gone.has(i)); b.textContent = all ? "Keep all" : "Take out all"; b.closest(".hl-ed__code").classList.toggle("is-gone", !!all); });
+            const n = ed.gone.size, left = mdKeep(ed.units, ed.gone);
+            const t = host.querySelector(".hl-ed__n");
+            if (t) t.textContent = !n ? "Nothing taken out yet" : !left ? "Every part taken out. Save deletes the note." : n + (n === 1 ? " part" : " parts") + " taken out";
+            host.classList.toggle("is-empty", !!n && !left);
+        }
+        function edToggle(i) {
+            const u = ed.units[i];
+            if (!u || u.fixed) return;
+            const on = !ed.gone.has(i), ix = [i].concat(ed.kids.get(i) || []);
+            if (u.k === "th") ed.units.forEach((v, j) => { if (v.grp === u.grp && !v.fixed) ix.push(j); });
+            ix.forEach((j) => (on ? ed.gone.add(j) : ed.gone.delete(j)));
+            if (!on && u.k === "tr") ed.units.forEach((v, j) => { if (v.grp === u.grp && v.k === "th") ed.gone.delete(j); }); // a row kept brings its table back
+            edMark();
+        }
+        function edClick(e) {
+            const t = e.target.closest("[data-e], [data-g], [data-i]");
+            if (!ed || !t) return;
+            const host = edHost();
+            if (!host || !host.contains(t)) return;
+            e.preventDefault();
+            if (t.dataset.e === "save") return edSave();
+            if (t.dataset.e === "cancel") return edEnd(true);
+            if (t.dataset.e === "text") { const id = ed.id, draft = mdKeep(ed.units, ed.gone); edEnd(); openPop(id, draft); return; }
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && host.contains(sel.anchorNode)) return; // selecting words to copy, not a tap
+            if (t.dataset.g) { const g = +t.dataset.g, ix = ed.units.map((u, i) => (u.grp === g && u.k === "cl" && !u.fixed ? i : -1)).filter((i) => i >= 0), all = ix.every((i) => ed.gone.has(i)); ix.forEach((i) => (all ? ed.gone.delete(i) : ed.gone.add(i))); edMark(); return; }
+            edToggle(+t.dataset.i);
+        }
+        // Keys while editing: Enter or Space takes a part out or keeps it, Ctrl+Enter saves, Escape cancels
+        function edKey(e) {
+            if (!ed || !e.target.closest || !e.target.closest(".is-editing")) return false;
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); edEnd(true); return true; }
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); edSave(); return true; }
+            const u = e.target.closest("[data-i]");
+            if (u && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); edToggle(+u.dataset.i); return true; }
+            return false;
+        }
+        // Leave edit mode; back: the note is drawn as it was (Cancel)
+        function edEnd(back) {
+            if (!ed) return;
+            const host = edHost(), h = list.find((x) => x.id === ed.id), id = ed.id, wasPop = ed.pop;
+            ed = null;
+            if (!host || !h) return;
+            host.classList.remove("is-editing", "is-empty");
+            if (!wasPop) { delete host.dataset.ed; host.dataset.for = id; }
+            aiNoteFill(host, h, wasPop);
+            if (wasPop && miss.includes(id)) { const m = document.createElement("p"); m.className = "hl-cpop__miss"; m.textContent = "The text this note was on has changed, so it isn't shown on the page. You can still copy, edit or delete it."; host.prepend(m); }
+            if (back) { const more = host.querySelector(".hl-ai__more"); if (more) more.focus({ preventScroll: true }); }
+        }
+        function edSave() {
+            if (!ed) return;
+            const h = list.find((x) => x.id === ed.id);
+            if (!h) { ed = null; return; }
+            const left = mdKeep(ed.units, ed.gone), n = ed.gone.size, id = ed.id, wasPop = ed.pop;
+            if (!n || left === h.note.trim()) return edEnd(true);
+            if (!left) {
+                if (!window.confirm("You took out every part. Delete this AI note?")) return;
+                ed = null;
+                list = list.filter((x) => x !== h); persist();
+                if (wasPop) closeNote();
+                repaint(); drawLists();
+                if (window.__toast) window.__toast("Note deleted.", "Undo", () => { if (list.some((x) => x.id === h.id)) return; list.push(h); list.sort((a, c) => a.at - c.at); persist(); repaint(); drawLists(); });
+                return;
+            }
+            const before = blockTexts(h), old = h.note;
+            h.note = left.slice(0, AI_NOTE_MAX);
+            ed = null;
+            persist(); repaint(); drawLists();
+            if (wasPop && cpopId === id) { const at = cpopFrom; aiNoteFill(cpop.querySelector(".hl-cpop__in"), h, true); cpopFrom = at; }
+            remapInk(id, before, blockTexts(h));
+            if (window.__toast) window.__toast("Took out " + n + (n === 1 ? " part." : " parts."), "Undo", () => {
+                const x = list.find((y) => y.id === id);
+                if (!x || x.note !== h.note) return;
+                const b = blockTexts(x);
+                x.note = old; persist(); repaint(); drawLists();
+                if (!cpop.hidden && cpopId === id) aiNoteFill(cpop.querySelector(".hl-cpop__in"), x, true);
+                remapInk(id, b, blockTexts(x));
+            });
+        }
+        // After the page is drawn again: carry on editing the same note, or stop if it changed or went
+        function reEdit() {
+            if (!ed || ed.pop) return;
+            const h = list.find((x) => x.id === ed.id);
+            if (!h || h.note !== ed.note) { const had = ed.gone.size; ed = null; if (had && window.__toast) window.__toast(h ? "This note changed in another tab or on another device, so your edit was stopped." : "This note was deleted, so your edit was stopped."); return; }
+            edDraw();
         }
         // A copy button that shows a tick for a moment (it has an icon, not a word)
         const copyIcon = (text, btn) => {
             if (!navigator.clipboard || !window.isSecureContext) return;
             navigator.clipboard.writeText(text).then(() => { btn.classList.add("is-copied"); btn.setAttribute("aria-label", "Copied"); setTimeout(() => { btn.classList.remove("is-copied"); btn.setAttribute("aria-label", "Copy this part"); }, 1200); }, () => {});
         };
-        cpop.addEventListener("click", (e) => { const nb = e.target.closest("[data-n]"); if (nb && cpopId) noteAct(nb, cpopId); });
-        cpop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeNote(true); } });
-        box.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("hl-cm")) { e.preventDefault(); e.target.click(); } });
+        cpop.addEventListener("click", (e) => { if (ed && ed.pop && e.target.closest(".is-editing")) return edClick(e); const nb = e.target.closest("[data-n]"); if (nb && cpopId) noteAct(nb, cpopId); });
+        cpop.addEventListener("keydown", (e) => { if (edKey(e)) return; if (e.key === "Escape") { e.stopPropagation(); closeNote(true); } });
+        box.addEventListener("keydown", (e) => { if (edKey(e)) return; if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("hl-cm")) { e.preventDefault(); e.target.click(); } });
         const onDown = (e) => {
             if (!pop.hidden && !pop.contains(e.target) && !e.target.closest("mark.hl")) pop.hidden = true;
-            if (!cpop.hidden && !cpop.contains(e.target) && !e.target.closest(".hl-cm")) closeNote();
+            if (!cpop.hidden && !cpop.contains(e.target) && !e.target.closest(".hl-cm, .st-toast") && !(ed && ed.pop)) closeNote(); // a note being edited stays open until Save or Cancel
         };
         document.addEventListener("mousedown", onDown);
-        const onResize = () => { hideTool(); pop.hidden = true; closeNote(); if (!ai.hidden) reposition(); };
-        const onNoteEsc = (e) => { if (e.key === "Escape" && !cpop.hidden && !e.defaultPrevented) { e.preventDefault(); closeNote(true); } };
+        const onResize = () => { hideTool(); pop.hidden = true; if (ed && ed.pop && !cpop.hidden) placeNote(); else closeNote(); if (!ai.hidden) reposition(); }; // turning the tablet keeps an edit going
+        const onNoteEsc = (e) => { if (e.key === "Escape" && !cpop.hidden && !e.defaultPrevented && !(ed && ed.pop)) { e.preventDefault(); closeNote(true); } };
         document.addEventListener("keydown", onNoteEsc);
         window.addEventListener("resize", onResize);
         // Highlighting in another tab: pick it up, so neither tab overwrites the other
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
             if (e.key !== hlKey(path)) return;
-            hlRead(path).then((l) => { if (!box.isConnected) return; list = l; miss = paint(box, list); drawLists(); });
+            hlRead(path).then((l) => { if (!box.isConnected) return; list = l; repaint(); drawLists(); });
         };
         window.addEventListener("storage", onStore);
         // Also run when the library is locked: the decrypted API keys leave memory, and a later unlock starts with fresh listeners
@@ -8671,7 +9027,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         hlRead(path).then((l) => {
             if (!box.isConnected) return;
             list = l;
-            miss = paint(box, list);
+            repaint();
             drawLists();
             const m = location.hash.match(/^#hl-([a-z0-9]{4,16})$/);
             if (m) setTimeout(() => go(m[1]), 50);

@@ -1,7 +1,8 @@
 /* Question bank page (/locked/questions/), drawn by src/qbank.js */
 .locked.is-qbank .page-header { display: none; }
 .qb { --qb-n: var(--success); --qb-p: var(--accent); }
-.qb button { font: inherit; color: inherit; cursor: pointer; }
+/* :where keeps this reset weaker than any one class, so .qb-act, .qa-tool and the rest keep their own size and colour */
+.qb :where(button) { font: inherit; color: inherit; cursor: pointer; }
 .qb a { text-decoration: none; }
 
 .qb-hero { padding-top: 0.25rem; }
@@ -207,7 +208,7 @@
 [data-theme="dark"] .qa-sec--more, [data-theme="dark"] .qa-toc__a--more { --qa-c: #94a3b8; }
 .qa-toc__a::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--qa-c, var(--fg-subtle)); }
 
-.qa-sec { --qa-c: var(--fg-subtle); --qa-tint: color-mix(in oklab, var(--qa-c) 9%, var(--bg)); border: 1px solid color-mix(in oklab, var(--qa-c) 30%, var(--border)); border-radius: var(--radius); background: color-mix(in oklab, var(--qa-c) 2.5%, var(--bg)); scroll-margin-top: calc(var(--qa-top) + 64px); overflow: hidden; }
+.qa-sec { --qa-c: var(--fg-subtle); --qa-tint: color-mix(in oklab, var(--qa-c) 9%, var(--bg)); border: 1px solid color-mix(in oklab, var(--qa-c) 30%, var(--border)); border-radius: var(--radius); background: color-mix(in oklab, var(--qa-c) 2.5%, var(--bg)); scroll-margin-top: calc(var(--qa-top) + 64px); overflow: hidden; overflow: clip; } /* clip, not hidden: a sticky bar inside (an AI note being edited) sticks to the screen */
 [data-theme="dark"] .qa-sec { --qa-tint: color-mix(in oklab, var(--qa-c) 14%, var(--bg)); background: color-mix(in oklab, var(--qa-c) 4%, var(--bg)); }
 .qa-sec__h { display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1.1rem; cursor: pointer; list-style: none; background: var(--qa-tint); }
 .qa-sec__h::-webkit-details-marker { display: none; }
@@ -248,23 +249,23 @@
 .qa-sec--answer .prose h3 { padding-bottom: 0.45rem; border-bottom: 1px solid color-mix(in oklab, var(--qa-c) 25%, var(--border)); }
 
 /* The question: the interviewer's words in a chat bubble, other wordings as quotes, what they check as ticks */
-.qa-sec--ask .prose blockquote { position: relative; margin: 0.6rem 0 1.3rem 3.1rem; padding: 0.8rem 1.1rem; border: 1px solid color-mix(in oklab, var(--qa-c) 30%, var(--border)); border-radius: 0.3rem 1.1rem 1.1rem 1.1rem; background: var(--bg); font-size: 1.05rem; line-height: 1.72; box-shadow: var(--shadow-sm); }
-.qa-sec--ask .prose blockquote::before { content: ""; position: absolute; left: -3.1rem; top: 0; width: 2.3rem; height: 2.3rem; border-radius: 50%; background: var(--qa-c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Ccircle cx='12' cy='9' r='4'/%3E%3Cpath d='M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z'/%3E%3C/svg%3E") center / 62% no-repeat; }
-.qa-sec--ask .prose blockquote p { margin: 0.5rem 0; }
-.qa-sec--ask .prose blockquote p:first-child::before { content: "Interviewer"; display: block; margin-bottom: 0.15rem; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qa-c); }
-@media (max-width: 600px) { .qa-sec--ask .prose blockquote { margin-left: 0; } .qa-sec--ask .prose blockquote::before { display: none; } }
+.qa-sec--ask .prose blockquote:not(.hl-ai *) { position: relative; margin: 0.6rem 0 1.3rem 3.1rem; padding: 0.8rem 1.1rem; border: 1px solid color-mix(in oklab, var(--qa-c) 30%, var(--border)); border-radius: 0.3rem 1.1rem 1.1rem 1.1rem; background: var(--bg); font-size: 1.05rem; line-height: 1.72; box-shadow: var(--shadow-sm); }
+.qa-sec--ask .prose blockquote:not(.hl-ai *)::before { content: ""; position: absolute; left: -3.1rem; top: 0; width: 2.3rem; height: 2.3rem; border-radius: 50%; background: var(--qa-c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Ccircle cx='12' cy='9' r='4'/%3E%3Cpath d='M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z'/%3E%3C/svg%3E") center / 62% no-repeat; }
+.qa-sec--ask .prose blockquote:not(.hl-ai *) p { margin: 0.5rem 0; }
+.qa-sec--ask .prose blockquote:not(.hl-ai *) > p:first-child::before { content: "Interviewer"; display: block; margin-bottom: 0.15rem; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qa-c); }
+@media (max-width: 600px) { .qa-sec--ask .prose blockquote:not(.hl-ai *) { margin-left: 0; } .qa-sec--ask .prose blockquote:not(.hl-ai *)::before { display: none; } }
 .qa .prose p.qa-grp { margin: 1.2rem 0 0.45rem; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in oklab, var(--qa-c, var(--fg-subtle)) 80%, var(--fg)); }
 .qa .prose ul.qa-list--alt { list-style: none; padding: 0; display: grid; gap: 0.4rem; }
-.qa .prose ul.qa-list--alt li { margin: 0; padding: 0.5rem 0.85rem; border-radius: 0.8rem; background: var(--bg-hover); font-style: italic; color: var(--fg-muted); }
+.qa .prose ul.qa-list--alt > li { margin: 0; padding: 0.5rem 0.85rem; border-radius: 0.8rem; background: var(--bg-hover); font-style: italic; color: var(--fg-muted); }
 .qa .prose ul.qa-list--check { list-style: none; padding: 0; display: grid; gap: 0.4rem; }
-.qa .prose ul.qa-list--check li { position: relative; margin: 0; padding: 0.15rem 0 0.15rem 2rem; }
-.qa .prose ul.qa-list--check li::before { content: "✓"; position: absolute; left: 0; top: 0.3rem; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: color-mix(in oklab, var(--qa-c, var(--accent)) 16%, var(--bg)); color: var(--qa-c, var(--accent)); font-size: 0.75rem; font-weight: 800; }
+.qa .prose ul.qa-list--check > li { position: relative; margin: 0; padding: 0.15rem 0 0.15rem 2rem; }
+.qa .prose ul.qa-list--check > li::before { content: "✓"; position: absolute; left: 0; top: 0.3rem; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: color-mix(in oklab, var(--qa-c, var(--accent)) 16%, var(--bg)); color: var(--qa-c, var(--accent)); font-size: 0.75rem; font-weight: 800; }
 
 /* Try it first: a checklist to tick, a timer, and the gate that keeps the answer folded */
-.qa-sec--try .prose ul { list-style: none; padding: 0; display: grid; gap: 0.45rem; }
-.qa-sec--try .prose ul li { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0; padding: 0.55rem 0.8rem; border: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
+.qa-sec--try .prose ul:not(.hl-ai *) { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.45rem; }
+.qa-sec--try .prose ul:not(.hl-ai *) > li { display: flex; gap: 0.6rem; align-items: flex-start; min-width: 0; margin: 0; padding: 0.55rem 0.8rem; border: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
 .qa-sec--try .prose input[type="checkbox"] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.28rem 0 0; accent-color: var(--qa-c); cursor: pointer; }
-.qa-sec--try .prose li:has(input:checked) { color: var(--fg-muted); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--qa-c) 50%, transparent); }
+.qa-sec--try .prose li:has(> input:checked) > .qa-try__t:not(:has(> p)), .qa-sec--try .prose li:has(> input:checked) > .qa-try__t > p, .qa-sec--try .prose li > p:has(> input:checked) { color: var(--fg-muted); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--qa-c) 50%, transparent); }
 .qa-gate { margin-top: 1.1rem; padding: 0.9rem 1rem; border: 1.5px dashed color-mix(in oklab, var(--qa-c, #db2777) 55%, var(--border)); border-radius: var(--radius); background: color-mix(in oklab, var(--qa-c, #db2777) 6%, var(--bg)); }
 .qa .prose .qa-gate__t { margin: 0 0 0.6rem; font-size: var(--fs-sm); color: var(--fg-muted); }
 .qa-gate__row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -335,17 +336,26 @@
 .qa-rel__r { font-size: var(--fs-xs); color: var(--fg-subtle); }
 
 /* Points that score extra and mistakes: cards with a green tick or a red cross */
-.qa-sec--extra .prose ul, .qa-sec--mistakes .prose ul { list-style: none; padding: 0; display: grid; gap: 0.45rem; }
-.qa-sec--extra .prose ul > li, .qa-sec--mistakes .prose ul > li { position: relative; margin: 0; padding: 0.6rem 0.9rem 0.6rem 2.9rem; border: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
-.qa-sec--extra .prose ul > li::before, .qa-sec--mistakes .prose ul > li::before { position: absolute; left: 0.8rem; top: 0.68rem; display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--qa-c); color: #fff; font-size: 0.78rem; font-weight: 900; }
-.qa-sec--extra .prose ul > li::before { content: "✓"; }
-.qa-sec--mistakes .prose ul > li::before { content: "✕"; }
-[data-theme="dark"] .qa-sec--extra .prose ul > li::before, [data-theme="dark"] .qa-sec--mistakes .prose ul > li::before { color: #0b0f17; }
+.qa-sec--extra .prose ul:not(.hl-ai *), .qa-sec--mistakes .prose ul:not(.hl-ai *) { list-style: none; padding: 0; display: grid; gap: 0.45rem; }
+.qa-sec--extra .prose ul:not(.hl-ai *) > li, .qa-sec--mistakes .prose ul:not(.hl-ai *) > li { position: relative; margin: 0; padding: 0.6rem 0.9rem 0.6rem 2.9rem; border: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
+.qa-sec--extra .prose ul:not(.hl-ai *) > li::before, .qa-sec--mistakes .prose ul:not(.hl-ai *) > li::before { position: absolute; left: 0.8rem; top: 0.68rem; display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--qa-c); color: #fff; font-size: 0.78rem; font-weight: 900; }
+.qa-sec--extra .prose ul:not(.hl-ai *) > li::before { content: "✓"; }
+.qa-sec--mistakes .prose ul:not(.hl-ai *) > li::before { content: "✕"; }
+[data-theme="dark"] .qa-sec--extra .prose ul:not(.hl-ai *) > li::before, [data-theme="dark"] .qa-sec--mistakes .prose ul:not(.hl-ai *) > li::before { color: #0b0f17; }
 
 /* Key takeaways: big numbered cards */
-.qa-sec--takeaways .prose ol { list-style: none; padding: 0; display: grid; gap: 0.55rem; }
-.qa-sec--takeaways .prose ol > li { position: relative; margin: 0; padding: 0.75rem 1rem 0.75rem 3.4rem; border-radius: var(--radius-sm); background: color-mix(in oklab, var(--qa-c) 8%, var(--bg)); border: 1px solid color-mix(in oklab, var(--qa-c) 28%, var(--border)); }
-.qa-sec--takeaways .prose ol > li::before { content: attr(data-n); position: absolute; left: 0.9rem; top: 0.55rem; font-family: var(--font-serif); font-size: 1.7rem; font-weight: 600; line-height: 1; color: var(--qa-c); }
+.qa-sec--takeaways .prose ol:not(.hl-ai *) { list-style: none; padding: 0; display: grid; gap: 0.55rem; }
+.qa-sec--takeaways .prose ol:not(.hl-ai *) > li { position: relative; margin: 0; padding: 0.75rem 1rem 0.75rem 3.4rem; border-radius: var(--radius-sm); background: color-mix(in oklab, var(--qa-c) 8%, var(--bg)); border: 1px solid color-mix(in oklab, var(--qa-c) 28%, var(--border)); }
+.qa-sec--takeaways .prose ol:not(.hl-ai *) > li::before { content: attr(data-n); position: absolute; left: 0.9rem; top: 0.55rem; font-family: var(--font-serif); font-size: 1.7rem; font-weight: 600; line-height: 1; color: var(--qa-c); }
+
+/* An AI note inside one of the card lists above takes the card's whole width under the line it is about
+   (the card's left padding holds its tick, cross or number, which the note does not need) */
+.qa-sec--try .prose ul:not(.hl-ai *) > li > .qa-try__t { flex: 1 1 0; min-width: 0; }
+.qa .prose :is(ul.qa-list--alt, ul.qa-list--check, ol.qa-steps), .qa-sec--extra .prose ul:not(.hl-ai *), .qa-sec--mistakes .prose ul:not(.hl-ai *), .qa-sec--takeaways .prose ol:not(.hl-ai *) { grid-template-columns: minmax(0, 1fr); }
+.qa .prose :is(ul.qa-list--alt, ul.qa-list--check, ol.qa-steps) > li, .qa-sec--extra .prose ul:not(.hl-ai *) > li, .qa-sec--mistakes .prose ul:not(.hl-ai *) > li, .qa-sec--takeaways .prose ol:not(.hl-ai *) > li { min-width: 0; }
+.qa-sec--extra .prose ul:not(.hl-ai *) > li > .hl-ai, .qa-sec--mistakes .prose ul:not(.hl-ai *) > li > .hl-ai, .qa .prose ol.qa-steps > li > .hl-ai { margin-left: -2.1rem; max-width: none; }
+.qa-sec--takeaways .prose ol:not(.hl-ai *) > li > .hl-ai { margin-left: -2.4rem; max-width: none; }
+.qa .prose ul.qa-list--check > li > .hl-ai { margin-left: -2rem; max-width: none; }
 
 /* Self-check: options as buttons, right and wrong shown after a pick */
 .qa-score__row { display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0 0.6rem; }

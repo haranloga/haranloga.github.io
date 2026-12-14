@@ -93,8 +93,12 @@ On the owner's computer, in the repository:
 ❯ git pull
 ❯ node scripts/question-bank.cjs fetch
 ❯ node scripts/question-bank.cjs build --password-file private/courses.password.txt
-❯ git add src/locked/questions && git commit -m "Question bank: lock this month's page" && git push
+❯ git add src/locked/questions question-bank
+❯ git commit -m "Question bank: lock this month's page"
+❯ git push
 ```
+
+One command per line, so the steps work in Windows PowerShell 5 too (it does not accept `&&`). Commit only `src/locked/questions` (the encrypted page) and `question-bank` (the ledger, ids only). Never `private/`.
 
 `fetch` needs `gh` signed in (or `--url http://localhost:3000` with meganotes running). Pushing to `main` deploys the site.
 

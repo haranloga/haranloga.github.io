@@ -687,7 +687,10 @@ async function buildCmd() {
     fs.writeFileSync(path.join(outDir, "index.html"), pageHtml(encrypt(html, key, salt)));
     const n = (s) => data.sections[s].length;
     console.log(`Question bank: ${n("main")} questions in All rounds, ${n("ai")} in AI engineer, ${(html.length / 1048576).toFixed(1)} MB -> /locked/questions/`);
-    console.log("Next: commit src/locked/questions/ and question-bank/, then push (see QUESTION-BANK.md).");
+    console.log("Next, one command per line (Windows PowerShell does not accept &&):");
+    console.log("  git add src/locked/questions question-bank");
+    console.log('  git commit -m "Question bank: lock this month\'s page"');
+    console.log("  git push");
 }
 
 const CMDS = { fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, build: buildCmd };

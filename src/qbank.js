@@ -293,7 +293,7 @@
             const t = e.touches[0];
             const edge = t.clientX < 24 || t.clientX > window.innerWidth - 72;
             const penOn = t.touchType === "stylus" || document.documentElement.classList.contains("ink-on");
-            tsw = swipe && e.touches.length === 1 && !edge && !penOn && !e.target.closest("pre, table, .mindmap, .qd-fig.is-drawing, input, textarea, select, .hl-pop, .ai-card, mark.hl, .ce, .qa-toc") && !sideScroll(e.target) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+            tsw = swipe && e.touches.length === 1 && !edge && !penOn && !e.target.closest("pre, table, .mindmap, .qd-fig.is-drawing, input, textarea, select, .hl-pop, .ai-card, mark.hl, .ce, .qa-toc, .hl-ed") && !sideScroll(e.target) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
         }, { passive: true });
         wrap.addEventListener("touchend", (e) => {
             if (!tsw || !swipe) return;
@@ -601,7 +601,16 @@
                 if (k === "spoken") spokenTools(box, sum);
                 if (k === "follow") followTools(box);
                 if (k === "check") checkTools(box);
-                if (k === "try") box.querySelectorAll('input[type="checkbox"]').forEach((c) => { c.disabled = false; c.setAttribute("aria-label", "Done"); });
+                if (k === "try") box.querySelectorAll('input[type="checkbox"]').forEach((c) => {
+                    c.disabled = false; c.setAttribute("aria-label", "Done");
+                    // The words go in their own box, so ticking strikes them out and an AI note added under them (in the same item) stays plain
+                    const li = c.parentElement;
+                    if (!li || li.tagName !== "LI" || li.querySelector(":scope > .qa-try__t")) return;
+                    const t = document.createElement("span");
+                    t.className = "qa-try__t";
+                    [...li.childNodes].forEach((n) => { if (n !== c) t.appendChild(n); });
+                    li.appendChild(t);
+                });
                 if (k === "takeaways") box.querySelectorAll("ol > li").forEach((li, j) => li.setAttribute("data-n", String(j + 1)));
             });
             // Try it first: the answer stays folded away until you tap Show the answer. Once shown, this device
@@ -1513,7 +1522,7 @@
             };
             return ink;
         }
-        // Undo and redo keys go to the newest set of tools on screen (the full screen view's, when it is open)
+        // Undo and redo keys go to the newest set of tools on screen (the full screen view's, when it is open), ahead of the page Pen's
         const toolStack = [];
         document.addEventListener("keydown", (e) => {
             const top = toolStack[toolStack.length - 1];
@@ -1521,9 +1530,10 @@
             const t = e.target;
             if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
             const k = e.key.toLowerCase();
-            if (k === "z" && !e.shiftKey) { e.preventDefault(); top.ink.undo(); }
-            else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); top.ink.redo(); }
-        });
+            // caught first and kept from the page Pen, which may be on too: one key press undoes one thing
+            if (k === "z" && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); top.ink.undo(); }
+            else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); e.stopImmediatePropagation(); top.ink.redo(); }
+        }, true);
         // The pen's tools: what to draw with, colour, size, the rubber's kind, undo, redo, clear, and whether it is saved.
         // Built for the answer's caption and for full screen
         function inkTools(ink, extra) {
@@ -2163,7 +2173,7 @@
                 if (e.target && e.target.closest && e.target.closest("textarea, input, .ai-card, .qd-ps")) { if (e.key !== "Escape") return; }
                 if (e.key === "Escape") {
                     if (document.querySelector(".ai-card:not([hidden])")) return; // Ask AI closes first (its own Esc)
-                    e.preventDefault();
+                    e.preventDefault(); e.stopImmediatePropagation(); // kept from the page Pen
                     if (sheet) { sheet.close(); return; }
                     close();
                 }

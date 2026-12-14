@@ -3974,12 +3974,17 @@ mark.hl.is-flash { animation: hl-flash 1.4s ease; }
 .ai-sw { display: flex; gap: 0.5rem; margin: 0.45rem 0; }
 .ai-dot { width: 28px; height: 28px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
 .ai-dot[aria-checked="true"] { border-color: var(--fg); box-shadow: 0 0 0 2px var(--bg) inset; }
-.hl-ai { position: relative; margin: 0.9rem 0 1.4rem; padding: 1rem 2.9rem 1rem 1.15rem; border: 1.5px solid var(--note-c, var(--border-strong)); border-left-width: 4px; border-radius: var(--radius-sm); background: transparent; font-size: 0.95em; line-height: 1.7; white-space: pre-wrap; }
+.hl-ai { position: relative; box-sizing: border-box; min-width: 0; max-width: 100%; margin: 0.9rem 0 1.4rem; padding: 1rem 1.15rem; border: 1.5px solid var(--note-c, var(--border-strong)); border-left-width: 4px; border-radius: var(--radius-sm); background: transparent; font-size: 0.95em; line-height: 1.7; white-space: pre-wrap; }
 
 .hl-ai pre, .hl-cpop pre { color: var(--fg); }
 .hl-ai pre { margin: 0.7rem 0 0.3rem; padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); background: color-mix(in oklab, var(--fg) 7%, transparent); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.85em; line-height: 1.5; white-space: pre; overflow-x: auto; }
 .hl-ai > div + div, .hl-ai > div + pre, .hl-ai > pre + div { margin-top: 0.3rem; }
 .hl-ai:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A note under a list item takes the item's whole width on its own row, below the words, even where the item lays out
+   its parts side by side (a checklist row, a card with a marker): never a narrow column beside them */
+.hl-ai { flex: 1 0 100%; grid-column: 1 / -1; }
+li:has(> .hl-ai) { flex-wrap: wrap; }
+@media (max-width: 600px) { .hl-ai { padding: 0.85rem 0.9rem 0.9rem; border-left-width: 3px; } }
 mark.hl.hl--c1 { background: oklch(0.92 0.09 95); border-bottom: 2px solid oklch(0.62 0.14 95); }
 [data-theme="dark"] mark.hl.hl--c1 { background: oklch(0.42 0.09 95 / 0.6); border-bottom-color: oklch(0.72 0.12 95); }
 .hl-ai--c1 { --note-c: oklch(0.62 0.14 95); }
@@ -4356,7 +4361,14 @@ html.rp-open .rp { transform: none; }
 .rp__page { position: relative; width: 100%; }
 .rp__undo { position: fixed; right: calc(var(--rp-w) / 2); bottom: 1rem; z-index: 130; transform: translateX(50%); display: flex; align-items: center; gap: 0.8rem; padding: 0.5rem 0.8rem; border-radius: var(--radius-sm); background: var(--fg); color: var(--bg); font-size: var(--fs-sm); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 .rp__undo button { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
-@media (min-width: 960px) { html.rp-open:not(.rp-max) body { margin-right: var(--rp-w); transition: margin-right 0.28s ease; } }
+@media (min-width: 960px) {
+    html.rp-open:not(.rp-max) body { margin-right: var(--rp-w); transition: margin-right 0.28s ease; }
+    /* beside the open paper the page is narrower than the screen: the wide-page margins (worked out from the screen) pushed
+       it off the left edge, so it fills its own column, and a chapter keeps only its text, as beside the code editor */
+    html.rp-open:not(.rp-max) .locked--wide:has(.locked__content:not([hidden])) { margin-inline: 0; max-width: none; }
+    html.rp-open:not(.rp-max) .bk-layout { grid-template-columns: minmax(0, 1fr); }
+    html.rp-open:not(.rp-max) .bk-side, html.rp-open:not(.rp-max) .bk-otp { display: none; }
+}
 @media (max-width: 959px) { :root { --rp-w: 100vw; } .rp-tab { top: 36%; } html.rp-open .rp-tab { right: 0; z-index: 80; opacity: 0; pointer-events: none; } }
 @media (prefers-reduced-motion: reduce) { .rp, .rp-tab, html.rp-open body { transition: none; } }
 @media print { .rp, .rp-tab { display: none !important; } }
@@ -4490,6 +4502,9 @@ html.rp-open .bk-mpager, body:has(.ink-bar:not([hidden])) .bk-mpager { display: 
 /* wide screens: the back-to-top button sits above the Pen button, not on it. The Pen button goes back to the bottom corner
    on chapters (up to 860 px it was raised for the old full-width pager bar, and then sat under back-to-top on a portrait tablet) */
 @media (min-width: 601px) { .bk-chap .back-to-top { bottom: 4.8rem; right: 1.2rem; } .bk-chap .ink-fab { bottom: calc(1.1rem + env(safe-area-inset-bottom)); } }
+/* every other page with the page Pen (notebooks, book homes, library, cheat sheet, question bank): above 860 px the Pen
+   button is in the bottom corner too, so back-to-top goes above it instead of covering it (below 861 px the Pen button is raised) */
+@media (min-width: 861px) { body:has(.ink-ui:not(.ink-ui--panel) > .ink-fab) .back-to-top { bottom: calc(4.8rem + env(safe-area-inset-bottom)); } }
 /* "Back to flashcards" on a chapter: bottom left, above the pager, clear of Pen and back-to-top */
 .bk-chap .fc-chip { left: 0.75rem; right: auto; bottom: calc(4.4rem + env(safe-area-inset-bottom)); }
 /* the pager never floats over the open chapter list sheet (phones) */
@@ -4681,9 +4696,10 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 
 /* AI notes on the page: a block under the text (heading = what was asked about, then the answer in parts, each with Copy)
    or a comment mark at the end of the text that opens the same note in a pop-up. Only the note is coloured, never the text. */
-.hl-ai__h { margin: 0 0 0.75rem !important; padding-bottom: 0.55rem; border-bottom: 1px solid color-mix(in oklab, var(--fg) 14%, transparent); font-weight: 600; line-height: 1.45; }
+.hl-ai__h { margin: 0 0 0.75rem !important; padding: 0 2.3rem 0.55rem 0; border-bottom: 1px solid color-mix(in oklab, var(--fg) 14%, transparent); font-weight: 600; line-height: 1.45; }
 .hl-ai__h::before { content: "AI note"; display: block; margin-bottom: 0.1rem; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.6; }
 .hl-cpop .hl-ai__h::before { content: "AI comment"; }
+.hl-cpop .hl-ai__h { padding-right: 2.2rem; }
 .hl-ai__part { position: relative; }
 .hl-ai__part + .hl-ai__part { margin-top: 0.8rem; }
 .hl-ai__cp { display: none !important; }
@@ -4694,6 +4710,13 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 .hl-cpop__in { position: relative; }
 .hl-cpop .hl-ai__more { top: -0.25rem; right: 2.2rem; }
 .hl-ai__bar[hidden] { display: none !important; }
+.hl-ai__part[hidden] { display: none !important; }
+.hl-ai__rm { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; margin-top: 0.6rem; padding: 0 0.9rem; border: 1px solid color-mix(in oklab, var(--note-c, var(--border-strong)) 55%, var(--border)); border-radius: var(--radius-pill); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.hl-ai__rm::after { content: ""; width: 0.42rem; height: 0.42rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.hl-ai__rm[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+.hl-ai__rm:hover { background: color-mix(in oklab, var(--note-c, var(--fg)) 8%, var(--bg)); }
+@media (pointer: coarse) { .hl-ai__rm { min-height: 44px; } }
+@media print { .hl-ai__part[hidden] { display: block !important; } .hl-ai__rm { display: none !important; } }
 .hl-ai__part > p:first-of-type, .hl-ai__part > ul:first-of-type, .hl-ai__part > ol:first-of-type, .hl-ai__part > pre, .hl-ai__part > blockquote, .hl-ai__part > .md-tw { margin-top: 0; }
 .hl-ai__cp { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--fg-muted); opacity: 0.45; cursor: pointer; transition: opacity var(--dur-1, 0.12s) ease, background var(--dur-1, 0.12s) ease; }
 .hl-ai__part:hover > .hl-ai__cp, .hl-ai__cp:focus-visible { opacity: 1; }
@@ -4718,7 +4741,7 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 .hl-cm--c3 { --cm: oklch(0.58 0.14 240); }
 .hl-cm--c4 { --cm: oklch(0.6 0.16 350); }
 .hl-cm--c5 { --cm: oklch(0.58 0.15 305); }
-@media (pointer: coarse) { .hl-cm { width: 1.7em; height: 1.7em; } .hl-ai__cp { width: 36px; height: 36px; opacity: 0.7; } :is(.hl-ai, .hl-cpop__in).is-open .hl-ai__part { padding-right: 2.4rem; } .hl-ai__more { width: 36px; height: 36px; } .hl-ai { padding-right: 3.1rem; } .hl-ai__bar button { min-height: 36px; padding: 0 0.2rem; } }
+@media (pointer: coarse) { .hl-cm { width: 1.7em; height: 1.7em; } .hl-ai__cp { width: 36px; height: 36px; opacity: 0.7; } :is(.hl-ai, .hl-cpop__in).is-open .hl-ai__part { padding-right: 2.4rem; } .hl-ai__more { width: 36px; height: 36px; } .hl-ai__h { padding-right: 2.7rem; } .hl-ai__bar button { min-height: 36px; padding: 0 0.2rem; } }
 .hl-cpop { position: absolute; z-index: 1105; width: min(560px, calc(100vw - 16px)); max-height: min(70vh, 640px); overflow: auto; padding: 0.95rem 1.05rem; border: 1.5px solid var(--note-c, var(--border-strong)); border-left-width: 4px; border-radius: var(--radius); background: var(--bg); color: var(--fg); box-shadow: var(--shadow-lg, var(--shadow)); font-size: var(--fs-sm); line-height: 1.55; overscroll-behavior: contain; }
 .hl-cpop[hidden] { display: none; }
 .hl-cpop.is-sheet { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 75vh; padding-bottom: calc(0.9rem + env(safe-area-inset-bottom)); border-width: 3px 0 0; border-radius: var(--radius) var(--radius) 0 0; }
@@ -4746,6 +4769,53 @@ html.pane-on .ai-save { bottom: calc(-1rem - env(safe-area-inset-bottom)); margi
 .hl-tool.is-dock button { height: 44px; padding: 0 1.1rem; border-radius: var(--radius-pill); font-size: var(--fs-md); }
 html.pane-on .hl-tool.is-dock { left: calc((100vw - var(--pane-w)) / 2); }
 @media (prefers-reduced-motion: reduce) { .hl-ai.is-new, .hl-cm.is-new { animation: none; } }
+/* Edit on an AI note: its parts, each tapped to take it out (struck through, tap again to keep), and Save / Cancel at the bottom.
+   The bar sticks to the bottom of the screen while a long note is edited (above the phone tab bar). */
+.hl-ai.is-editing { background: color-mix(in oklab, var(--note-c, var(--accent)) 5%, transparent); }
+.hl-ed { white-space: normal; }
+.hl-ed__tip { margin: 0 0 0.6rem !important; font-size: var(--fs-xs); color: var(--fg-muted); }
+.hl-ed__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+.hl-ed__list > *, .hl-ed__lines > * { min-width: 0; }
+.hl-ed__u { position: relative; min-height: 2.2rem; padding: 0.4rem 2.6rem 0.4rem 0.65rem; border: 1px solid color-mix(in oklab, var(--fg) 9%, transparent); border-radius: var(--radius-sm); background: color-mix(in oklab, var(--fg) 2.5%, transparent); cursor: pointer; transition: background var(--dur-1, 0.12s) ease, border-color var(--dur-1, 0.12s) ease, opacity var(--dur-1, 0.12s) ease; -webkit-tap-highlight-color: transparent; }
+.hl-ed__u:hover { border-color: var(--border-strong); }
+.hl-ed__u:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hl-ed__c > * { margin: 0 !important; max-width: none !important; }
+.hl-ed__c ul, .hl-ed__c ol { padding-left: 1.3em !important; }
+.hl-ed__c li { margin: 0 !important; }
+.hl-ed__c .md-h { font-weight: 650; }
+.hl-ed__x { position: absolute; top: 0.4rem; right: 0.45rem; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--bg); color: var(--fg-muted); font-size: 0.95rem; line-height: 1; pointer-events: none; }
+.hl-ed__x::before { content: "\2715"; font-size: 0.75em; }
+.hl-ed .is-gone > .hl-ed__x, .hl-ed .is-gone .hl-ed__x { border-color: transparent; background: var(--fg-muted); color: var(--bg); }
+.hl-ed .is-gone > .hl-ed__x::before, .hl-ed .is-gone .hl-ed__x::before { content: "\21B6"; font-size: 1em; }
+.hl-ed__u.is-gone { border-style: dashed; border-color: color-mix(in oklab, var(--danger, #dc2626) 45%, transparent); background: color-mix(in oklab, var(--danger, #dc2626) 6%, transparent); }
+.hl-ed__u.is-gone > :not(.hl-ed__x), tr.hl-ed__u.is-gone > :not(.hl-ed__xc) { opacity: 0.5; text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--danger, #dc2626) 70%, transparent); }
+.hl-ed__code { border-radius: var(--radius-sm); background: color-mix(in oklab, var(--fg) 6%, transparent); overflow: hidden; }
+.hl-ed__code.is-gone { outline: 1px dashed color-mix(in oklab, var(--danger, #dc2626) 45%, transparent); }
+.hl-ed__ch { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.3rem 0.4rem 0.3rem 0.65rem; border-bottom: 1px solid color-mix(in oklab, var(--fg) 8%, transparent); font-size: var(--fs-xs); color: var(--fg-muted); }
+.hl-ed__all { min-height: 30px; padding: 0 0.7rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.hl-ed__lines { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0.3rem; gap: 2px; }
+.hl-ed__cl { min-height: 1.9rem; padding: 0.15rem 2.4rem 0.15rem 0.5rem; border-color: transparent; background: transparent; }
+.hl-ed__cl .hl-ed__x { top: 0.15rem; width: 1.45rem; height: 1.45rem; }
+.hl-ed__cl code { display: block; padding: 0 !important; background: none !important; font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.85em; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; font-feature-settings: "calt" 0, "liga" 0; }
+.hl-ed__blank { height: 0.6rem; }
+.hl-ed__tbl table { min-width: 100%; }
+.hl-ed__tbl tr.hl-ed__u { cursor: pointer; }
+.hl-ed__tbl tr.hl-ed__u.is-gone td, .hl-ed__tbl tr.hl-ed__u.is-gone th:not(.hl-ed__xc) { background: color-mix(in oklab, var(--danger, #dc2626) 6%, transparent); }
+.hl-ed__tbl tr.hl-ed__u:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hl-ed__xc { width: 2.1rem; padding: 0.25rem !important; text-align: center; vertical-align: middle !important; }
+.hl-ed__xc .hl-ed__x { position: static; display: inline-grid; width: 1.45rem; height: 1.45rem; }
+.hl-ed__bar { position: sticky; bottom: calc(0.5rem + env(safe-area-inset-bottom)); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; margin-top: 0.8rem; padding: 0.55rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.15)); }
+.hl-ed__n { font-size: var(--fs-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.is-empty .hl-ed__n { color: var(--danger, #b91c1c); font-weight: 600; }
+.hl-ed__btns { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
+.hl-ed__btns .btn { min-height: 36px; }
+.hl-cpop .hl-ed__bar { bottom: -0.95rem; margin: 0.8rem -1.05rem -0.95rem; border-width: 1px 0 0; border-radius: 0; box-shadow: 0 -8px 16px -12px rgba(0, 0, 0, 0.35); padding: 0.6rem 1.05rem calc(0.7rem + env(safe-area-inset-bottom)); }
+@media (pointer: coarse) { .hl-ed__u { min-height: 2.75rem; padding-top: 0.55rem; padding-bottom: 0.55rem; } .hl-ed__x { width: 1.9rem; height: 1.9rem; top: 0.42rem; } .hl-ed__cl { min-height: 2.4rem; } .hl-ed__cl .hl-ed__x { top: 0.25rem; } .hl-ed__all { min-height: 36px; } .hl-ed__btns .btn { min-height: 44px; } }
+@media (max-width: 600px) { .locked-app.has-tabs .hl-ed__bar { bottom: calc(var(--tabs-h) + 0.4rem); } .hl-ed__btns { width: 100%; } .hl-ed__btns .btn { flex: 1 1 auto; } }
+/* While a note is edited the floating pager, Pen and back-to-top buttons step aside, so they never cover Save */
+html:has(.hl-ai.is-editing) :is(.bk-mpager, .ink-fab, .back-to-top) { opacity: 0; visibility: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .hl-ed__u { transition: none; } }
+@media print { .hl-ed__bar, .hl-ed__tip, .hl-ed__x { display: none !important; } }
 @media print { .hl-ai__cp, .hl-ai__bar, .hl-cm, .hl-cpop { display: none !important; } }
 
 /* Code editor on practice problems (window.__ncCode in components.js). The editor surface is dark in both themes, like the

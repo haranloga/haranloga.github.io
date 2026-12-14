@@ -4156,10 +4156,16 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         return Object.assign({ id: s.id, k: s.k, c: s.c, w: s.w, h: s.h, d }, s.a ? { a: s.a } : {});
     };
     // The character a stroke was written next to: block key, character offset, where the stroke starts from that
-    // character's top left (px) and the page width it was drawn at (its points are fractions of that width)
-    const inkAnchor = (a) => (a && typeof a.k === "string" && /^(b\d{1,5}|n[\w-]{1,40}\.\d{1,4})$/.test(a.k) && Number.isInteger(a.o) && a.o >= 0 && a.o < 1e6
-        && Number.isFinite(a.x) && Math.abs(a.x) < 5000 && Number.isFinite(a.y) && Math.abs(a.y) < 5000 && Number.isFinite(a.W) && a.W >= 50 && a.W <= 6000
-        ? { k: a.k, o: a.o, x: a.x, y: a.y, W: a.W } : null);
+    // character's top left (px) and the page width it was drawn at (its points are fractions of that width). t is up to 25
+    // characters of the words around it and j the character's place in t, to find it again when the page changes (older
+    // strokes have none). Block keys: b a page block, s a section's summary line, n<note>.<i> a block inside an AI note.
+    const inkAnchor = (a) => {
+        if (!(a && typeof a.k === "string" && /^(b\d{1,5}|s\d{1,4}|n[\w-]{1,40}\.\d{1,4})$/.test(a.k) && Number.isInteger(a.o) && a.o >= 0 && a.o < 1e6
+            && Number.isFinite(a.x) && Math.abs(a.x) < 5000 && Number.isFinite(a.y) && Math.abs(a.y) < 5000 && Number.isFinite(a.W) && a.W >= 50 && a.W <= 6000)) return null;
+        const out = { k: a.k, o: a.o, x: a.x, y: a.y, W: a.W };
+        if (typeof a.t === "string" && a.t.length >= 1 && a.t.length <= 64 && Number.isInteger(a.j) && a.j >= 0 && a.j < a.t.length && !/\s/.test(a.t[a.j])) { out.t = a.t; out.j = a.j; }
+        return out;
+    };
     const inkUnpack = (o) => {
         if (!o || typeof o.id !== "string" || !/^[a-z0-9]{4,16}$/.test(o.id) || (o.k !== "p" && o.k !== "h") || typeof o.c !== "string" || !/^#[0-9a-f]{6}$/i.test(o.c)) return null;
         if (typeof o.w !== "number" || !(o.w >= 0.5 && o.w <= 60) || typeof o.h !== "string" || o.h.length > 200) return null;
@@ -6605,57 +6611,78 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const savePrefs = () => save("ink-prefs", prefs);
 
         // ── Where things are ──
-        // Headings are the anchors; their page positions are measured once per layout
-        let heads = [], hid = new Map(), boxR = { left: 0, width: 1 }, dirty = true;
-        // An anchor that has no box right now (inside a closed <details>, say): its writing is hidden until it shows again,
-        // and a sticky note on it sits at the top of the nearest thing that is still on screen
-        const shownTop = (el) => { for (let a = el.parentElement; a && a !== box.parentElement; a = a.parentElement) { const q = a.getBoundingClientRect(); if (q.width || q.height) return toPageY(q.top); } return null; };
+        // Headings, content blocks and the summary line of each folding section are the anchors; their page positions are measured once per layout
+        let heads = [], hid = new Map(), sums = new Map(), boxR = { left: 0, width: 1 }, dirty = true, away = new WeakSet();
+        // Is it on the page right now? A closed <details> keeps its contents laid out where they would be if it were open
+        // (Chrome hides them with content-visibility), so a box with a size is not enough: the browser is asked.
+        const shown = (el) => {
+            if (!el || !el.isConnected) return false;
+            if (el.checkVisibility) return el.checkVisibility();
+            const q = el.getBoundingClientRect();
+            if (!q.width && !q.height) return false;
+            for (let c = el, a = el.parentElement; a; c = a, a = a.parentElement) if (a.tagName === "DETAILS" && !a.open && !(c.tagName === "SUMMARY" && c.parentElement === a)) return false;
+            return true;
+        };
+        // An anchor that is not on the page right now (folded away in a closed <details>, say): its writing and sticky notes
+        // are hidden until it shows again
+        const shownTop = (el) => { for (let a = el.parentElement; a && a !== box.parentElement; a = a.parentElement) if (shown(a)) return toPageY(a.getBoundingClientRect().top); return null; };
+        // The page's own summaries ("s" and their place among them), the same numbering everywhere
+        const sumList = () => [...box.querySelectorAll("summary")].filter((el) => !el.closest(BLOCK_SKIP));
         const measure = () => {
             view = vRect();
             const r = box.getBoundingClientRect();
             boxR = { left: r.left, width: Math.max(1, r.width) };
-            hid = new Map();
+            hid = new Map(); sums = new Map();
             heads = [];
-            box.querySelectorAll(HEAD).forEach((el) => { const q = el.getBoundingClientRect(); if (q.width || q.height) heads.push({ id: el.id, top: toPageY(q.top) }); else hid.set(el.id, shownTop(el)); });
+            const put = (id, el) => { if (shown(el)) heads.push({ id, top: toPageY(el.getBoundingClientRect().top) }); else hid.set(id, shownTop(el)); };
+            box.querySelectorAll(HEAD).forEach((el) => put(el.id, el));
             // Strokes hang off the nearest paragraph, list item, code block or table above them (not only a heading), so when the text
             // reflows (the tablet is turned, or an AI note is pasted below) the writing stays beside the words it was written next to.
             // The id is the block's position among the page's own content blocks; notes, bars and other added things are not counted.
+            // A section's summary line is an anchor too ("s"), so a mark on a section's title stays with it when the section folds.
             if (!scr) {
                 let bi = 0;
-                box.querySelectorAll(BLOCK).forEach((el) => {
-                    if (el.closest(BLOCK_SKIP)) return;
-                    const id = "b" + bi++, r = el.getBoundingClientRect();
-                    if (r.width || r.height) heads.push({ id, top: toPageY(r.top) }); else hid.set(id, shownTop(el));
-                });
+                box.querySelectorAll(BLOCK).forEach((el) => { if (!el.closest(BLOCK_SKIP)) put("b" + bi++, el); });
+                sumList().forEach((el, i) => { put("s" + i, el); sums.set("s" + i, el); });
             }
             heads.sort((a, b) => a.top - b.top);
-            const topOfBox = toPageY(r.top);
-            heads.unshift({ id: "", top: topOfBox });
+            heads.unshift({ id: "", top: toPageY(r.top) });
             dirty = false;
             reproject();
         };
         const headTop = (id) => { if (dirty) measure(); if (!id) return heads[0].top; const h = heads.find((x) => x.id === id); if (h) return h.top; const t = hid.get(id); return t != null ? t : heads[0].top; };
         const hidden = (id) => { if (dirty) measure(); return !!id && hid.has(id); };
+        // Hangs off a section's summary line, but sits below it (in the section's text) while the section is folded
+        const underFold = (id, y0) => {
+            const el = sums.get(id), d = el && el.parentElement;
+            if (!d || d.tagName !== "DETAILS" || d.open) return false;
+            return y0 > toPageY(el.getBoundingClientRect().bottom) - 2;
+        };
+        // A stroke that is not on the page now: its words are folded away, or it sits in a folded section
+        const gone = (s) => { if (dirty) measure(); return away.has(s) || hidden(s.h); };
         const headAt = (pageY) => { if (dirty) measure(); let h = heads[0]; for (const x of heads) { if (x.top <= pageY) h = x; else break; } return h; };
         // Page position of a stored point
         const toScreen = (s, q, top) => [boxR.left + q[0] * boxR.width, toClientY(top + q[1])];
         const layout = () => { dirty = true; if (scr) fit(); schedule(); };
 
         // ── Pen marks that stay beside the same words ──
-        // Each stroke also remembers the character it was written next to (its block and the character's place in it),
-        // where it started from that character in pixels, and its shape in pixels. When the text reflows (the tablet is
-        // turned, a narrower window, another device, a note added above) the stroke is drawn again beside that same
-        // character. truth holds this for the strokes in memory; on disk it is the stroke's a. A stroke with no text
-        // near it keeps the older anchoring (nearest block above, x as a share of the width).
+        // Each stroke also remembers the character it was written next to (its block, the character's place in it and a
+        // few words around it), where it started from that character in pixels, and its shape in pixels. When the text
+        // reflows (the tablet is turned, a narrower window, another device, a note added above) the stroke is drawn again
+        // beside that same character. If the page changed (an answer rewritten, a block added above), the words around it
+        // find the character again. When its words are folded away, the stroke is hidden with them. truth holds this for
+        // the strokes in memory; on disk it is the stroke's a. A stroke with no text near it keeps the older anchoring
+        // (nearest block above, x as a share of the width).
         const truth = new WeakMap();
         const TXT_SKIP = "button, svg, script, style, .heading-anchor, .hl-cm, .hl-ai__more, .hl-ai__cp";
-        let blocks = null, posCache = new Map();
+        let blocks = null, posCache = new Map(), txtCache = new Map();
         const anchorBlocks = () => {
             if (blocks) return blocks;
             blocks = new Map();
             if (scr) return blocks;
             let bi = 0;
             box.querySelectorAll(BLOCK).forEach((el) => { if (!el.closest(BLOCK_SKIP)) blocks.set("b" + bi++, el); }); // the same numbering as measure()
+            sumList().forEach((el, i) => blocks.set("s" + i, el));
             box.querySelectorAll(".hl-ai[data-for]").forEach((n) => { const id = n.dataset.for; if (!/^[\w-]{1,40}$/.test(id)) return; let j = 0; n.querySelectorAll(BLOCK).forEach((el) => blocks.set("n" + id + "." + j++, el)); }); // inside an AI note
             return blocks;
         };
@@ -6665,15 +6692,71 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             for (let t = w.nextNode(); t; t = w.nextNode()) out.push(t);
             return out;
         };
+        // A block's text nodes and their words joined (the offsets a stroke remembers count in this)
+        const textOf = (k, el) => { let v = txtCache.get(k); if (!v) { const ts = textsOf(el); v = { ts, T: ts.map((t) => t.data).join("") }; txtCache.set(k, v); } return v; };
         const rng = document.createRange();
         const charRect = (t, i) => { rng.setStart(t, i); rng.setEnd(t, Math.min(t.length, i + 1)); const rs = rng.getClientRects(); return rs.length ? rs[0] : null; };
-        // Where a remembered character is now: { x: its left edge on screen, y: its top on the page }, or null
-        const charPos = (k, o) => {
-            const ck = k + "@" + o;
+        // The words around a character, to find it again when the page changes: up to CTX characters either side
+        const CTX = 12;
+        const ctxAt = (T, o) => { const a = Math.max(0, o - CTX); return { t: T.slice(a, Math.min(T.length, o + CTX + 1)), j: o - a }; };
+        // Spaces may differ (a line break in one copy of the page, a space in another): compare with runs of white space as one
+        const squash = (s) => { let out = "", sp = false; const map = []; for (let i = 0; i < s.length; i++) { if (/\s/.test(s[i])) { if (!sp) { out += " "; map.push(i); } sp = true; } else { out += s[i]; map.push(i); sp = false; } } return { s: out, map }; };
+        // Where the remembered words are in T, nearest to where they were: the character's offset, or -1
+        const findCtx = (T, t, j, near) => {
+            let best = -1, bd = 1e9;
+            for (let i = T.indexOf(t); i >= 0; i = T.indexOf(t, i + 1)) { const d = Math.abs(i + j - near); if (d < bd) { bd = d; best = i + j; } }
+            if (best >= 0) return best;
+            const A = squash(T), B = squash(t), jb = B.map.indexOf(j);
+            if (jb < 0 || B.s.trim().length < 4) return -1;
+            for (let i = A.s.indexOf(B.s); i >= 0; i = A.s.indexOf(B.s, i + 1)) { const at = A.map[i + jb]; const d = Math.abs(at - near); if (d < bd) { bd = d; best = at; } }
+            return best;
+        };
+        // Blocks of the same kind as k, nearest first: page blocks and summaries for a page block, the same AI note first for a note
+        const kin = (k) => {
+            const fam = k[0] === "n" ? "n" : "bs", note = k[0] === "n" ? k.slice(0, k.lastIndexOf(".") + 1) : "", num = (x) => +(x.match(/\d+$/) || [0])[0], n0 = num(k), out = [];
+            anchorBlocks().forEach((el, k2) => { if (k2 !== k && fam.includes(k2[0])) out.push({ k: k2, el, d: (note && !k2.startsWith(note) ? 1e6 : 0) + (k2[0] === k[0] ? Math.abs(num(k2) - n0) : 5e5) }); });
+            return out.sort((a, b) => a.d - b.d);
+        };
+        // Which character a remembered anchor means now: { k, el, ts, o }, or null when it is not on the page
+        const locate = (a) => {
+            const el = anchorBlocks().get(a.k);
+            if (el) {
+                const { ts, T } = textOf(a.k, el);
+                if (!a.t) return a.o < T.length ? { k: a.k, el, ts, o: a.o } : null; // an older anchor: by its place only
+                if (T.substr(a.o - a.j, a.t.length) === a.t) return { k: a.k, el, ts, o: a.o };
+                const o = findCtx(T, a.t, a.j, a.o);
+                if (o >= 0) return { k: a.k, el, ts, o };
+            }
+            if (!a.t) return null;
+            // Not in its own block any more: the same words in the nearest block of its kind (the page changed above it)
+            for (const c of kin(a.k)) { const { ts, T } = textOf(c.k, c.el), o = findCtx(T, a.t, a.j, a.o); if (o >= 0) return { k: c.k, el: c.el, ts, o }; }
+            // A few words were changed around it: the five characters either side, in its own block
+            if (el && a.t.length > 11) {
+                const lo = Math.max(0, a.j - 5), sub = a.t.slice(lo, a.j + 6), { ts, T } = textOf(a.k, el), o = findCtx(T, sub, a.j - lo, a.o);
+                if (o >= 0) return { k: a.k, el, ts, o };
+            }
+            return null;
+        };
+        // Where a remembered character is now: { x: its left edge on screen, y: its top on the page, k, o }, { off: true } when
+        // its words are folded away, or null when they are not on the page
+        const charPos = (a) => {
+            const ck = a.k + "@" + a.o + "@" + (a.t || "");
             if (posCache.has(ck)) return posCache.get(ck);
             let res = null;
-            const el = anchorBlocks().get(k);
-            if (el && el.isConnected) { let n = o; for (const t of textsOf(el)) { if (n < t.length) { const r = charRect(t, n); if (r && (r.width || r.height)) res = { x: r.left, y: toPageY(r.top) }; break; } n -= t.length; } }
+            const at = locate(a);
+            if (at) {
+                let n = at.o;
+                for (const t of at.ts) {
+                    if (n < t.length) {
+                        if (!shown(t.parentElement)) { res = { off: true }; break; }
+                        const r = charRect(t, n);
+                        if (r && (r.width || r.height)) res = { x: r.left, y: toPageY(r.top), k: at.k, o: at.o, T: textOf(at.k, at.el).T };
+                        else res = { off: true };
+                        break;
+                    }
+                    n -= t.length;
+                }
+            } else if (a.k[0] === "n") res = { off: true }; // its AI note is not on the page (not drawn yet, or deleted): neither is the writing on it
             posCache.set(ck, res);
             return res;
         };
@@ -6682,53 +6765,61 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const ANCHOR_NEAR = 160;
         // The character nearest the start of a stroke, as it is on screen now
         const anchorFor = (s) => {
-            if (scr || !s.pts.length || hidden(s.h)) return null;
+            if (scr || !s.pts.length || gone(s)) return null;
             const ht = headTop(s.h), q = s.pts[0], X = boxR.left + q[0] * boxR.width, Y = toClientY(ht + q[1]);
             // Look from the middle of the stroke: an underline belongs to the words above it, a circle to the words inside
             let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
             s.pts.forEach((p) => { const px = boxR.left + p[0] * boxR.width, py = toClientY(ht + p[1]); x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); });
             const CX = (x0 + x1) / 2, CY = (y0 + y1) / 2;
             const cands = [];
-            anchorBlocks().forEach((el, k) => { const r = el.getBoundingClientRect(); if (!r.width && !r.height) return; const d = distTo(r, CX, CY); if (d < ANCHOR_NEAR) cands.push({ k, el, d, a: r.width * r.height }); });
+            anchorBlocks().forEach((el, k) => { if (!shown(el)) return; const r = el.getBoundingClientRect(); if (!r.width && !r.height) return; const d = distTo(r, CX, CY); if (d < ANCHOR_NEAR) cands.push({ k, el, d, a: r.width * r.height }); });
             cands.sort((a, b) => a.d - b.d || a.a - b.a);
             let best = null;
             for (const c of cands.slice(0, 4)) {
                 if (best && c.d > best.d + 40) break;
                 let off = 0;
-                for (const t of textsOf(c.el)) {
+                for (const t of textOf(c.k, c.el).ts) {
                     rng.selectNodeContents(t);
                     const rs = [...rng.getClientRects()];
                     const nd = rs.length ? Math.min(...rs.map((r) => distUp(r, CX, CY))) : 1e9;
-                    if (!best || nd < best.d) {
+                    if ((!best || nd < best.d) && shown(t.parentElement)) {
                         const txt = t.data;
                         for (let i = 0; i < txt.length; i++) {
                             if (/\s/.test(txt[i])) continue;
                             const r = charRect(t, i);
                             if (!r || (!r.width && !r.height)) continue;
                             const d = distUp(r, CX, CY);
-                            if (!best || d < best.d) best = { d, k: c.k, o: off + i, r };
+                            if (!best || d < best.d) best = { d, k: c.k, el: c.el, o: off + i, r };
                         }
                     }
                     off += t.length;
                 }
             }
             if (!best || best.d > ANCHOR_NEAR) return null;
-            return { k: best.k, o: best.o, x: Math.round((X - best.r.left) * 10) / 10, y: Math.round((Y - best.r.top) * 10) / 10, W: Math.round(boxR.width), h: s.h, pts: s.pts.map((p) => p.slice()) };
+            const cx = ctxAt(textOf(best.k, best.el).T, best.o);
+            return { k: best.k, o: best.o, t: cx.t, j: cx.j, x: Math.round((X - best.r.left) * 10) / 10, y: Math.round((Y - best.r.top) * 10) / 10, W: Math.round(boxR.width), h: s.h, pts: s.pts.map((p) => p.slice()) };
         };
-        // After a layout change: put every remembered stroke back beside its character
+        // After a layout change: put every remembered stroke back beside its character, and hide what is folded away
         function reproject() {
-            blocks = null; posCache = new Map();
+            blocks = null; posCache = new Map(); txtCache = new Map(); away = new WeakSet();
             if (scr) return;
             strokes.forEach((s) => {
                 const a = truth.get(s);
-                if (!a) return;
-                const p = charPos(a.k, a.o);
-                if (!p) return; // its text is not on the page (or hidden): leave it where it was
-                const P = a.pts, X0 = p.x + a.x, Y0 = p.y + a.y;
-                let hd = heads[0];
-                for (const x of heads) { if (x.top <= Y0) hd = x; else break; }
-                s.h = hd.id;
-                s.pts = P.map((q) => [(X0 + (q[0] - P[0][0]) * a.W - boxR.left) / boxR.width, Y0 + (q[1] - P[0][1]) - hd.top, q[2]]);
+                const p = a ? charPos(a) : null;
+                if (p && p.off) { away.add(s); return; } // its words are folded away: so is the writing
+                if (p) {
+                    // The page changed and the words were found somewhere else: remember the new place (saved with the next change)
+                    if (p.k !== a.k || p.o !== a.o) { a.k = p.k; a.o = p.o; }
+                    if (!a.t) Object.assign(a, ctxAt(p.T, p.o)); // an older anchor learns the words around it
+                    const P = a.pts, X0 = p.x + a.x, Y0 = p.y + a.y;
+                    let hd = heads[0];
+                    for (const x of heads) { if (x.top <= Y0) hd = x; else break; }
+                    s.h = hd.id;
+                    s.pts = P.map((q) => [(X0 + (q[0] - P[0][0]) * a.W - boxR.left) / boxR.width, Y0 + (q[1] - P[0][1]) - hd.top, q[2]]);
+                } // else its text is not on the page: it stays where it was
+                // Written under a section's title (hanging off its summary line) while it was open: folded away with the section
+                const own = p ? (p.k[0] === "s" ? p.k : "") : s.h;
+                if (own && sums.has(own) && !hid.has(own)) { const top = headTop(s.h); let y0 = 1e9; s.pts.forEach((q) => { y0 = Math.min(y0, top + q[1]); }); if (underFold(own, y0)) away.add(s); }
             });
         }
         const adopt = (list) => list.forEach((s) => { if (s.a) { truth.set(s, Object.assign({}, s.a, { h: s.h, pts: s.pts.map((p) => p.slice()) })); delete s.a; } });
@@ -6779,7 +6870,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         }
         // Strokes that touch the screen right now
         const visible = (s) => {
-            if (hidden(s.h)) return false;
+            if (gone(s)) return false;
             const top = headTop(s.h);
             let y0 = 1e9, y1 = -1e9;
             for (const q of s.pts) { const y = toClientY(top + q[1]); if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -6880,7 +6971,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 el.style.setProperty("--nc", n.c);
                 el.style.width = Math.max(110, n.w * boxR.width) + "px";
                 el.style.transform = `translate(${Math.round(left - view.left)}px, ${Math.round(top - view.top)}px)`;
-                el.hidden = top > view.top + view.height + 40 || top < view.top - 400;
+                const off = hidden(n.h) || (sums.has(n.h) && underFold(n.h, headTop(n.h) + n.y)); // folded away with its section
+                el.hidden = off || top > view.top + view.height + 40 || top < view.top - 400;
             });
         }
         let noteSave = 0;
@@ -6992,7 +7084,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             return [(e.clientX - boxR.left) / boxR.width, pageY - cur.anchor.top, p];
         }
         function nearStroke(s, x, y, r) {
-            if (hidden(s.h)) return false; // writing that is not on screen is never erased or picked
+            if (gone(s)) return false; // writing that is not on screen is never erased or picked
             const top = headTop(s.h);
             let px = null, py = null;
             for (const q of s.pts) {
@@ -7119,7 +7211,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 leveling = false; refresh();
                 const [a, b, x, y] = c.level, rx0 = Math.min(a, x), rx1 = Math.max(a, x), ry0 = Math.min(b, y), ry1 = Math.max(b, y);
                 if (dirty) measure();
-                const inside = strokes.filter((s) => { if (hidden(s.h)) return false; const t = headTop(s.h); let sx = 0, sy = 0; s.pts.forEach((q) => { sx += boxR.left + q[0] * boxR.width; sy += toClientY(t + q[1]); }); sx /= s.pts.length; sy /= s.pts.length; return sx >= rx0 && sx <= rx1 && sy >= ry0 && sy <= ry1; });
+                const inside = strokes.filter((s) => { if (gone(s)) return false; const t = headTop(s.h); let sx = 0, sy = 0; s.pts.forEach((q) => { sx += boxR.left + q[0] * boxR.width; sy += toClientY(t + q[1]); }); sx /= s.pts.length; sy /= s.pts.length; return sx >= rx0 && sx <= rx1 && sy >= ry0 && sy <= ry1; });
                 const ch = inside.length ? inkLevel(inside, headTop, headAt, boxR.width) : [];
                 if (ch.length) {
                     const map = new Map(ch.map((m) => [m.from.id, m.to]));
@@ -7154,11 +7246,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const persist = () => {
             if (!scr && loaded) { // new or changed strokes (and older ones, a few at a time) learn their character
                 if (dirty) measure();
-                blocks = null; posCache = new Map(); // notes may have been drawn again since the last measure
+                blocks = null; posCache = new Map(); txtCache = new Map(); // notes may have been drawn again since the last measure
                 let n = 0;
-                for (let i = strokes.length - 1; i >= 0 && n < 60; i--) { const s = strokes[i]; if (!truth.has(s) && !hidden(s.h)) { truth.set(s, anchorFor(s)); n++; } }
+                for (let i = strokes.length - 1; i >= 0 && n < 60; i--) { const s = strokes[i]; if (!truth.has(s) && !gone(s)) { truth.set(s, anchorFor(s)); n++; } }
             }
-            const snap = strokes.map((s) => { const a = truth.get(s); return a ? Object.assign({}, s, { h: a.h, pts: a.pts, a: { k: a.k, o: a.o, x: a.x, y: a.y, W: a.W } }) : s; }), nsnap = notes.map((n) => Object.assign({}, n)); writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
+            const snap = strokes.map((s) => { const a = truth.get(s); return a ? Object.assign({}, s, { h: a.h, pts: a.pts, a: Object.assign({ k: a.k, o: a.o, x: a.x, y: a.y, W: a.W }, a.t ? { t: a.t, j: a.j } : {}) }) : s; }), nsnap = notes.map((n) => Object.assign({}, n)); writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
         const reload = () => inkRead(path).then((d) => { if (!box.isConnected) return; adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
@@ -7297,6 +7389,16 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (window.ResizeObserver) { ro = new ResizeObserver(layout); ro.observe(box); if (scr) ro.observe(scr); }
         box.addEventListener("load", layout, true); // images finishing change the layout
         box.addEventListener("toggle", layout, true); // so does opening a <details>
+        // Anything else that moves the words without changing the page's size: a note drawn again, a part shown or hidden
+        let moT = 0;
+        const INK_OWN = ".ink-ui, .ink-notes, .ink-cv, .ce, .ai-card, .hl-tool, .hl-pop, .sc-chip";
+        const mo = window.MutationObserver ? new MutationObserver((list) => {
+            if (!strokes.length && !notes.length) return;
+            if (list.every((m) => { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; return !t || (t.closest && t.closest(INK_OWN)); })) return;
+            clearTimeout(moT); moT = setTimeout(layout, 80);
+        }) : null;
+        if (mo) mo.observe(box, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "hidden", "class"] });
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (box.isConnected) layout(); }); // a web font arriving moves every word
         function cleanup() {
             stopFling();
             if (raf) cancelAnimationFrame(raf);
@@ -7310,6 +7412,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             clearTimeout(bTest);
             window.removeEventListener("storage", onStore);
             if (ro) ro.disconnect();
+            if (mo) mo.disconnect();
+            clearTimeout(moT);
             cv.classList.remove("is-on");
             if (!document.querySelector(".ink-cv.is-on")) document.documentElement.classList.remove("ink-on");
             clearTimeout(noteSave);

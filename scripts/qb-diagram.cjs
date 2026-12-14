@@ -318,13 +318,25 @@ function render(src, where) {
     const vx = Math.floor(minX - M), vy = Math.floor(minY - M), vw = Math.ceil(maxX - minX + 2 * M), vh = Math.ceil(maxY - minY + 2 * M);
     const label = (title ? title + ". " : "") + "Parts: " + [...nodes.values()].map((x) => x.label.replace(/\\n/g, " ")).join(", ") + ".";
     const svg = `<svg class="qd${icons ? " qd--icons" : ""}" viewBox="${vx} ${vy} ${vw} ${vh}" width="${vw}" height="${vh}" role="img" aria-label="${esc(label)}" xmlns="http://www.w3.org/2000/svg">${out.join("")}</svg>`;
-    return { svg, title, width: vw, height: vh };
+    // The diagram as plain text, for Ask AI: the boxes (with their notes and groups), the arrows with their labels, the notes
+    const nm = (id) => (nodes.get(id) ? nodes.get(id).label.replace(/\\n/g, " ") : id);
+    const inGroup = (id) => groups.filter((g) => g.label && g.ids.includes(id)).map((g) => g.label);
+    const desc = [
+        "Diagram: " + (title || "untitled"),
+        "Boxes:",
+        ...[...nodes.values()].map((x) => "- " + nm(x.id) + (x.sub ? " (" + x.sub + ")" : "") + (inGroup(x.id).length ? " [in " + inGroup(x.id).join(", ") + "]" : "")),
+        edges.length ? "Arrows:" : "",
+        ...edges.map((e) => "- " + nm(e.a) + (e.both ? " <-> " : " -> ") + nm(e.b) + (e.label ? ": " + e.label : "") + (e.dash ? " (dashed)" : "")),
+        notes.length ? "Notes on the diagram:" : "",
+        ...notes.map((x) => "- " + x.text),
+    ].filter(Boolean).join("\n").slice(0, 3000);
+    return { svg, title, width: vw, height: vh, desc };
 }
 
 // The figure an answer shows: the diagram, its title, and a button for full screen (wired up by src/qbank.js)
 function figure(src, where) {
     const d = render(src, where);
-    return `<figure class="qd-fig" data-qd><div class="qd-scroll" style="--qd-w:${d.width}px">${d.svg}</div><figcaption class="qd-cap"><span>${esc(d.title || "Diagram")}</span><button type="button" class="qd-full" data-qd-full>Full screen</button></figcaption></figure>`;
+    return `<figure class="qd-fig" data-qd data-qd-desc="${esc(d.desc)}"><div class="qd-scroll" style="--qd-w:${d.width}px">${d.svg}</div><figcaption class="qd-cap"><span>${esc(d.title || "Diagram")}</span><button type="button" class="qd-full" data-qd-full>Full screen</button></figcaption></figure>`;
 }
 
 module.exports = { render, figure, ICONS, COLORS, ILL: ILL.ICONS, LOGOS };

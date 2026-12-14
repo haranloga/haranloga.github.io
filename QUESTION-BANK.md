@@ -16,6 +16,8 @@ The owner asked for all of this in a chat on Dec 14, 2026, and asked that it be 
 8. **Accurate, clear and complete answers.** Every answer is correct, clearly explained and covers all or most of what matters for its topic. Check figures, limits and claims against reliable sources (official documentation, the original papers or well-known engineering write-ups), not memory, and fix errors and gaps when you find them. ANSWER-GUIDE.md has the checklist ("Accuracy and coverage review").
 9. **Document everything.** Anything new about the page, the answers or how to do a task goes into this guide, ANSWER-GUIDE.md or CLAUDE.md in the same change, so a model starting cold can do it.
 10. **Going live.** The owner looked at a preview before the first redesign went live, then asked to put it live. Changes go live by pushing to `main` once the checks pass (see "Putting a change live"); the owner never runs commands.
+11. **Ask AI about a diagram, and put the answer on it.** Every diagram has an Ask AI button that sends the diagram as text (its boxes, groups, arrows and notes), so the AI explains what the diagram really shows. Picked sentences of the answer go onto the diagram as a note ("Add to diagram"), which can be moved anywhere with the Move tool, rubbed out, undone, and is saved, encrypted and synced like any drawing.
+12. **Never trade accuracy for tokens or speed.** Saving tokens means reusing icons, templates and scripts, never skipping a check. See "Quality safeguards".
 
 ## Start here
 
@@ -23,18 +25,20 @@ The owner asked for all of this in a chat on Dec 14, 2026, and asked that it be 
 
 **What you need.** Write access to both repositories through `git` and `gh` (GitHub CLI), and Node.js. You never need the library password: GitHub locks the page (see "Locking on GitHub"). Never ask the owner for the password or a token, and never give them commands to run.
 
-**Which task?** Before any of them, read "The owner's requirements" above.
+**Which task?** Before any of them, read "The owner's requirements" above. For a question's link or id, the five steps from start to live are in CLAUDE.md and AGENTS.md ("Start here: the owner gives a question's link or id"); the details are in "Writing or changing the answer to one question" below.
 
 | The owner says | Do this |
 | --- | --- |
 | Pastes a link `.../locked/questions/#q=<id>`, an id like `88926597d5`, or the page's **Copy request** text ("Question bank question <id> (<link>): "<question>". Write its full answer...") | "Writing or changing the answer to one question" |
 | "Write answers for the next rounds" or similar | The same, for each question they name or, if none, the round's first unanswered question (see "Which questions get answers first") |
 | "Update the interview question bank" | "Monthly update" |
+| "Add 10 more questions to every set" (any number, every round or one round) | "Adding more questions to every round" |
 | "I was asked this in an interview, add it" (a custom role or a new question) | "Adding a question from a real interview" |
 | The page didn't update, or the Lock question bank run failed | "Locking on GitHub" |
 | "Make the answers look better", or a change to the answer page or its diagrams | "How an answer page looks and works", "Changing the answer page, step by step" and "Diagrams" |
 | "Make it more readable", "the text or diagram labels are too small" | "Changing the answer page, step by step", recipe 2 |
 | Drawing on diagrams, the S Pen, tools, colours or the eraser | "How an answer page looks and works" (Drawing on diagrams) and recipe 4 |
+| Ask AI on a diagram, Add to diagram, the Move tool | "How an answer page looks and works" (Ask AI on diagrams, Add to diagram) |
 | The Pen, Paper tab or swipe on the bank's pages | "How an answer page looks and works" (Pen, Paper and swipe on the whole page) |
 | "Put it live" | "Changing the answer page, step by step", "Putting a change live" |
 
@@ -77,6 +81,24 @@ Everything in this table already exists and works. Use it as it is, and add only
 **What to read for each task.** Writing or improving one answer: ANSWER-GUIDE.md, the template, the `--list` output and `find` output. That is all. Open `src/qbank.js`, `src/_css/qbank.css`, `scripts/qb-diagram.cjs` or `scripts/qb-icons.cjs` only to change the page or the icon library, and then `grep -n` for the part you need instead of reading the whole file (they are 14 to 85 KB).
 
 **Adding to the shared parts.** When something really is missing (an icon for a new kind of thing, a section kind, a logo), add it once to the shared file as "Diagrams" and "How an answer page looks and works" describe, and add its name to the tables here, so every later answer reuses it.
+
+## Quality safeguards
+
+Some rules here save time and tokens. None of them may cost accuracy. These are the ways a session could lower quality while following the letter of this guide, and what to do instead. They hold for every model, large or small.
+
+| Risk | What to do |
+| --- | --- |
+| "Reuse, don't rebuild" read as reusing facts | Reuse covers icons, logos, the template, scripts and page code only. Facts, numbers and limits are checked again for every answer, even when another answer already states them. Never copy a section from one answer into another. |
+| The template's diagram kept because it is quicker | The diagram must show this answer's design. Start from the template's layout, but every box, arrow and label comes from the answer; drop what the design does not have. |
+| "That is all" to read, read as "no sources" | The short reading list is about this repository's files. Checking facts against official docs, RFCs and papers (ANSWER-GUIDE.md "Accuracy and coverage review") is always part of the work. |
+| A source can't be fetched (paywall, blocked, offline) | Try another reliable source. If no source can be read, don't fill the gap from memory: drop the claim or write it as an estimate with its arithmetic, and list it in the report as unchecked. |
+| A smaller or faster model, or a session short on context | Same checks, same bar. Finish fewer answers fully rather than more answers partly. If a check can't be done, say so and don't push that answer. |
+| Several answers in one request | Each gets its own fact check, coverage review, diagram look and preview. Report per answer. A batch is never a reason to shorten one. |
+| `--more` or the monthly update used to fill a count | Every new question meets the quality bar in "Monthly update". A round may stay short; a dropped question is not replaced. |
+| `same` (no repeats) loses the better wording | In `same A B`, B is the one shown: make B the clearer, more complete wording, or the one that has an answer. If A asks something B doesn't, they are not the same question: keep both. |
+| An error found in an answer you weren't asked to change | Don't rewrite it (it is in `answers.json`), but tell the owner which answer, what is wrong and the source, so they can ask for the fix. |
+| Publishing before review | An answer goes to meganotes' answers branch only after `answers --from`, the diagram render, the page preview and `qb-smoke.cjs` pass and the accuracy review is done, because the lock workflow publishes whatever is there. A failed check stops the push. |
+| Ask AI notes taken as answer text | A note made with Ask AI (on a page or a diagram) is the reader's own, saved in their encrypted notes. AI output never goes into an answer file without the same fact check as any other text. |
 
 ## Where things are
 
@@ -167,7 +189,7 @@ Answer text reaches this repository only inside the encrypted page. `fetch` down
 
 The owner points at a question by its link (`/locked/questions/#q=<id>`, or the older `#a=<id>`) or by its 10-character id, usually by pasting the request the page's **Copy request** button makes. That id is the progress id: the same in every round and section the question appears in. If the id isn't found, look it up in `question-bank/ledger.json` (a merged question's entry names, in its 5th field, the id it repeats, and its 6th field is the progress id).
 
-1. `node scripts/question-bank.cjs find "<words from the question>"` gives the id, round and full wording if only the words are known.
+1. `node scripts/question-bank.cjs find <id>` (or the whole link) gives the round and full wording; `find "<words from the question>"` gives the id when only the words are known. In a fresh clone, run `node scripts/question-bank.cjs fetch` first.
 2. Read `question-bank/answers.json`. **An id already listed there has an answer: change it only when the owner asks for that question by id or link.** Never rewrite an answer as part of another task or a monthly update.
 3. Write or edit `question-bank-answers/<id>.md` in meganotes (on the branch the session may push to), then `node scripts/question-bank.cjs answers --from <that folder>` checks every file and records it in `answers.json`.
 4. Push meganotes, then commit `question-bank/answers.json` here and push it to `main`. That push starts the "Lock question bank" workflow, which fetches the answers and locks them in (see "Locking on GitHub"). Give the owner no commands to run.
@@ -355,6 +377,10 @@ The page is drawn in the browser by `src/qbank.js` (`drawAnswer`) from the HTML 
 
 **Drawing on diagrams.** Every diagram has a Draw button. The S Pen or a mouse draws, a finger scrolls, and the pen's side button or eraser end rubs out with any tool. The tools bar has three rows: the tools (Pen, Highlight, Line, Arrow, Box, Circle, Text, Eraser; on a phone only their icons show), then six colours and Thin, Medium and Thick (or, with the Eraser picked, "Just the part I touch" or "Whole strokes"), then Undo, Redo, Clear all and a note that says whether the drawing is saved ("✓ Saved", "Saving…", "Not saved: try again", or "Not kept in a preview" when the notes store is missing). Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) undo and redo. The part eraser cuts a stroke where it touches and keeps the rest as new strokes; a shape rubbed in part becomes pen strokes; text always goes whole. One rubbing drag, or Clear all, is one Undo. The last tool, colour, size and eraser kind are remembered on this device (`qd-ink` in localStorage). In Full screen the S Pen always draws with the chosen tool and a finger moves and pinches. Strokes are kept in the diagram's own coordinates, so they stay on the same boxes at any size and zoom. They are saved per answer and diagram as `ink:/locked/questions/a/<id>/d<n>/` (`{v, s: [{id, t, c, w, p, k?, tx?}]}`; `k` is the tool, none for the pen, else `hl`, `line`, `arrow`, `rect`, `ellipse` or `text`; a shape keeps its two points in `p`, text its one point and its words in `tx`; n counts the answer's diagrams from 0), encrypted like other ink, so backup, sync and password changes carry them; a rubbed-out stroke stays as `{id, t, del: 1}` so sync never brings it back. Up to 3000 strokes per diagram are kept. Code: `diagramInk` (with `commit`, which adds and removes strokes in one saved step, and the undo and redo stacks of `{a, r}` entries), `inkTools`, `inkFigure` and the pen part of `openDiagram` in `src/qbank.js`, storage `window.__qdInk` and `qdClean` in `components.js`. Adding or removing a diagram above another in an answer moves its drawings to the next one, so add new diagrams after the existing ones where you can.
 
+**Ask AI on diagrams.** Every diagram's caption has an Ask AI button (before Draw). `scripts/qb-diagram.cjs` `render` returns `desc`, a plain text description of the diagram ("Diagram: <title>", then "Boxes:" with each label, sub line and group, "Arrows:" with `A -> B: label` and `(dashed)` or `<->`, then "Notes on the diagram:"; at most 3000 characters), and `figure` writes it on the figure as `data-qd-desc`. The button (`diagramAsk(fig, hl)` in `src/qbank.js`, called by `drawAnswer` for each figure) registers the diagram with the highlights API's `hl.diagram(fig, {title, desc, add})` in `components.js` and opens the normal Ask AI card for it, with diagram chips (`DG_TASKS`: Walk me through, Why this design, Labels, Quiz me), the same Groq then Gemini chain, the same cooldowns and fallbacks, and its own saved chat (`aichat:` under the answer's path, asked text "Diagram: <title>", with " (2)" and so on for two diagrams of the same title). The prompt sends only the description and says to keep to what the diagram shows. Selecting text inside a diagram and tapping Ask AI does the same with the description in front of the selection. About 1,000 tokens a question, so a free Groq key (200,000 tokens a day for gpt-oss) covers about 200 diagram questions a day; when Groq runs out, Gemini answers.
+
+**Add to diagram.** In a diagram's Ask AI card the save row shows "Add to diagram" in place of Add below and Add as comment. The picked parts (or the whole answer) become a note on the diagram: a box in the chosen colour with the words wrapped inside (`k: "text"` with `bw`, the box width in diagram units; `tx` up to 1600 characters, a longer answer is cut at a word and ends with " ..."). `ink.addNote(tx, c)` in `diagramInk` puts it where it covers the least of the diagram (`getBBox` of boxes, labels, groups and earlier ink, groups count less), widening a long note before it grows taller, and under the diagram when nowhere is free; the diagram then grows down to hold it (`fitBox`, at most `INK_GROW` = 1600 units below, and back to its own size when the note goes). It is one Undo step, and the pen turns on with the Move tool picked. **Move** (the hand tool, `mode "move"`) drags any note, label or drawing; a finger can drag too when Move is on and it touches something, otherwise it scrolls. A move stops at the diagram's sides and top and at most `INK_GROW` below it (`clampMove`), and is one Undo step. Notes are saved, synced and backed up like other ink; `qdClean` keeps `bw` (40 to 4000) and allows the longer `tx` only when `bw` is there. An older copy of the site on another device, opened before this change, cuts a note to 200 characters if it saves over it, so update every device.
+
 **Pen, Paper and swipe on the whole page.** Besides the diagrams, every view of the bank has the site's own Pen (bottom corner: write anywhere on the page, with its lasso, sticky notes and shapes) and the Paper tab on the right edge (rough sheets, pulled in with a swipe from the right edge). Each view keeps its own: an answer or question under `/locked/questions/a/<id>/` (the same place as its highlights), a practice view under `c/<id>/`, a round under `r/<sec>-<round slug>/`, tracking under `t/<sec>/`, the rest under `/locked/questions/`. `penFor(rt)` in `src/qbank.js` sets both up after every `draw()` (`window.__ink(wrap, {path, main: true})`, so Pen mode stays on from one answer to the next, and `rough.setPath(path)`). On a touch screen a sideways swipe on an answer or question goes to the next or previous one (`swipe`, set in `drawAnswer` and `drawQuestion`), never with the S Pen or the Pen on, from the screen edges, or from code, tables, a diagram being drawn on or anything that scrolls sideways.
 
 **To change the look,** edit `src/_css/qbank.css` (the block from "The parts of an answer" to "End of the answer", and `.qd-*` for diagrams) and `src/qbank.js`. Section kinds come from `KINDS` in `scripts/qb-answers.cjs`; a new kind also needs a name, subtitle and icon in `SEC_NAME`, `SEC_SUB` and `SEC_ICON` in `src/qbank.js` and a colour in qbank.css. Test with the preview below at phone, tablet and desktop widths, in both themes, and check `document.documentElement.scrollWidth` stays at the screen width.
@@ -373,6 +399,7 @@ Every change to the answer page follows the same loop: find the one place to cha
 | How wide a diagram stays on a phone | `src/_css/qbank.css` | `.qd-scroll svg` `min-width` |
 | Diagram pen: tools, colours, widths, eraser | `src/qbank.js` | `INK_C`, `INK_W`, `diagramInk`, `inkTools`, `inkFigure` |
 | Full screen diagram viewer | `src/qbank.js` | `openDiagram` |
+| Ask AI on a diagram and its notes | `scripts/qb-diagram.cjs`, `src/qbank.js`, `src/components.js` | `desc`, `data-qd-desc`; `diagramAsk`, `addNote`, `fitBox`, `clampMove`; `hl.diagram`, `DG_TASKS`, `todg` |
 | Where drawings are saved | `src/components.js` | `window.__qdInk`, `qdClean` |
 | Try-first gate, follow-up marks, self-check | `src/qbank.js` | `setGate`, `qa-fu`, `qa-mc` |
 | A new section kind | `scripts/qb-answers.cjs` and `src/qbank.js` | `KINDS`; `SEC_NAME`, `SEC_SUB`, `SEC_ICON` |
@@ -388,7 +415,7 @@ Every change to the answer page follows the same loop: find the one place to cha
 ❯ python3 -c "import cairosvg; cairosvg.svg2png(url='private/question-bank/preview/88926597d5-1.svg', write_to='/tmp/d1.png', output_width=1400)"
 ```
 
-The build may be done in a copy of the repository. `qb-smoke.cjs` opens the preview in jsdom (install it once with `npm install --prefix /tmp/jd jsdom`; it is not a site dependency) and checks the sections, the gate, the self-check and the diagram pen, exiting 1 on a failure. The PNG is how you look at a diagram: open it with your image tool and check that no label overlaps a box, a line or another label. The answer files come from `fetch` (see "Full answers"). Everything under `private/` stays out of git.
+The build may be done in a copy of the repository. `qb-smoke.cjs` opens the preview in jsdom (install it once with `npm install --prefix /tmp/jd jsdom`; it is not a site dependency) and checks the sections, the gate, the self-check, the diagram pen and the Ask AI notes (description, button, Add to diagram, Move and its edge limits, undo, eraser, a long or empty answer, full screen), exiting 1 on a failure. It does not call the AI: there is no key in a preview. The PNG is how you look at a diagram: open it with your image tool and check that no label overlaps a box, a line or another label. The answer files come from `fetch` (see "Full answers"). Everything under `private/` stays out of git.
 
 **Recipe 2: make it more readable.** These are the floors; never go smaller:
 
@@ -421,6 +448,7 @@ Run from the repository root.
 ❯ node scripts/question-bank.cjs fetch
 ❯ node scripts/question-bank.cjs update --dry-run
 ❯ node scripts/question-bank.cjs update
+❯ node scripts/question-bank.cjs update --more 10 --dry-run
 ❯ node scripts/question-bank.cjs review
 ❯ node scripts/question-bank.cjs status
 ❯ node scripts/question-bank.cjs find "design a rate limiter"
@@ -440,6 +468,7 @@ Run from the repository root.
 - `fetch --snapshot` reads the bank from `question-bank-data/bank.json.gz` in meganotes instead of the backups release (the workflow does this). `snapshot --to <meganotes folder>` writes that file from the current `bank.json`; commit and push it in meganotes after every `update`.
 - `answers --from <folder>` checks answer files and records their ids in `question-bank/answers.json`.
 - `update` ranks everything again and writes the ledger: new questions that rank inside a round's top 100 come in (at most 25 a round a month), and new role picks fill roles that have fewer than 30. Run it with `--dry-run` first to see the counts.
+- `update --more N [--round "<round>"]` adds up to N more questions to every round (or one): the next best not yet on the page. See "Adding more questions to every round".
 - `review` writes `private/question-bank/review.md`: every question on the page by round, with its id. Read it to find repeats and misfiled questions.
 - `same A B` records that A is another wording of B, `move` files a question under another round, `drop` takes one off the page. Each is saved in `question-bank/review.json` and holds every month after. Run `update` after `same` so the ledger records it.
 - `preview <id>` writes one answer as a page to open in a browser (see "How an answer page looks and works"). `qb-preview.cjs` draws an answer's diagrams, with `--gallery` every icon and logo, and with `--list` prints their names. `qb-smoke.cjs` tests a preview page without a browser (recipe 1).
@@ -447,7 +476,7 @@ Run from the repository root.
 
 ## Monthly update
 
-The owner updates the question banks in meganotes, then asks: "Update the interview question bank on haranloga.github.io by following QUESTION-BANK.md".
+Nothing runs on a schedule: the owner updates the question banks in meganotes, then asks: "Update the interview question bank on haranloga.github.io by following QUESTION-BANK.md".
 
 1. `git pull`, then `node scripts/question-bank.cjs fetch`. Check that the date of the backup it names is after the owner's update; if not, ask them to run a backup in meganotes or use `--url`.
 2. `node scripts/question-bank.cjs update --dry-run`, then `update`.
@@ -459,6 +488,20 @@ The owner updates the question banks in meganotes, then asks: "Update the interv
 4. `node scripts/question-bank.cjs snapshot --to <meganotes folder>`, then commit and push `question-bank-data/bank.json.gz` in meganotes (branch in `ANSWERS_REF`). The workflow locks the page from this copy, so do it before the next step.
 5. Commit `question-bank/` and push to `main`. This holds only ids, so it is safe anywhere.
 6. The push starts the "Lock question bank" workflow, which locks the page and deploys it (see "Locking on GitHub"). Check that the run succeeded. Never ask the owner for the password, and don't give them commands to run unless the workflow can't run.
+
+## Adding more questions to every round
+
+New questions do not arrive by themselves: nothing runs on a schedule. They come in when the owner asks, either as the monthly update above or as "more questions". The owner sends one line, for example:
+
+- "Add 10 more questions to every set in the question bank, following QUESTION-BANK.md"
+- "Add 10 more System Design questions to the question bank, following QUESTION-BANK.md"
+
+Do this:
+
+1. `git pull`, then `node scripts/question-bank.cjs fetch` (the newest bank copy and answers).
+2. `node scripts/question-bank.cjs update --more 10 --dry-run` shows how many each round would get. `--more N` adds up to N questions per round (and per section: the main list and AI engineer): the next best ones by the same ranking, never one already on the page or a repeat of one, so nothing comes twice. Add `--round "System Design"` for one round only (the other rounds stay as they are). A round whose bank has no more questions gets fewer or none: the dry run's `of N distinct` is all the bank holds for it. Say so in your report; more come only when the owner adds questions to that bank in meganotes.
+3. Run it without `--dry-run`, then `node scripts/question-bank.cjs review` and hold every new one (this month's date in the ledger) to the quality bar in "Monthly update": `same` for repeats, `move` for the wrong round, `drop` for anything below the bar. Then run plain `update` (never `--more` again, which would add another N). A dropped question is not replaced: fewer good questions beat a padded round.
+4. Steps 4 to 6 of "Monthly update": snapshot to meganotes, commit `question-bank/` and push to `main`; the workflow locks and publishes the page. Questions added this way get no full answers by themselves; the owner asks for those by link or id.
 
 ## Locking on GitHub
 

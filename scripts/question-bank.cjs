@@ -9,6 +9,7 @@
 //   node scripts/question-bank.cjs fetch --snapshot      the bank saved in meganotes by snapshot (the GitHub workflow uses this)
 //   node scripts/question-bank.cjs snapshot --to <meganotes folder>   save the bank there after an update, for the workflow
 //   node scripts/question-bank.cjs update [--dry-run]    pick this month's new questions, record every decision in the ledger
+//   node scripts/question-bank.cjs update --more 10 [--round "System Design"] [--dry-run]   add the next 10 best questions to every round (or one)
 //   node scripts/question-bank.cjs review                write private/question-bank/review.md (every added question, with ids)
 //   node scripts/question-bank.cjs find "<words>"        what the ledger says about a question
 //   node scripts/question-bank.cjs drop <section>:<id> --reason "<why>"   take an added question out (stays out next month too)
@@ -545,7 +546,13 @@ function updateCmd() {
     const review = loadReview();
     const month = opt("month", today().slice(0, 7));
     const first = !led.runs.length;
+    // --more N: add up to N more questions to every round (or only --round "<name>"), the next best ones not on the page yet
+    const more = opt("more") ? Math.max(0, Math.min(100, parseInt(opt("more"), 10) || 0)) : 0;
+    if (opt("more") && !more) die("--more needs a number from 1 to 100");
+    const onlyRound = opt("round") || "";
+    if (onlyRound && !ROUND_ORDER.includes(onlyRound)) die(`No round "${onlyRound}". Rounds: ${ROUND_ORDER.join(", ")}`);
     const run = { month, date: today(), source: bank.from, first, sections: {} };
+    if (more) run.more = onlyRound ? more + " in " + onlyRound : more;
     for (const section of ["main", "ai"]) {
         const L = led.sections[section] || (led.sections[section] = {});
         const clusters = analyse(bank, section);
@@ -555,6 +562,10 @@ function updateCmd() {
         for (const [round, list] of rounds) {
             const ranked = rankRound(list, section, round);
             let rank = 0, newHere = 0;
+            const bump = more && (!onlyRound || onlyRound === round);
+            // with --more, this round may grow by that many past what it has now; otherwise the usual cut and monthly cap
+            const have = ranked.filter((c) => { const o = entryOf(c, L); return o && L[o][0] === "added" && L[o][3] !== "role"; }).length;
+            const cut = bump ? have + more : more ? have : PER_ROUND, cap = bump ? more : more ? 0 : MONTHLY_CAP;
             const rs = { added: 0, total: 0 };
             for (const c of ranked) {
                 const owner = entryOf(c, L);
@@ -574,8 +585,8 @@ function updateCmd() {
                 let reason = "";
                 if (excluded) reason = "removed-by-review";
                 else if (c.unclear) reason = "unclear";
-                else if (rank >= PER_ROUND) reason = "below-cut";
-                else if (!first && newHere >= MONTHLY_CAP) reason = "below-cut";
+                else if (rank >= Math.max(cut, more ? 0 : PER_ROUND) || (more && !bump)) reason = "below-cut";
+                else if ((!first || more) && newHere >= cap) reason = "below-cut";
                 if (reason) { L[main] = ["left", round, seen, reason]; if (!seen || seen === month) stat.left++; continue; }
                 L[main] = ["added", round, month, ""];
                 rank++; newHere++; rs.added++; stat.added++;
@@ -590,6 +601,7 @@ function updateCmd() {
                 const e = owner ? L[owner] : null;
                 if (e && e[0] === "added") { c.roles.forEach((r) => { roleHave[r] = (roleHave[r] || 0) + 1; }); continue; }
                 if (e || review.exclude[section + ":" + c.id] || c.unclear) continue;
+                if (more && !bump) continue; // --more for one round leaves the others as they are
                 const want = c.roles.filter((r) => (roleHave[r] || 0) < PER_ROLE && (first || (roleNew[r] || 0) < MONTHLY_CAP));
                 if (!want.length) continue;
                 const seen = L[c.id] ? L[c.id][2] : month;
@@ -643,12 +655,15 @@ function reviewCmd() {
 }
 function findCmd() {
     const q = args.slice(1).filter((a) => !a.startsWith("--")).join(" ");
-    if (!q) die('Usage: find "<words of the question>"');
+    if (!q) die('Usage: find "<words of the question>" | <id> | <link>');
     const led = loadLedger(), bank = loadBank();
-    const want = tokensOf(q);
+    // a link (#q=<id>, #a=<id> or #a=<section>/<id>) or a bare 10-character id finds that question by id
+    const idm = q.trim().match(/(?:#[qa]=(?:[a-z0-9-]+\/)?|^)([0-9a-f]{10})\s*$/);
+    const want = idm ? [] : tokensOf(q);
     for (const section of ["main", "ai"]) {
         const L = led.sections[section] || {};
         for (const c of analyse(bank, section)) {
+            if (idm) { const o0 = entryOf(c, L) || c.id; if (o0 !== idm[1] && c.pid !== idm[1] && !(c.ids || []).includes(idm[1])) continue; }
             const toks = new Set(c.tokens || tokensOf(c.title));
             if (!want.every((w) => toks.has(w))) continue;
             const o = entryOf(c, L) || c.id;

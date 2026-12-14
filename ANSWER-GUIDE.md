@@ -276,3 +276,4 @@ The owner wants every answer accurate, clearly explained and covering all or mos
 2. `node scripts/qb-preview.cjs <answer.md>` renders every diagram without overlaps.
 3. `node scripts/question-bank.cjs preview <id> --site html` (after a site build) writes a page you can open in a browser to see the answer exactly as the site draws it, in light and dark.
 4. Read the whole answer once more for: invented numbers, generic sentences, em-dashes, wrong related-question wording, a self-check question that only tests memory.
+5. The accuracy and coverage review above is done, and any claim you could not check is dropped or listed as unchecked. Never skip it to save tokens or time, whatever model you are; QUESTION-BANK.md "Quality safeguards" lists the shortcuts that are not allowed.

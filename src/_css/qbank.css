@@ -386,6 +386,13 @@ button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
 .qd-ink--mark { opacity: 0.38; }
 .qd-ink-t { font-family: var(--font-sans, Inter, sans-serif); font-weight: 600; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
 .qd-ink-t--fg { fill: var(--fg); }
+/* A note from Ask AI on a diagram: a box in its colour with the words wrapped inside, readable over the diagram */
+.qd-ink-n { --nc: var(--fg); pointer-events: none; }
+.qd-ink-nb { fill: color-mix(in srgb, var(--nc) 10%, var(--bg)); stroke: var(--nc); stroke-width: 1.5px; fill-opacity: 0.96; }
+.qd-ink-nt { font-family: var(--font-sans, Inter, sans-serif); font-weight: 500; fill: var(--fg); }
+.qd-ask { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); color: var(--accent); }
+.qd-fig.is-drawing .qd-scroll svg .qd-ink-n { cursor: move; }
+@media (max-width: 520px) { .qd-cap { flex-wrap: wrap; row-gap: 0.45rem; } .qd-cap > span:first-child { flex-basis: 100%; } }
 .qd-ink-ring { fill: color-mix(in srgb, var(--fg) 8%, transparent); stroke: var(--fg-muted); stroke-width: 1px; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 .qd-draw[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--bg); }
 .qd-inkn { flex: none; font-size: var(--fs-xs); font-weight: 600; color: var(--fg-muted); }

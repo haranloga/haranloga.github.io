@@ -8,7 +8,8 @@
 // `npm install --prefix /tmp/jd jsdom` and point NODE_PATH at it as above.
 // It opens the page, checks the sections, the try-first gate, the self-check, the diagrams, and drives
 // the diagram pen (draw, rub out part of a stroke or all of it, undo, redo, an arrow, the highlighter,
-// text, the saved note, clear all, full screen). It prints what it
+// text, the saved note, clear all, full screen) and the Ask AI notes (description, Ask AI button, Add to
+// diagram, Move with its edge limits, undo, the eraser, a long or empty answer). It prints what it
 // checked and exits 1 on the first failure or on any script error on the page.
 "use strict";
 const fs = require("fs");
@@ -111,6 +112,57 @@ setTimeout(async () => {
         ok(v && v.querySelectorAll("g.qd-inkg path, g.qd-inkg text").length === 4, "full screen shows the drawing");
         v.querySelector(".qd-btn--x").click();
         ok(!d.querySelector(".qd-view"), "full screen closes");
+        // Ask AI on a diagram and its note (the AI itself is not called here: no key in a preview)
+        const desc = fig.getAttribute("data-qd-desc") || "";
+        ok(/^Diagram: /.test(desc) && /Boxes:/.test(desc), "the diagram carries a text description for Ask AI (" + desc.length + " characters)");
+        ok(fig.querySelector(".qd-ask"), "the diagram has an Ask AI button");
+        btn("Clear all").click(); await tick();
+        const vb0 = svg.getAttribute("viewBox");
+        const nid = fig.__ink && fig.__ink.addNote("A load balancer spreads requests across the app servers. ".repeat(4), "#3b82f6");
+        await tick();
+        const nt = () => svg.querySelector("g.qd-inkg g.qd-ink-n");
+        ok(nid && nt() && nt().querySelectorAll("tspan").length > 1, "Add to diagram puts the answer on it as a wrapped note");
+        btn("Undo").click(); await tick();
+        ok(!nt(), "Undo takes the note away");
+        btn("Redo").click(); await tick();
+        ok(nt(), "Redo puts it back");
+        const at = () => { const r = nt().querySelector("rect"); return [+r.getAttribute("x"), +r.getAttribute("y")]; };
+        const a0 = at();
+        tool("move").click(); await tick();
+        const mx = a0[0] + 10, my = a0[1] + 10;
+        drag([[mx, my], [mx + 25, my + 15], [mx + 40, my + 30]]);
+        await tick();
+        const a1 = at();
+        ok(Math.abs(a1[0] - a0[0] - 40) < 1 && Math.abs(a1[1] - a0[1] - 30) < 1, "Move drags the note");
+        btn("Undo").click(); await tick();
+        ok(Math.abs(at()[0] - a0[0]) < 1 && Math.abs(at()[1] - a0[1]) < 1, "Undo puts the note back where it was");
+        const vb = (svg.getAttribute("data-vb0") || "").split(/[\s,]+/).map(Number);
+        const b = at();
+        drag([[b[0] + 5, b[1] + 5], [b[0] - 5000, b[1] + 5], [b[0] - 9000, b[1] - 9000]]);
+        await tick();
+        const a2 = at();
+        ok(a2[0] >= vb[0] - 0.5 && a2[1] >= vb[1] - 0.5, "a note dragged off the edge stops at the diagram's side and top");
+        drag([[a2[0] + 5, a2[1] + 5], [a2[0] + 5, a2[1] + 99999]]);
+        await tick();
+        const vbg = svg.getAttribute("viewBox").split(/[\s,]+/).map(Number);
+        ok(at()[1] <= vb[1] + vb[3] + 1600 && vbg[3] > vb[3], "a note dragged far down stops below the diagram, and the diagram grows to hold it");
+        tool("erase").click(); await tick();
+        const a3 = at();
+        drag([[a3[0] + 5, a3[1] + 5]]);
+        await tick();
+        ok(!nt(), "the eraser removes the note");
+        ok(svg.getAttribute("viewBox") === vb0, "the diagram goes back to its own size");
+        btn("Undo").click(); await tick();
+        ok(nt(), "Undo brings the note back");
+        const long = fig.__ink.addNote("x ".repeat(5000), "#16a34a");
+        await tick();
+        const ln = [...svg.querySelectorAll("g.qd-inkg g.qd-ink-n")].pop();
+        ok(long && ln && ln.textContent.length <= 1700, "a very long answer is cut to fit a note");
+        ok(fig.__ink.addNote("   ", "#16a34a") === false, "an empty answer adds nothing");
+        fig.querySelector("[data-qd-full]").click();
+        const v2 = d.querySelector(".qd-view");
+        ok(v2 && v2.querySelectorAll("g.qd-ink-n").length === 2, "full screen shows the notes");
+        v2.querySelector(".qd-btn--x").click();
     }
     ok(!errors.length, "still no script errors" + (errors.length ? ": " + errors.join("; ") : ""));
     process.exit(0);

@@ -87,7 +87,7 @@ if (_locked) {
 <meta name="twitter:image" content="<%= typeof image !== 'undefined' && image ? image : 'https://haranloga.github.io/img/band.png' %>">
 <script>!function(){var d=document.documentElement;d.classList.add("js");var q=/[?&]theme=(light|dark)/.exec(location.search);try{var t=(q&&q[1])||localStorage.getItem("theme")||"dark";d.setAttribute("data-theme",t)}catch(e){d.setAttribute("data-theme",q?q[1]:"dark")}}();</script>
 <% if (!_locked) { %><script type="speculationrules">{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.xml"}},{"not":{"href_matches":"/*\\?*"}}]},"eagerness":"moderate"}]}</script><% } %>
-<% if (_locked) { %><script type="speculationrules">{"prerender":[{"where":{"selector_matches":"a[rel~=next]"},"eagerness":"eager"},{"where":{"selector_matches":"a[rel~=prev], .bk-mpager a, .bk-chlist a"},"eagerness":"moderate"}],"prefetch":[{"where":{"and":[{"href_matches":"/locked/*"},{"not":{"href_matches":"/locked/*\\?*"}}]},"eagerness":"moderate"}]}</script><% } %>
+<% if (_locked) { %><script type="speculationrules">{"prerender":[{"where":{"selector_matches":"a[rel~=next]"},"eagerness":"eager"},{"where":{"selector_matches":"a[rel~=prev], .bk-mpager a, .bk-chlist a, a.home-btn, .bk-crumbs a, .nb-bar__back, .qb-home"},"eagerness":"moderate"}],"prefetch":[{"where":{"and":[{"href_matches":"/locked/*"},{"not":{"href_matches":"/locked/*\\?*"}}]},"eagerness":"moderate"}]}</script><% } %>
 <script src="/components.js?v=<%= _v %>" defer></script>
 <% if (!_locked) { %><script>
 // Google Analytics only loads after the visitor accepts cookies (see the banner in footer.html)
@@ -110,7 +110,7 @@ try{if(localStorage.getItem('cookie-consent')==='granted')window.loadAnalytics()
 <header class="site-header">
 <div class="container site-header__inner">
 <a href="/" class="brand" aria-label="Araharan Loganayagam, home"><span>Araharan<span class="brand__last"> Loganayagam</span></span></a>
-<nav class="site-nav" aria-label="Main"><% for (const item of _nav) { %>
+<nav class="site-nav" aria-label="Main"><% if (_locked) { %><a href="/locked/" class="theme-toggle home-btn" aria-label="Library home" title="Library home"<%= _path.replace(/index\.html$/, '') === '/locked/' ? ' aria-current="page"' : '' %>><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg></a><% } %><% for (const item of _nav) { %>
 <a href="<%= item.href %>" class="site-nav__link<%= item.wideOnly ? ' site-nav__link--wide' : '' %>"<%= item.active ? ' aria-current="page"' : '' %>><%= item.label %></a><% } %>
 <a href="/posts/#search" class="theme-toggle nav-search" aria-label="Search posts" title="Search (press /)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>
 <theme-toggle></theme-toggle>

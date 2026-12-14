@@ -209,6 +209,8 @@
         }
         const go = (hash) => { if (location.hash !== hash) location.hash = hash; else draw(); };
 
+        // A way back to the library from every view of the bank (the header's home button does the same)
+        out.appendChild(h("nav", { class: "bk-crumbs qb-libcrumb", "aria-label": "Breadcrumb" }, h("a", { class: "qb-home", href: "/locked/" }, "← Library"), h("span", { "aria-hidden": "true" }, "/"), h("span", { text: "Question bank" })));
         const wrap = h("div", { class: "qb" });
         out.appendChild(wrap);
 

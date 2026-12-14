@@ -1433,10 +1433,11 @@ const LS = (() => {
         for (const [k, v, t] of rows) {
             const n = +t || 0;
             if (stamp.has(k) && stamp.get(k) >= n) continue;
-            const before = cache.get(k);
-            cache.set(k, v == null ? null : v);
+            const before = cache.get(k), nv = v == null ? null : v;
+            cache.set(k, nv);
             stamp.set(k, n);
-            if (before !== undefined && before !== (v == null ? null : v) && DATA.test(k)) fire(k, v == null ? null : v);
+            // A tab already showing data tells its page about every change, also for a key it had not read yet
+            if (DATA.test(k) && (before !== undefined ? before !== nv : mode === "sqlite" && nv !== null)) fire(k, nv);
         }
     };
     const onMsg = (m, fall) => {
@@ -1489,7 +1490,8 @@ const LS = (() => {
 
     // Entries written while the database was away, and the older localStorage ones, go in once it is back.
     // Newer wins; an old entry only fills a gap.
-    function replay() {
+    // loud: the page is already drawn, so it hears about each value that changes (storage event)
+    function replay(loud) {
         const done = [];
         for (const name of raw.keys()) {
             if (name.startsWith("dbq:")) {
@@ -1497,7 +1499,9 @@ const LS = (() => {
                 if (!e || !DATA.test(k)) { raw.del(name); continue; }
                 const v = e.l ? raw.get(k) : e.v; // l: the value stayed in localStorage
                 if (e.t > (stamp.get(k) || 0)) {
+                    const was = cache.get(k);
                     cache.set(k, v == null ? null : v); stamp.set(k, e.t);
+                    if (loud && (was === undefined ? null : was) !== (v == null ? null : v)) fire(k, v == null ? null : v);
                     dirty.set(k, { k, v: v == null ? null : v, t: e.t, after: () => { if (e.l && raw.get(k) === v) raw.del(k); } });
                 } else done.push(() => { if (e.l && raw.get(k) === v) raw.del(k); jclear(k, e.t); });
             } else if (DATA.test(name)) {
@@ -1521,6 +1525,8 @@ const LS = (() => {
         const rows = await wcall("dump");
         leader = true;
         merge(rows);
+        // Taking over from a page that just closed (or waking up): what it had not saved yet is in the journal
+        if (mode === "sqlite") replay(true);
     }
     // The lock is held for as long as this tab runs the database; letGo ends that early (the tab is being frozen)
     const hold = () => new Promise((r) => { letGo = r; });
@@ -1542,11 +1548,33 @@ const LS = (() => {
         stopWorker();
         if (letGo) { const f = letGo; letGo = null; f(); }
     });
+    let rejoin = null; // settles once a woken tab runs the database again, or knows another tab does
     document.addEventListener("resume", () => {
         if (!frozeLeader || !elect) return;
         frozeLeader = false;
-        elect(async () => { try { await lead(); if (dirty.size) schedule(0); return true; } catch (e) { stopWorker(); return false; } });
+        rejoin = new Promise((res) => {
+            setTimeout(res, 3000);
+            elect(async () => { try { await lead(); if (dirty.size) schedule(0); res(); return true; } catch (e) { stopWorker(); res(); return false; } }, res);
+        });
     });
+    // A page that was not listening while other pages wrote (opened ahead of time, kept in the back/forward
+    // cache, or frozen in the background) reads the database again. Every value that changed fires a storage
+    // event, so what the page shows (chapter ticks, book progress, library cards) is redrawn from it.
+    let refreshing = null;
+    function refresh() {
+        if (refreshing) return refreshing;
+        return (refreshing = (async () => {
+            await start();
+            if (mode !== "sqlite" || volatile) return;
+            await new Promise((r) => setTimeout(r, 30)); // a "resume" event first starts taking the database back
+            if (rejoin) { const p = rejoin; await p; if (rejoin === p) rejoin = null; }
+            if (!leader) { try { merge(await rpc("dump", {}, 4000)); } catch (e) { /* the tab that runs it is changing; lead() merges once this one takes over */ } }
+            replay(true);
+        })().finally(() => { refreshing = null; }));
+    }
+    document.addEventListener("prerenderingchange", () => { refresh(); });
+    addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
+    document.addEventListener("resume", () => { refresh(); });
     function start() {
         if (startP) return startP;
         return (startP = new Promise((resolve) => {
@@ -1586,8 +1614,9 @@ const LS = (() => {
                 try { await lead(); if (mode === "pending") settle("sqlite"); else if (mode === "local") { stopWorker(); if (volatile) recover(); return false; } return true; }
                 catch (e) { stopWorker(); if (chan) chan.postMessage({ c: "local", why: reasonOf(e) }); fall(reasonOf(e)); return false; }
             };
-            elect = (own2) => navigator.locks.request("locked-db-leader", { ifAvailable: true }, async (lock) => {
+            elect = (own2, busy) => navigator.locks.request("locked-db-leader", { ifAvailable: true }, async (lock) => {
                 if (lock) { if (await own2()) await hold(); return; }
+                if (busy) busy(); // another tab runs it
                 // Another tab runs it: ask that tab for the data, and wait to take over if it closes
                 navigator.locks.request("locked-db-leader", async () => { if (await own2()) await hold(); });
                 // Keep asking while this tab has nothing: a tab asleep in the background answers once it wakes
@@ -1749,6 +1778,7 @@ const LS = (() => {
 
     const api = {
         ready: start,
+        refresh,
         entries, apply,
         watch: (f) => { watchers.add(f); return () => watchers.delete(f); },
         status,
@@ -1853,6 +1883,7 @@ const LS = (() => {
 <div class="ldb__acts">${db ? `<button type="button" class="lib-tool" data-act="export">Download a copy</button>` : ""}${s.volatile ? "" : `<button type="button" class="lib-tool" data-act="json" title="One file with your notes, ink, ticks, flashcards, study time and settings. Restore it on any device">Download for another device</button><button type="button" class="lib-tool" data-act="import">Restore from a file...</button>`}${s.persisted === false ? `<button type="button" class="lib-tool" data-act="protect">Keep this data safe</button>` : ""}</div>
 <input type="file" accept=".sqlite3,.sqlite,.db,.json,application/json,application/vnd.sqlite3,application/x-sqlite3" hidden data-file>
 <label class="ldb__rem"><input type="checkbox" data-gloss${window.__glossary && !window.__glossary.isOff() ? " checked" : ""}> Show definitions for technical terms</label>
+${window.__wake ? `<label class="ldb__rem">Keep the screen on for <select data-wake aria-label="Keep the screen on">${[[0, "off (sleeps as usual)"], [10, "10 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [-1, "as long as a page is open"]].map(([v, t]) => `<option value="${v}"${window.__wake.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select> after my last touch</label>` : ""}
 ${window.__lockIdle ? `<label class="ldb__rem">Lock the library when I'm away for <select data-idle aria-label="Lock when away">${[[0, "never"], [5, "5 minutes"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"]].map(([v, t]) => `<option value="${v}"${window.__lockIdle.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
 <label class="ldb__rem">Remind me to download a copy <select data-rem aria-label="Backup reminder">${[[7, "every week"], [14, "every 2 weeks"], [30, "every month"], [0, "never"]].map(([v, t]) => `<option value="${v}"${LS.backupEvery() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
 <p class="ldb__p">${LS.backupLast() ? "Last copy downloaded " + esc(new Date(LS.backupLast()).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "." : "No copy downloaded from this device yet."}</p>
@@ -1949,6 +1980,8 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         body.addEventListener("change", (e) => {
             const gx = e.target.closest("[data-gloss]");
             if (gx && window.__glossary) { if (gx.checked) { window.__glossary.on(); window.__glossary.mark(document); say("Terms are underlined again: hover, tap or press Enter on one to see what it means."); } else { try { localStorage.setItem("gl-off", "1"); } catch (er) { /* blocked */ } window.__glossary.unmark(document); say("Term definitions are off."); } return; }
+            const wk = e.target.closest("[data-wake]");
+            if (wk && window.__wake) { window.__wake.set(+wk.value); say(+wk.value > 0 ? "The screen stays on until " + wk.options[wk.selectedIndex].text + " pass with no touch, key, pen or scroll." : +wk.value < 0 ? "The screen stays on while a library page is open and showing." : "The screen sleeps as usual."); return; }
             const idle = e.target.closest("[data-idle]");
             if (idle && window.__lockIdle) { window.__lockIdle.set(+idle.value); say(+idle.value ? "The library locks itself after " + idle.options[idle.selectedIndex].text + " with no touch, key or scroll." : "The library stays unlocked until you lock it or the time you picked at unlock runs out."); return; }
             const rem = e.target.closest("[data-rem]");
@@ -2147,6 +2180,52 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
     setInterval(check, 30000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
     window.__lockIdle = { get: mins, set: (m) => { ss(() => localStorage.setItem(IDLE, String(Math.max(0, +m || 0)))); active(); } };
+})();
+
+// Keep the screen on (/locked/ pages): a screen wake lock while you study, let go after the minutes you pick
+// with no touch, key, pen or scroll (localStorage "wake-mins", default 30, 0 = off, -1 = as long as the page is
+// open). Taken again at the next touch and whenever the page shows again. Browsers without the Screen Wake Lock
+// API simply sleep as before.
+(function () {
+    if (!/^\/locked\//.test(location.pathname) || !navigator.wakeLock || !navigator.wakeLock.request) return;
+    const KEY = "wake-mins";
+    const ss = (f) => { try { return f(); } catch (e) { return null; } };
+    const mins = () => { const v = ss(() => localStorage.getItem(KEY)); return v === null || v === "" || !Number.isFinite(+v) ? 30 : +v; };
+    let lock = null, asking = false, last = Date.now(), timer = 0;
+    const release = () => { clearTimeout(timer); timer = 0; const l = lock; lock = null; if (l) l.release().catch(() => {}); };
+    const arm = () => {
+        clearTimeout(timer); timer = 0;
+        const m = mins();
+        if (m > 0) timer = setTimeout(() => { if (Date.now() - last >= m * 60000 - 1000) release(); else arm(); }, Math.max(1000, last + m * 60000 - Date.now()));
+    };
+    const take = async () => {
+        if (!mins() || document.prerendering || document.visibilityState !== "visible") return release();
+        arm();
+        if ((lock && !lock.released) || asking) return;
+        asking = true;
+        try {
+            const l = await navigator.wakeLock.request("screen");
+            if (document.visibilityState !== "visible" || !mins()) l.release().catch(() => {});
+            else { lock = l; l.addEventListener("release", () => { if (lock === l) lock = null; }); }
+        } catch (e) { /* battery saver, or not allowed here: the screen sleeps as usual */ }
+        asking = false;
+    };
+    let seen = 0;
+    const touched = () => {
+        last = Date.now();
+        if (last - seen < 5000 && lock) return; // at most one check every few seconds while it holds
+        seen = last;
+        take();
+    };
+    ["pointerdown", "keydown", "wheel", "touchstart"].forEach((t) => document.addEventListener(t, touched, { passive: true, capture: true }));
+    window.addEventListener("scroll", touched, { passive: true });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { last = Date.now(); take(); } });
+    if (document.prerendering) document.addEventListener("prerenderingchange", () => { last = Date.now(); take(); }, { once: true }); else take();
+    window.__wake = {
+        get: mins,
+        set: (m) => { ss(() => localStorage.setItem(KEY, String(Math.max(-1, Math.round(+m) || 0)))); last = Date.now(); if (mins()) take(); else release(); },
+        held: () => !!(lock && !lock.released),
+    };
 })();
 
 // Library dashboard (/locked/, built by scripts/protect.cjs): the notebooks
@@ -2927,6 +3006,16 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
                 else if (window.__toast) window.__toast("To install: tap Share, then Add to Home Screen.");
             });
         }
+        // Chapter ticks and opened times changed elsewhere (another tab, sync, or this page catching up after it was
+        // opened ahead of time or kept in the back/forward cache): the cards' progress bars are drawn again
+        let redrawT = 0;
+        const onStore = (e) => {
+            if (!wrap.isConnected) { window.removeEventListener("storage", onStore); return; }
+            if (e.key !== null && !/^(book-done:|book-cards:|library-visits$|library-pins$)/.test(e.key)) return;
+            clearTimeout(redrawT);
+            redrawT = setTimeout(() => { if (wrap.isConnected && st.view !== "graph") draw(); }, 80);
+        };
+        window.addEventListener("storage", onStore);
         draw();
     };
 })();
@@ -2947,6 +3036,21 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
     const saveCards = (book, set) => safe(() => LS.setItem("book-cards:" + book, JSON.stringify({ list: [...set] })));
     const lastOf = (book) => { const v = safe(() => LS.getItem("book-last:" + book)); return okSlug(v) ? v : ""; };
     window.__bookProgress = (book, chapters) => { const d = doneOf(book); return { done: chapters.filter((c) => d.has(c.slug)).length, last: lastOf(book) }; };
+    // Calls fn when this book's ticks change from anywhere else: another tab, sync, or the page catching up after it
+    // was opened ahead of time, kept in the back/forward cache or woken (LS fires a storage event for each change).
+    // Stops once el leaves the page.
+    const onProgress = (book, el, fn) => {
+        const keys = ["book-done:" + book, "book-cards:" + book, "book-last:" + book];
+        let t = 0;
+        const h = (e) => {
+            if (!el.isConnected) { window.removeEventListener("storage", h); return; }
+            if (e.key !== null && !keys.includes(e.key)) return;
+            clearTimeout(t);
+            t = setTimeout(() => { if (el.isConnected) fn(); }, 60);
+        };
+        window.addEventListener("storage", h);
+    };
+    window.__onBookProgress = onProgress;
 
     const chaptersOf = (list) => (Array.isArray(list) ? list : []).filter((c) => c && okSlug(c.slug)).map((c, i) => ({
         slug: c.slug, n: i + 1, title: String(c.title || c.slug), sub: String(c.sub || ""), group: String(c.group || "").slice(0, 40), minutes: +c.minutes || 1,
@@ -2966,14 +3070,16 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         const book = String(data.slug || "");
         if (!okSlug(book)) return null;
         const chs = chaptersOf(data.chapters);
-        const done = doneOf(book), last = lastOf(book);
+        // let: redrawn in place when the ticks change (repaint below)
+        let done = doneOf(book), last = lastOf(book);
         const url = (c, id) => "/locked/" + book + "/" + c.slug + "/" + (id ? "#" + encodeURIComponent(id) : "");
-        const nDone = chs.filter((c) => done.has(c.slug)).length;
+        let nDone = chs.filter((c) => done.has(c.slug)).length;
         // Chapters whose "Flashcards finished" box is ticked (only ones still in the book)
-        const cardsDone = cardsOf(book);
-        const nCards = chs.filter((c) => cardsDone.has(c.slug)).length;
-        const pct = chs.length ? Math.round(100 * nDone / chs.length) : 0;
-        const next = chs.find((c) => c.slug === last && !done.has(c.slug)) || chs.find((c) => !done.has(c.slug)) || chs[0];
+        let cardsDone = cardsOf(book);
+        let nCards = chs.filter((c) => cardsDone.has(c.slug)).length;
+        let pct = chs.length ? Math.round(100 * nDone / chs.length) : 0;
+        const nextOf = () => chs.find((c) => c.slug === last && !done.has(c.slug)) || chs.find((c) => !done.has(c.slug)) || chs[0];
+        let next = nextOf();
         const mins = chs.reduce((a, c) => a + c.minutes, 0);
         const title = String(data.title || book);
         // The visible title becomes the book's; Lock puts the public one back
@@ -2999,28 +3105,34 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         // Sections: one card per group (for example IAM) that opens to its chapters
         const openKey = "book-open:" + book;
         const openSet = new Set((() => { try { const v = JSON.parse(LS.getItem(openKey) || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch (e) { return []; } })());
+        const gsum = (list) => {
+            const dn = list.filter((c) => done.has(c.slug)).length;
+            const cn = list.filter((c) => cardsDone.has(c.slug)).length;
+            const gm = list.reduce((a, c) => a + c.minutes, 0);
+            const hot = list.some((c) => c.slug === last);
+            return `<small>${list.length} chapter${list.length === 1 ? "" : "s"} · ${gm >= 60 ? Math.round(gm / 6) / 10 + " h" : gm + " min"} · ${dn} of ${list.length} done${cn ? ` · ${cn} of ${list.length} flashcards finished` : ""}${hot ? " · reading" : ""}</small><span class="bk-mini"><span style="width:${Math.round(100 * dn / list.length)}%"></span></span>`;
+        };
         const groupsHtml = () => {
             const names = [...new Set(chs.map(gname))];
             return names.map((g, gi) => {
                 const list = chs.filter((c) => gname(c) === g);
-                const dn = list.filter((c) => done.has(c.slug)).length;
-                const cn = list.filter((c) => cardsDone.has(c.slug)).length;
-                const gm = list.reduce((a, c) => a + c.minutes, 0);
-                const hot = list.some((c) => c.slug === last);
                 const open = openSet.has(g);
                 const words = String(g).match(/[A-Za-z0-9]+/g) || ["?"];
                 const ini = (words.length === 1 ? words[0].slice(0, 3) : words.slice(0, 2).map((w) => w[0]).join("")).toUpperCase();
-                return `<section class="bk-group${open ? " is-open" : ""}" data-group="${esc(g)}"><button type="button" class="bk-group__h" aria-expanded="${open}" aria-controls="bk-g${gi}"><span class="bk-group__ic">${esc(ini)}</span><span class="bk-group__t"><b>${esc(g)}</b><small>${list.length} chapter${list.length === 1 ? "" : "s"} · ${gm >= 60 ? Math.round(gm / 6) / 10 + " h" : gm + " min"} · ${dn} of ${list.length} done${cn ? ` · ${cn} of ${list.length} flashcards finished` : ""}${hot ? " · reading" : ""}</small><span class="bk-mini"><span style="width:${Math.round(100 * dn / list.length)}%"></span></span></span><span class="bk-group__chev" aria-hidden="true">▾</span></button><div class="bk-group__b" id="bk-g${gi}"${open ? "" : " hidden"}><div class="bk-group__tools"><button type="button" class="lib-tool" data-cards-group>Flashcards for ${esc(g)}</button></div>${tocHtml(list)}</div></section>`;
+                return `<section class="bk-group${open ? " is-open" : ""}" data-group="${esc(g)}"><button type="button" class="bk-group__h" aria-expanded="${open}" aria-controls="bk-g${gi}"><span class="bk-group__ic">${esc(ini)}</span><span class="bk-group__t"><b>${esc(g)}</b>${gsum(list)}</span><span class="bk-group__chev" aria-hidden="true">▾</span></button><div class="bk-group__b" id="bk-g${gi}"${open ? "" : " hidden"}><div class="bk-group__tools"><button type="button" class="lib-tool" data-cards-group>Flashcards for ${esc(g)}</button></div>${tocHtml(list)}</div></section>`;
             }).join("");
         };
+        const ringHtml = () => `<div class="bk-ring" title="${nDone} of ${chs.length} chapters done"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="bk-ring__bg" cx="50" cy="50" r="44"/><circle class="bk-ring__fg" cx="50" cy="50" r="44" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - pct / 100)}"/></svg><span><strong>${pct}%</strong><small>${nDone} of ${chs.length}</small></span></div>`;
+        const contHtml = () => (next ? `<a class="bk-continue" href="${url(next)}"><span class="bk-num">${next.n}</span><span><small>${nDone === chs.length ? "Read again" : nDone || last ? "Continue reading" : "Start reading"}</small><b>${esc(next.title)}</b></span><span class="bk-go">${minsOf(next)} →</span></a>` : "");
+        const cardsTile = () => `<div class="bk-stats__cards" title="${nCards} of ${chs.length} chapters have their flashcards finished"><b>${nCards}<small> of ${chs.length}</small></b><span>Flashcards finished</span><span class="bk-mini"><span style="width:${chs.length ? Math.round(100 * nCards / chs.length) : 0}%"></span></span></div>`;
         const wrap = document.createElement("div");
         wrap.className = "bk-home";
         wrap.innerHTML = `<nav class="bk-crumbs" aria-label="Breadcrumb"><a href="/locked/">Library</a><span aria-hidden="true">/</span><span>${esc(title)}</span></nav>
 <section class="bk-hero"><div><p class="bk-kicker">${kicker(data)}</p>${data.summary ? `<p class="bk-lede">${esc(data.summary)}</p>` : ""}</div>
-<div class="bk-ring" title="${nDone} of ${chs.length} chapters done"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="bk-ring__bg" cx="50" cy="50" r="44"/><circle class="bk-ring__fg" cx="50" cy="50" r="44" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - pct / 100)}"/></svg><span><strong>${pct}%</strong><small>${nDone} of ${chs.length}</small></span></div></section>
-${next ? `<a class="bk-continue" href="${url(next)}"><span class="bk-num">${next.n}</span><span><small>${nDone === chs.length ? "Read again" : nDone || last ? "Continue reading" : "Start reading"}</small><b>${esc(next.title)}</b></span><span class="bk-go">${minsOf(next)} →</span></a>` : ""}
+${ringHtml()}</section>
+${contHtml()}
 <div class="bk-actions"><a class="lib-tool" href="/locked/cheatsheet/#exam=${book}">Exam mode</a><a class="lib-tool" href="/locked/cheatsheet/#from=${book}">Commands</a><button type="button" class="lib-tool" data-cards-book>Flashcards</button><button type="button" class="lib-tool" data-offline-book>Save for offline</button></div>
-<div class="bk-stats"><div><b>${chs.length}</b><span>Chapters</span></div><div><b>${chs.reduce((a, c) => a + c.sections.length, 0)}</b><span>Topics</span></div><div><b>${mins >= 60 ? Math.round(mins / 6) / 10 + " h" : mins + " min"}</b><span>Reading time</span></div><div><b>${nDone}</b><span>Done</span></div><div class="bk-stats__cards" title="${nCards} of ${chs.length} chapters have their flashcards finished"><b>${nCards}<small> of ${chs.length}</small></b><span>Flashcards finished</span><span class="bk-mini"><span style="width:${chs.length ? Math.round(100 * nCards / chs.length) : 0}%"></span></span></div></div>
+<div class="bk-stats"><div><b>${chs.length}</b><span>Chapters</span></div><div><b>${chs.reduce((a, c) => a + c.sections.length, 0)}</b><span>Topics</span></div><div><b>${mins >= 60 ? Math.round(mins / 6) / 10 + " h" : mins + " min"}</b><span>Reading time</span></div><div class="bk-stats__done"><b>${nDone}</b><span>Done</span></div>${cardsTile()}</div>
 <div class="bk-slot"></div>
 <p class="bk-h">Book map</p><div class="prose bk-map"><pre><code class="language-markmap"></code></pre></div>
 <p class="bk-maplegend" aria-hidden="true"><span data-k="done">Done</span><span data-k="reading">Reading</span><span data-k="hl">Has highlights</span></p>
@@ -3065,6 +3177,9 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
                 const c = chs.find((x) => a.getAttribute("href") === url(x));
                 if (!c) return;
                 const st = done.has(c.slug) ? "done" : c.slug === last || left(c) ? "reading" : "";
+                // The label's tick follows the ticks too (they can change after the map was drawn)
+                const tx = a.textContent, ticked = / ✓$/.test(tx);
+                if (ticked !== done.has(c.slug) && a.childElementCount === 0) a.textContent = ticked ? tx.replace(/ ✓$/, "") : tx + " ✓";
                 const g = a.closest("g");
                 if (g && g.dataset.bk !== st) g.dataset.bk = st;
                 if (a.dataset.bk !== st) a.dataset.bk = st;
@@ -3072,7 +3187,34 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
             });
         };
         const mo = new MutationObserver(() => { clearTimeout(mt); mt = setTimeout(paintMap, 50); });
-        mo.observe(mapBox, { childList: true, subtree: true });
+        mo.observe(mapBox, { childList: true, subtree: true, characterData: true });
+        // Ticks changed elsewhere (a chapter page, another tab, sync, or this page catching up after it was opened
+        // ahead of time or kept in the back/forward cache): redraw every count, bar and pill in place
+        const repaint = () => {
+            done = doneOf(book); cardsDone = cardsOf(book); last = lastOf(book);
+            nDone = chs.filter((c) => done.has(c.slug)).length;
+            nCards = chs.filter((c) => cardsDone.has(c.slug)).length;
+            pct = chs.length ? Math.round(100 * nDone / chs.length) : 0;
+            next = nextOf();
+            const swap = (el, html) => { if (!el) return; const t = document.createElement("template"); t.innerHTML = html.trim(); if (t.content.firstElementChild) el.replaceWith(t.content.firstElementChild); else el.remove(); };
+            swap(wrap.querySelector(".bk-ring"), ringHtml());
+            const ct = wrap.querySelector(".bk-continue");
+            if (ct) swap(ct, contHtml());
+            else if (next) wrap.querySelector(".bk-hero").insertAdjacentHTML("afterend", contHtml());
+            const dt = wrap.querySelector(".bk-stats__done b");
+            if (dt) dt.textContent = nDone;
+            swap(wrap.querySelector(".bk-stats__cards"), cardsTile());
+            if (grouped) {
+                wrap.querySelectorAll(".bk-group").forEach((sec) => {
+                    const list = chs.filter((c) => gname(c) === sec.dataset.group);
+                    const t = sec.querySelector(".bk-group__t");
+                    if (t) t.innerHTML = `<b>${esc(sec.dataset.group)}</b>${gsum(list)}`;
+                    swap(sec.querySelector(".bk-toc"), tocHtml(list));
+                });
+            } else swap(wrap.querySelector(".bk-toc"), tocHtml(chs));
+            paintMap();
+        };
+        onProgress(book, wrap, repaint);
         // My highlights, from every chapter (decrypted here, kept in memory)
         if (window.__highlightsOf && window.__highlightList) {
             Promise.all(chs.map((c) => window.__highlightsOf("/locked/" + book + "/" + c.slug + "/").then((list) => ({ c, list })))).then((all) => {
@@ -3213,14 +3355,24 @@ ${grouped ? "<div class=\"bk-groups\">" + groupsHtml() + "</div>" : tocHtml(chs)
             const d = cardsOf(book);
             if (e.target.checked) d.add(c.slug); else d.delete(c.slug);
             saveCards(book, d);
-            out.querySelectorAll(".bk-side__list").forEach((x) => { x.innerHTML = list(); });
+            sideDraw();
         });
+        const sideDraw = () => {
+            out.querySelectorAll(".bk-side__head").forEach((x) => { x.innerHTML = head(); });
+            out.querySelectorAll(".bk-side__list").forEach((x) => { const top = x.scrollTop; x.innerHTML = list(); x.scrollTop = top; });
+        };
         foot.querySelector("input:not([data-cards])").addEventListener("change", (e) => {
             const d = doneOf(book);
             if (e.target.checked) d.add(c.slug); else d.delete(c.slug);
             saveDone(book, d);
-            out.querySelectorAll(".bk-side__head").forEach((x) => { x.innerHTML = head(); });
-            out.querySelectorAll(".bk-side__list").forEach((x) => { x.innerHTML = list(); });
+            sideDraw();
+        });
+        // Ticks changed elsewhere, or this page was opened ahead of time (the next chapter is) before the last
+        // chapter was ticked: the boxes, the chapter list and "N of M chapters done" follow
+        onProgress(book, foot, () => {
+            foot.querySelector("input:not([data-cards])").checked = doneOf(book).has(c.slug);
+            foot.querySelector("input[data-cards]").checked = cardsOf(book).has(c.slug);
+            sideDraw();
         });
 
         // Reading progress, "On this page" following along, [ and ] for chapters

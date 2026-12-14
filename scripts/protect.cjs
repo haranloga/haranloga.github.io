@@ -89,6 +89,7 @@ if (!libraryOnly) {
     if (!input || !slug) die('Usage: node scripts/protect.cjs <file.md|file.html> --slug my-page --title "Private notes" [--generate | --password-file f] [--hint "..."]\n       node scripts/protect.cjs --library --password-file f');
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 60) die("--slug must be lowercase letters, digits and hyphens (max 60), e.g. client-notes");
     if (slug === "cheatsheet") die("--slug cheatsheet is reserved for the cheat sheet the library builds. Pick another slug.");
+    if (slug === "questions") die("--slug questions is reserved for the question bank (scripts/question-bank.cjs). Pick another slug.");
     if (title.length > 120) die("--title is too long (max 120 characters).");
     if (hint.length > 300) die("--hint is too long (max 300 characters).");
     if (!fs.existsSync(input)) die("Not found: " + input);

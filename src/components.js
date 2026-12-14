@@ -1363,7 +1363,7 @@ document.addEventListener("DOMContentLoaded", () => {
 //    moves those entries across. Older versions kept everything in
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
-    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|ncchat:|aichat:|rough:|scratch-list$|fc-settings$)/;
+    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|ncchat:|aichat:|rough:|qb:|scratch-list$|fc-settings$)/;
     const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
@@ -2684,7 +2684,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 <div class="lib-stat"><span class="lib-stat__n">${sum((n) => n.questions)}</span><span class="lib-stat__l">Revise questions</span></div>
 <button type="button" class="lib-stat lib-stat--due" data-due-tile><span class="lib-stat__n" data-due-count>0</span><span class="lib-stat__l">Due for review</span></button>
 </div>
-<div class="lib-tools"><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
+<div class="lib-tools"><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
 </section>
 <div class="lib-search" role="search">
 ${ICON.search}
@@ -2719,6 +2719,8 @@ ${ICON.search}
 </div>`;
 
         const $ = (s) => out.querySelector(s);
+        // The question bank link shows once its page is published (it is locked on the owner's computer)
+        fetch("/locked/questions/", { method: "HEAD", cache: "no-store" }).then((r) => { const a = $("[data-qbank-link]"); if (a && r.ok) a.hidden = false; }).catch(() => {});
         const grid = $(".lib-grid"), empty = $(".lib-empty"), count = $(".lib-count");
         const chips = $(".lib-chips"), sortSel = $(".lib-sort select");
         const q = $(".lib-search input"), results = $(".lib-results");
@@ -10021,6 +10023,25 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             window.__renderLibrary(out, libJson.textContent);
             return;
         }
+        // The interview question bank: its renderer is a file of its own (src/qbank.js), loaded only here
+        const qbJson = out.querySelector("script[data-qbank]");
+        if (qbJson) {
+            out.classList.remove("prose");
+            root.classList.add("is-library");
+            const qbText = qbJson.textContent;
+            const qbGo = () => { if (window.__renderQuestions) window.__renderQuestions(out, qbText, root); };
+            if (window.__renderQuestions) qbGo();
+            else {
+                const me = document.querySelector('script[src*="/components.js"]');
+                const v = me && me.src.indexOf("?") > 0 ? me.src.slice(me.src.indexOf("?")) : "";
+                const s = document.createElement("script");
+                s.src = "/qbank.js" + v;
+                s.onload = qbGo;
+                s.onerror = () => { out.textContent = "The question bank could not load. Check the connection and reload the page."; };
+                document.head.appendChild(s);
+            }
+            return;
+        }
         // The cheat sheet and exam mode
         const csJson = out.querySelector("script[data-cheatsheet]");
         if (csJson && window.__renderCheatsheet) {
@@ -10268,7 +10289,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         document.documentElement.classList.remove("fc-open");
         out.innerHTML = "";
         out.classList.add("prose");
-        root.classList.remove("is-library", "is-book", "is-chapter", "is-cheat");
+        root.classList.remove("is-library", "is-book", "is-chapter", "is-cheat", "is-qbank");
         const pt = root.querySelector(".page-title");
         if (pt && pt.dataset.publicTitle !== undefined) { pt.textContent = pt.dataset.publicTitle; delete pt.dataset.publicTitle; }
         out.hidden = true;

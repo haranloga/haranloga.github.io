@@ -8164,7 +8164,20 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const m = location.hash.match(/^#hl-([a-z0-9]{4,16})$/);
             if (m) setTimeout(() => go(m[1]), 50);
         });
-        return { count: () => list.length, go, cleanup };
+        // Ask AI about one whole block (a paragraph, a heading) as if it were selected: a button can open the chat,
+        // and an answer saved from it lands as a note under that block
+        const ask = (blk) => {
+            if (!blk || !box.contains(blk)) return;
+            const rg = document.createRange();
+            rg.selectNodeContents(blk);
+            const tn = textNodes(box);
+            const s = offsetOf(tn, rg.startContainer, rg.startOffset), e = offsetOf(tn, rg.endContainer, rg.endOffset);
+            const rect = blk.getBoundingClientRect();
+            if (s < 0 || e <= s || !tn.text.slice(s, e).trim()) return askAi(null, rect, blk.textContent, blk);
+            const q = tn.text.slice(s, e);
+            askAi({ s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn }, rect, q);
+        };
+        return { count: () => list.length, go, cleanup, ask };
     };
 
     // ── Command palette: Ctrl/Cmd+K on any unlocked page ──

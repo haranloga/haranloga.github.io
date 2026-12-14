@@ -187,14 +187,14 @@
         const savePref = () => writePref({ sec: view.sec, sort: view.sort });
 
         // Routes: #s=<sec> (rounds), #t=<sec> (tracking), #r=<sec>/<round slug>, #c=<sec>/<id> (practise a coding question),
-        // #a=<sec>/<id> (a full answer; #a=<id> finds it in either section)
+        // #q=<id> (one question's own page: its full answer when it has one; the id is the progress id, the same in every
+        // round and section, so a link never changes; #a= is the older form and works the same)
         function route() {
-            const a = /^#a=(?:(main|ai)\/)?([0-9a-f]{10})$/.exec(location.hash);
+            const a = /^#(?:a|q)=(?:(main|ai)\/)?([0-9a-f]{10})$/.exec(location.hash);
             if (a) {
-                for (const sec of a[1] ? [a[1]] : [view.sec, view.sec === "main" ? "ai" : "main"]) {
-                    const q = qs[sec].find((x) => x.ans && (x.id === a[2] || x.pid === a[2]));
-                    if (q) return { page: "answer", sec, q };
-                }
+                const q = findQ(a[2], a[1]);
+                if (q) return { page: q.ans ? "answer" : "question", sec: q.sec, q };
+                return { page: "gone", sec: view.sec, id: a[2] };
             }
             const c = /^#c=(main|ai)\/([0-9a-f]{10})$/.exec(location.hash);
             if (c) {
@@ -207,6 +207,24 @@
             if (m[1] === "r" && r) return { page: "round", sec: m[2], round: r };
             return { page: m[1] === "t" ? "tracking" : "home", sec: m[2] };
         }
+        // A question by any id it has had: its progress id, its own id in a section, or an id it was merged from
+        function findQ(id, sec) {
+            for (const s2 of sec ? [sec] : [view.sec, view.sec === "main" ? "ai" : "main"]) {
+                const q = qs[s2].find((x) => x.pid === id) || qs[s2].find((x) => x.id === id) || qs[s2].find((x) => x.old.includes(id));
+                if (q) return q;
+            }
+            return null;
+        }
+        const qHref = (q) => "#q=" + q.pid;
+        const qUrl = (q) => location.origin + location.pathname + qHref(q);
+        function copyText(text, done) {
+            const ok = () => toast(done), bad = () => toast("Copy did not work here");
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, bad); else bad();
+        }
+        const linkBtn = (q) => h("button", {
+            type: "button", class: "qb-act qb-act--link", title: "Copy this question's link. Its id is " + q.pid + ": give Claude the link or the id to write or change its answer.",
+            onclick: () => copyText(qUrl(q), "Link copied (id " + q.pid + ")"),
+        }, h("span", { "aria-hidden": "true", text: "🔗" }), " Link");
         const go = (hash) => { if (location.hash !== hash) location.hash = hash; else draw(); };
 
         const wrap = h("div", { class: "qb" });
@@ -218,12 +236,14 @@
             ncCache.clear(); // a NeetCode page may have recorded a solve since
             if (rt.page === "practice" && rt.q.nc) { location.replace(rt.q.nc); return; } // the NeetCode page is its home
             if (rt.page === "practice" && practice && practice.q === rt.q && wrap.contains(practice.el)) { practice.marks(); return; }
-            if (rt.page === "answer" && answer && answer.q === rt.q && wrap.contains(answer.el)) { answer.marks(); return; }
+            if ((rt.page === "answer" || rt.page === "question") && answer && answer.q === rt.q && wrap.contains(answer.el)) { answer.marks(); return; }
             leavePractice();
             leaveAnswer();
             wrap.textContent = "";
             if (rt.page === "practice") { drawPractice(rt.q); return; }
             if (rt.page === "answer") { drawAnswer(rt.q); return; }
+            if (rt.page === "question") { drawQuestion(rt.q); return; }
+            if (rt.page === "gone") { drawGone(rt.id); return; }
             if (rt.page === "round") { if (view.at !== rt.round) { view.at = rt.round; view.rq = ""; } drawRound(rt.round); }
             else { drawHome(rt.page); }
         }
@@ -317,14 +337,14 @@
                 onclick: () => { if (navigator.clipboard) navigator.clipboard.writeText(q.title).then(() => toast("Question copied"), () => toast("Copy did not work here")); },
             }, "Copy");
             const code = q.code ? practiseLink(q) : null;
-            const read = q.ans ? h("a", { class: "qb-act qb-act--ans", href: "#a=" + q.sec + "/" + q.id, title: "Read the full answer" }, "Read answer") : null;
+            const read = q.ans ? h("a", { class: "qb-act qb-act--ans", href: qHref(q), title: "Read the full answer" }, "Read answer") : null;
             const src = q.url ? h("a", { class: "qb-act qb-act--src", href: q.url, target: "_blank", rel: "noopener noreferrer", title: "Open where this question came from" }, "Source") : null;
 
             return h("li", { class: "qb-q" + (s === 2 ? " is-nailed" : s === 1 ? " is-practised" : ""), "data-id": q.id },
                 top,
-                q.ans ? h("p", { class: "qb-q__t" }, h("a", { href: "#a=" + q.sec + "/" + q.id, text: q.title })) : h("p", { class: "qb-q__t", text: q.title }),
+                h("p", { class: "qb-q__t" }, h("a", { href: qHref(q), title: q.ans ? "Open the full answer" : "Open this question on its own page, with Ask AI and notes", text: q.title })),
                 meta, coBox, roles,
-                h("div", { class: "qb-q__act" }, read, code, mark(1, "Practised"), mark(2, "Nailed"), star, copy, src));
+                h("div", { class: "qb-q__act" }, read, code, mark(1, "Practised"), mark(2, "Nailed"), star, copy, linkBtn(q), src));
         }
         function refreshCard(li, q, showRound, num) {
             if (!li) return;
@@ -420,8 +440,8 @@
             wrap.appendChild(h("nav", { class: "qb-crumbs", "aria-label": "Question bank" },
                 h("a", { href: "#r=" + q.sec + "/" + slug(q.round), text: "← " + q.round }),
                 h("span", { class: "qb-crumbs__pn" },
-                    prevA ? h("a", { href: "#a=" + q.sec + "/" + prevA.id, title: prevA.title, text: "‹ Previous answer" }) : null,
-                    nextA ? h("a", { href: "#a=" + q.sec + "/" + nextA.id, title: nextA.title, text: "Next answer ›" }) : null)));
+                    prevA ? h("a", { href: qHref(prevA), title: prevA.title, text: "‹ Previous answer" }) : null,
+                    nextA ? h("a", { href: qHref(nextA), title: nextA.title, text: "Next answer ›" }) : null)));
 
             const el = h("article", { class: "qa" });
             // Header: the round, the question, what it takes, your marks
@@ -439,7 +459,7 @@
                 add(marks, [mark(1, "Practised"), mark(2, "Nailed"), h("button", {
                     type: "button", class: "qb-act qb-act--star", "aria-pressed": String(starred(q.pid)), "aria-label": starred(q.pid) ? "Unstar" : "Star", title: starred(q.pid) ? "Unstar" : "Star to come back to it",
                     onclick: () => { setStatus(q, null, !starred(q.pid)); fillMarks(); },
-                }, "★"), q.code ? practiseLink(q) : null,
+                }, "★"), q.code ? practiseLink(q) : null, linkBtn(q),
                 q.url ? h("a", { class: "qb-act qb-act--src", href: q.url, target: "_blank", rel: "noopener noreferrer", title: "Open where this question came from" }, "Source") : null]);
                 const end = el.querySelector(".qa-end__marks");
                 if (end && end !== marks) end.__fill();
@@ -462,6 +482,7 @@
             el.appendChild(toc);
 
             const body = h("div", { class: "qa-body" });
+            body.appendChild(h("p", { class: "qa-bank" }, h("span", { class: "qa-bank__k", text: "In the bank: " }), h("span", { class: "qa-bank__t", text: q.title })));
             const parts = [];
             secs.forEach((x, i) => {
                 const k = SEC_NAME[x.k] ? x.k : "more";
@@ -541,8 +562,9 @@
             el.appendChild(h("footer", { class: "qa-end" },
                 h("p", { class: "qa-end__t", text: "Could you give this answer without looking?" }),
                 endMarks,
-                nextA ? h("a", { class: "qa-next", href: "#a=" + q.sec + "/" + nextA.id }, h("span", { class: "qa-next__k", text: "Next answer · " + nextA.round }), h("span", { class: "qa-next__t", text: nextA.title })) : null,
-                h("p", { class: "qb-note", text: "Select any text to highlight it, add a note or ask the AI about it. Your notes stay with this answer." + (A.u ? " Answer written " + dayName(A.u) + "." : "") })));
+                nextA ? h("a", { class: "qa-next", href: qHref(nextA) }, h("span", { class: "qa-next__k", text: "Next answer · " + nextA.round }), h("span", { class: "qa-next__t", text: nextA.title })) : null,
+                h("p", { class: "qb-note", text: "Select any text to highlight it, add a note or ask the AI about it. Your notes stay with this answer." + (A.u ? " Answer written " + dayName(A.u) + "." : "") }),
+                claudeBox(q)));
 
             wrap.appendChild(el);
             // Diagrams: tap for full screen
@@ -561,6 +583,91 @@
             stops.push(() => { if (hl && hl.cleanup) { try { hl.cleanup(); } catch (e) { /* gone */ } } });
             answer = { q, el, marks: () => { fillMarks(); }, stop: () => stops.forEach((f) => f()) };
         }
+        // What to send Claude to have this question's answer written or changed: the id is what finds it
+        function claudeBox(q) {
+            const req = "Question bank question " + q.pid + " (" + qUrl(q) + "): \"" + q.title + "\". " +
+                (q.ans ? "Change its full answer: " : "Write its full answer, following QUESTION-BANK.md.");
+            return h("div", { class: "qa-claude" },
+                h("p", { class: "qa-claude__t", text: q.ans ? "To have this answer changed, copy this, add what to change, and send it to Claude:" : "No full answer yet. Copy this and send it to Claude to have one written:" }),
+                h("p", { class: "qa-claude__q" }, h("code", { text: req })),
+                h("div", { class: "qa-claude__b" },
+                    h("button", { type: "button", class: "qb-act", onclick: () => copyText(req, "Copied. Send it to Claude") }, "Copy request"),
+                    h("button", { type: "button", class: "qb-act", onclick: () => copyText(q.pid, "Id copied: " + q.pid) }, "Copy id " + q.pid)));
+        }
+
+        // A question without a full answer yet, on its own page: its link, Ask AI and notes, marks, and how to get an answer
+        function drawQuestion(q) {
+            const stops = [];
+            const inRound = qs[q.sec].filter((x) => x.round === q.round).sort((a, b) => a.pos - b.pos);
+            const at = inRound.indexOf(q), prevQ = inRound[at - 1], nextQ = inRound[at + 1];
+            wrap.appendChild(h("nav", { class: "qb-crumbs", "aria-label": "Question bank" },
+                h("a", { href: "#r=" + q.sec + "/" + slug(q.round), text: "← " + q.round }),
+                h("span", { class: "qb-crumbs__pn" },
+                    prevQ ? h("a", { href: qHref(prevQ), title: prevQ.title, text: "‹ Previous" }) : null,
+                    nextQ ? h("a", { href: qHref(nextQ), title: nextQ.title, text: "Next ›" }) : null)));
+
+            const el = h("article", { class: "qa qa--q" });
+            const kind = KIND[q.kind];
+            const facts = [
+                q.n ? "Asked at " + plural(q.n, "company", "companies") : "Practice question",
+                monthName(q.asked) ? "Last asked " + monthName(q.asked) : "",
+                kind ? kind[0] : "",
+                q.diff || "",
+            ].filter(Boolean);
+            const marks = h("div", { class: "qa-marks", role: "group", "aria-label": "Your progress" });
+            const fillMarks = () => {
+                const s = statusOf(q);
+                marks.textContent = "";
+                const mark = (val, label) => h("button", { type: "button", class: "qb-act qb-act--" + label.toLowerCase(), "aria-pressed": String(s === val), onclick: () => { setStatus(q, statusOf(q) === val ? 0 : val); fillMarks(); } }, label);
+                add(marks, [mark(1, "Practised"), mark(2, "Nailed"), h("button", {
+                    type: "button", class: "qb-act qb-act--star", "aria-pressed": String(starred(q.pid)), "aria-label": starred(q.pid) ? "Unstar" : "Star", title: starred(q.pid) ? "Unstar" : "Star to come back to it",
+                    onclick: () => { setStatus(q, null, !starred(q.pid)); fillMarks(); },
+                }, "★"), q.code ? practiseLink(q) : null, linkBtn(q),
+                q.url ? h("a", { class: "qb-act qb-act--src", href: q.url, target: "_blank", rel: "noopener noreferrer", title: "Open where this question came from" }, "Source") : null]);
+            };
+            el.appendChild(h("header", { class: "qa-head" },
+                h("p", { class: "qb-kicker" }, h("a", { href: "#r=" + q.sec + "/" + slug(q.round), text: q.round }), " · Question " + (at + 1) + " of " + inRound.length),
+                h("h1", { class: "qa-title", text: q.title }),
+                h("p", { class: "qa-facts" }, facts.map((f) => h("span", { text: f }))),
+                marks));
+            fillMarks();
+
+            // The question itself is page text, so it can be highlighted, noted and asked about like any answer
+            const body = h("div", { class: "qa-body" });
+            const qText = h("p", { class: "qa-qtext", text: q.title });
+            const box = h("div", { class: "qa-sec__b prose" }, qText);
+            if (q.companies.length) box.appendChild(h("p", { class: "qa-qmeta" }, h("strong", { text: "Asked at: " }), q.companies.join(", ") + (q.n > q.companies.length ? " and " + plural(q.n - q.companies.length, "more report", "more reports") : "")));
+            if (q.roles.length) box.appendChild(h("p", { class: "qa-qmeta" }, h("strong", { text: "Roles: " }), q.roles.join(", ")));
+            const askBtn = h("button", { type: "button", class: "qb-act qb-act--ai", title: "Ask the AI about this question: how to approach it, a model answer, follow-ups" }, "Ask AI about it");
+            box.appendChild(h("div", { class: "qa-qtools" }, askBtn, h("span", { class: "qa-qtools__t", text: "Or select any words to highlight them, add a note or ask about just that part." })));
+            const det = h("details", { class: "qa-sec qa-sec--ask", open: true },
+                h("summary", { class: "qa-sec__h" }, h("h2", { text: "The question" }), h("span", { class: "qa-sec__chev", "aria-hidden": "true" })),
+                box);
+            body.appendChild(det);
+            el.appendChild(body);
+            el.appendChild(h("footer", { class: "qa-end" },
+                claudeBox(q),
+                nextQ ? h("a", { class: "qa-next", href: qHref(nextQ) }, h("span", { class: "qa-next__k", text: "Next question · " + q.round }), h("span", { class: "qa-next__t", text: nextQ.title })) : null,
+                h("p", { class: "qb-note", text: "Your notes and AI chats on this question stay with it, and are still there once it has a full answer." })));
+            wrap.appendChild(el);
+
+            if (window.__enhanceProse) { try { window.__enhanceProse(body); } catch (e) { /* the page still reads */ } }
+            let hl = null;
+            if (window.__highlights) { try { hl = window.__highlights(body, { path: "/locked/questions/a/" + q.pid + "/" }); } catch (e) { hl = null; } }
+            askBtn.addEventListener("click", () => {
+                if (hl && hl.ask) hl.ask(qText);
+                else toast("Unlock the library to ask the AI");
+            });
+            stops.push(() => { if (hl && hl.cleanup) { try { hl.cleanup(); } catch (e) { /* gone */ } } });
+            answer = { q, el, marks: () => { fillMarks(); }, stop: () => stops.forEach((f) => f()) };
+        }
+        function drawGone(id) {
+            wrap.appendChild(h("nav", { class: "qb-crumbs", "aria-label": "Question bank" }, h("a", { href: "#s=" + view.sec, text: "← All rounds" })));
+            wrap.appendChild(h("div", { class: "qb-empty" },
+                h("p", { text: "No question with the id " + id + " is on this page. It may have been merged into another question or removed in a monthly update." }),
+                h("p", null, "Search for it from ", h("a", { href: "#s=" + view.sec, text: "all rounds" }), ", or ask Claude to look up id " + id + " in question-bank/ledger.json.")));
+        }
+
         function drawRelated(box, rel, q) {
             if (!Array.isArray(rel) || !rel.length) return;
             const byText = new Map();
@@ -570,8 +677,8 @@
                 const x = byText.get(normT(t));
                 if (x && x.pid === q.pid) return;
                 ul.appendChild(h("li", null,
-                    x && x.ans ? h("a", { href: "#a=" + x.sec + "/" + x.id }, h("span", { text: t }), h("span", { class: "qb-badge qb-badge--ans", text: "Full answer" }))
-                        : x ? h("a", { href: "#r=" + x.sec + "/" + slug(x.round), onclick: (e) => { e.preventDefault(); view.rq = t; go("#r=" + x.sec + "/" + slug(x.round)); } }, h("span", { text: t }), h("span", { class: "qa-rel__r", text: x.round }))
+                    x && x.ans ? h("a", { href: qHref(x) }, h("span", { text: t }), h("span", { class: "qb-badge qb-badge--ans", text: "Full answer" }))
+                        : x ? h("a", { href: qHref(x) }, h("span", { text: t }), h("span", { class: "qa-rel__r", text: x.round }))
                             : h("span", { text: t })));
             });
             box.prepend(ul);
@@ -925,7 +1032,7 @@
 
         const onHash = () => {
             if (!wrap.isConnected) { window.removeEventListener("hashchange", onHash); leavePractice(); leaveAnswer(); return; }
-            if (/^#(s|t|r|c|a)=|^$/.test(location.hash)) { draw(); window.scrollTo(0, 0); }
+            if (/^#(s|t|r|c|a|q)=|^$/.test(location.hash)) { draw(); window.scrollTo(0, 0); }
         };
         window.addEventListener("hashchange", onHash);
         // Progress changed in another tab or by sync: redraw the numbers and cards

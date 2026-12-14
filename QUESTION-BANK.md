@@ -79,6 +79,10 @@ The question text for the practice view is only the question's own title and fac
 
 A question can have a full answer: tap it (Read answer, or the title) and it opens as a study page at `#a=<section>/<id>`, or just `#a=<id>`. The page has the interviewer's own wording first, then how to approach it, the answer with diagrams where they help, the spoken answer, follow-ups with answers, related questions, points that score extra and mistakes to avoid. Each part is a section that folds, with a sticky row of chips to jump between them, Test yourself (folds everything but the question), Ask AI and notes on any sentence (kept per answer under `/locked/questions/a/<id>/`), and the same Practised, Nailed and Star marks as the list.
 
+### Every question has its own link
+
+Every question in every round and section opens on its own page at `/locked/questions/#q=<id>`, where `<id>` is its 10-character progress id. Tap the question's title, or **Link** on its card to copy the link. The id is the same wherever the question appears (any round, All rounds or AI engineer), it never changes, and a question merged into another (`same`) still opens through its old id. A question with a full answer opens that answer; one without opens a page with the question, Ask AI about it, notes, the marks, and a **Copy request** box: a ready message for Claude with the id, the link and the question, to have its answer written. On an answered question the same box asks Claude to change the answer. Notes and AI chats are kept per id, so the ones made before an answer exists are still there after. Older `#a=<id>` links work the same way.
+
 ### Where answers live
 
 | What | Where | In git? |
@@ -92,7 +96,7 @@ Answer text reaches this repository only inside the encrypted page. `fetch` down
 
 ### Writing or changing the answer to one question
 
-The owner points at a question by its link (`/locked/questions/#a=<id>`, `#a=main/<id>`, or a round page with the question in view) or by its 10-character id. That id is the progress id: the same in every round and section the question appears in.
+The owner points at a question by its link (`/locked/questions/#q=<id>`, or the older `#a=<id>`) or by its 10-character id, usually by pasting the request the page's **Copy request** button makes. That id is the progress id: the same in every round and section the question appears in. If the id isn't found, look it up in `question-bank/ledger.json` (a merged question's entry names, in its 5th field, the id it repeats, and its 6th field is the progress id).
 
 1. `node scripts/question-bank.cjs find "<words from the question>"` gives the id, round and full wording if only the words are known.
 2. Read `question-bank/answers.json`. **An id already listed there has an answer: change it only when the owner asks for that question by id or link.** Never rewrite an answer as part of another task or a monthly update.

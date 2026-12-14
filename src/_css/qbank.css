@@ -310,3 +310,20 @@ html.qd-open, html.qd-open body { overflow: hidden; }
     .qd-view__hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .qd-view { animation: none; } .qa-sec__chev { transition: none; } }
+
+/* Every question's own page (#q=<id>) and its link */
+.qb-act--link { gap: 0.3rem; }
+.qb-act--link span { font-size: 0.9em; }
+.qb-act--ai { color: var(--accent) !important; border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); font-weight: 600; }
+.qb-act--ai:hover { background: color-mix(in oklab, var(--accent) 10%, var(--bg)); }
+.qa-bank { margin: 0 0 0.9rem; padding: 0.55rem 0.85rem; border-radius: var(--radius-sm); background: var(--bg-elev); font-size: var(--fs-sm); color: var(--fg-muted); line-height: 1.5; }
+.qa-bank__k { font-weight: 600; }
+.qa-qtext { font-size: 1.15rem; line-height: 1.55; font-weight: 500; color: var(--fg); }
+.qa-qmeta { font-size: var(--fs-sm); color: var(--fg-muted); }
+.qa-qtools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.8rem; margin-top: 1rem; }
+.qa-qtools__t { font-size: var(--fs-xs); color: var(--fg-subtle); }
+.qa-claude { margin: 1rem 0 0.4rem; padding: 0.85rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); text-align: left; }
+.qa-claude__t { margin: 0 0 0.5rem; font-size: var(--fs-sm); color: var(--fg-muted); }
+.qa-claude__q { margin: 0 0 0.6rem; }
+.qa-claude__q code { display: block; padding: 0.55rem 0.7rem; border-radius: var(--radius-sm); background: var(--bg); border: 1px solid var(--border); font-size: var(--fs-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.qa-claude__b { display: flex; flex-wrap: wrap; gap: 0.4rem; }

@@ -647,10 +647,13 @@
 
             wrap.appendChild(el);
             // Diagrams: tap for full screen
-            el.querySelectorAll("[data-qd]").forEach((fig) => {
-                const open = () => openDiagram(fig);
+            el.querySelectorAll("[data-qd]").forEach((fig, i) => {
+                const ink = diagramInk(q.pid, i);
+                fig.__ink = ink;
+                stops.push(inkFigure(fig, ink));
+                const open = () => { if (!fig.classList.contains("is-drawing")) openDiagram(fig); };
                 const btn = fig.querySelector("[data-qd-full]");
-                if (btn) btn.addEventListener("click", open);
+                if (btn) btn.addEventListener("click", () => openDiagram(fig, fig.classList.contains("is-drawing")));
                 const svg = fig.querySelector("svg");
                 if (svg) { svg.setAttribute("tabindex", "0"); svg.addEventListener("click", open); svg.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }); }
             });
@@ -850,10 +853,194 @@
             draw();
         }
 
+        // ── Drawing on a diagram: S Pen, mouse or finger, kept per answer and diagram (window.__qdInk in components.js) ──
+        // Strokes are in the diagram's own coordinates, so they stay on the same boxes in the answer and in full screen,
+        // at any zoom. The S Pen's side button or eraser end rubs out; a finger scrolls or pans.
+        const SVGNS = "http://www.w3.org/2000/svg";
+        const INK_C = [["fg", "Ink"], ["#ef4444", "Red"], ["#3b82f6", "Blue"], ["#16a34a", "Green"], ["#f59e0b", "Amber"]];
+        const INK_W = [[2.5, "Thin"], [5, "Thick"], [14, "Marker"]];
+        const inkPref = () => { const d = { c: "#ef4444", w: 2.5 }; try { const v = JSON.parse(localStorage.getItem("qd-ink") || "{}"); return { c: INK_C.some((x) => x[0] === v.c) ? v.c : d.c, w: INK_W.some((x) => x[0] === v.w) ? v.w : d.w }; } catch (e) { return d; } };
+        const inkSetPref = (v) => { try { localStorage.setItem("qd-ink", JSON.stringify(v)); } catch (e) { /* blocked */ } };
+        const inkUid = () => (Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 12);
+        function inkPathD(p) {
+            const a = p.trim().split(/\s+/).map((x) => x.split(",").map(Number)).filter((x) => x.length === 2 && isFinite(x[0]) && isFinite(x[1]));
+            if (!a.length) return "";
+            if (a.length === 1) return "M" + a[0][0] + " " + a[0][1] + "l0.01 0";
+            let d = "M" + a[0][0] + " " + a[0][1];
+            for (let i = 1; i < a.length - 1; i++) d += "Q" + a[i][0] + " " + a[i][1] + " " + ((a[i][0] + a[i + 1][0]) / 2).toFixed(1) + " " + ((a[i][1] + a[i + 1][1]) / 2).toFixed(1);
+            const z = a[a.length - 1];
+            return d + "L" + z[0] + " " + z[1];
+        }
+        function inkEl(s) {
+            const e = document.createElementNS(SVGNS, "path");
+            e.setAttribute("d", inkPathD(s.p));
+            e.setAttribute("class", "qd-ink" + (s.c === "fg" ? " qd-ink--fg" : "") + (s.w >= 10 ? " qd-ink--mark" : ""));
+            if (s.c !== "fg") e.setAttribute("stroke", s.c);
+            e.setAttribute("stroke-width", s.w);
+            return e;
+        }
+        // One per diagram: its strokes, the svgs that show them, undo, and the pen's handlers
+        function diagramInk(pid, n) {
+            let all = [], ready = false;
+            const views = new Set(), undo = [], changed = new Set();
+            const live = () => all.filter((s) => !s.del);
+            const layer = (svg) => { let g = svg.querySelector(":scope > g.qd-inkg"); if (!g) { g = document.createElementNS(SVGNS, "g"); g.setAttribute("class", "qd-inkg"); svg.appendChild(g); } return g; };
+            const paint = (svg) => { const g = layer(svg); g.textContent = ""; live().forEach((s) => g.appendChild(inkEl(s))); };
+            const paintAll = () => { views.forEach(paint); changed.forEach((f) => f()); };
+            const api = window.__qdInk;
+            // Every change is one small step on the saved list, so a stroke from another device is never lost
+            const save = (fn) => { if (!api) return; api.update(pid, n, (cur) => { fn(cur.s); return cur; }).then((d) => { if (d) { all = d.s; paintAll(); } }); };
+            if (api) api.read(pid, n).then((d) => { all = d.s; ready = true; paintAll(); }).catch(() => { ready = true; });
+            else ready = true; // a preview without the notes store: drawing works, nothing is kept
+            const addStroke = (s) => { all.push(s); paintAll(); save((l) => { if (!l.some((x) => x.id === s.id)) l.push(s); }); };
+            const remove = (ids) => {
+                const t = Date.now(), set = new Set(ids);
+                all = all.map((x) => (set.has(x.id) && !x.del ? { id: x.id, t, del: 1 } : x));
+                paintAll();
+                save((l) => { for (let i = 0; i < l.length; i++) if (set.has(l[i].id)) l[i] = { id: l[i].id, t, del: 1 }; });
+            };
+            const restore = (list) => {
+                const t = Date.now(), back = list.map((s) => Object.assign({}, s, { t }));
+                const set = new Set(back.map((s) => s.id));
+                all = all.filter((x) => !set.has(x.id)).concat(back);
+                paintAll();
+                save((l) => { for (let i = l.length - 1; i >= 0; i--) if (set.has(l[i].id)) l.splice(i, 1); back.forEach((s) => l.push(s)); });
+            };
+            const ink = {
+                mode: "pen", // or "erase"
+                count: () => live().length,
+                canUndo: () => undo.length > 0,
+                onChange: (f) => { changed.add(f); return () => changed.delete(f); },
+                show: (svg) => { views.add(svg); paint(svg); return () => views.delete(svg); },
+                undo: () => { const u = undo.pop(); if (!u) return; if (u.add) remove([u.add]); else restore(u.del); },
+                clear: () => { const l = live(); if (!l.length) return; undo.push({ del: l.map((s) => Object.assign({}, s)) }); remove(l.map((s) => s.id)); },
+            };
+            // Pointer handling for one svg: start(e) says whether it took the pointer
+            ink.pen = (svg) => {
+                let cur = null;
+                const toSvg = (x, y) => { const m = svg.getScreenCTM(); if (!m) return null; const p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(m.inverse()); };
+                const scale = () => { const m = svg.getScreenCTM(); return m ? Math.hypot(m.a, m.b) || 1 : 1; };
+                const erasing = (e) => ink.mode === "erase" || (e.buttons & 32) || e.button === 5 || (e.pointerType === "pen" && (e.buttons & 2));
+                const eraseAt = (pt) => {
+                    const r = 10 / scale(), hit = [];
+                    live().forEach((s) => {
+                        if (cur.gone.has(s.id)) return;
+                        const pts = s.p.split(" ");
+                        for (let i = 0; i < pts.length; i++) { const c = pts[i].split(","); if (Math.hypot(c[0] - pt.x, c[1] - pt.y) <= r + s.w / 2) { hit.push(s); break; } }
+                    });
+                    if (!hit.length) return;
+                    hit.forEach((s) => { cur.gone.add(s.id); cur.copies.push(Object.assign({}, s)); });
+                    remove(hit.map((s) => s.id));
+                };
+                const start = (e) => {
+                    if (cur || !ready) return false;
+                    if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 5) return false;
+                    const pt = toSvg(e.clientX, e.clientY);
+                    if (!pt) return false;
+                    e.preventDefault();
+                    try { svg.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+                    if (erasing(e)) { cur = { id: e.pointerId, erase: true, gone: new Set(), copies: [] }; eraseAt(pt); return true; }
+                    const pref = inkPref();
+                    const el = inkEl({ p: "", c: pref.c, w: pref.w });
+                    layer(svg).appendChild(el);
+                    cur = { id: e.pointerId, el, c: pref.c, w: pref.w, pts: [[pt.x, pt.y]], min: 0.8 / scale() };
+                    el.setAttribute("d", inkPathD(pt.x.toFixed(1) + "," + pt.y.toFixed(1)));
+                    return true;
+                };
+                const move = (e) => {
+                    if (!cur || e.pointerId !== cur.id) return false;
+                    e.preventDefault();
+                    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+                    (evs.length ? evs : [e]).forEach((ev) => {
+                        const pt = toSvg(ev.clientX, ev.clientY);
+                        if (!pt) return;
+                        if (cur.erase) { eraseAt(pt); return; }
+                        const l = cur.pts[cur.pts.length - 1];
+                        if (Math.hypot(pt.x - l[0], pt.y - l[1]) >= cur.min) cur.pts.push([pt.x, pt.y]);
+                    });
+                    if (!cur.erase) cur.el.setAttribute("d", inkPathD(cur.pts.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")));
+                    return true;
+                };
+                const end = (e) => {
+                    if (!cur || e.pointerId !== cur.id) return false;
+                    const c = cur;
+                    cur = null;
+                    if (c.erase) { if (c.copies.length) { undo.push({ del: c.copies }); paintAll(); } return true; }
+                    c.el.remove();
+                    if (c.pts.length > 4000) c.pts = c.pts.filter((q, i) => i % Math.ceil(c.pts.length / 4000) === 0);
+                    const s = { id: inkUid(), t: Date.now(), c: c.c, w: c.w, p: c.pts.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ") };
+                    undo.push({ add: s.id });
+                    if (undo.length > 100) undo.shift();
+                    addStroke(s);
+                    return true;
+                };
+                return { start, move, end, busy: () => !!cur };
+            };
+            return ink;
+        }
+        // The pen's tools: colour, width, rubber, undo and clear. Built for the answer's caption and for full screen
+        function inkTools(ink, extra) {
+            const bar = h("div", { class: "qd-tools", role: "toolbar", "aria-label": "Drawing tools" });
+            const fill = () => {
+                const pref = inkPref();
+                bar.textContent = "";
+                INK_C.forEach(([c, name]) => bar.appendChild(h("button", { type: "button", class: "qd-sw" + (c === "fg" ? " qd-sw--fg" : ""), style: c === "fg" ? null : "--sw:" + c, title: name, "aria-label": name, "aria-pressed": String(ink.mode === "pen" && pref.c === c), onclick: () => { inkSetPref({ c, w: pref.w }); ink.mode = "pen"; fill(); } })));
+                bar.appendChild(h("span", { class: "qd-tools__gap" }));
+                INK_W.forEach(([w, name]) => bar.appendChild(h("button", { type: "button", class: "qd-tl", "aria-pressed": String(ink.mode === "pen" && pref.w === w), onclick: () => { inkSetPref({ c: pref.c, w }); ink.mode = "pen"; fill(); } }, name)));
+                bar.appendChild(h("button", { type: "button", class: "qd-tl", "aria-pressed": String(ink.mode === "erase"), title: "Rub out (or use the S Pen's side button)", onclick: () => { ink.mode = ink.mode === "erase" ? "pen" : "erase"; fill(); } }, "Rubber"));
+                bar.appendChild(h("button", { type: "button", class: "qd-tl", disabled: ink.canUndo() ? null : true, onclick: () => ink.undo() }, "Undo"));
+                bar.appendChild(h("button", { type: "button", class: "qd-tl", disabled: ink.count() ? null : true, onclick: () => { if (window.confirm("Clear everything you drew on this diagram?")) ink.clear(); } }, "Clear"));
+                if (extra) bar.appendChild(extra);
+            };
+            fill();
+            const off = ink.onChange(fill);
+            return { el: bar, fill, stop: off };
+        }
+        // Draw mode on a diagram in the answer: pen and mouse draw, a finger scrolls the page
+        function inkFigure(fig, ink) {
+            const svg = fig.querySelector(".qd-scroll svg"), cap = fig.querySelector(".qd-cap"), scroller = fig.querySelector(".qd-scroll");
+            if (!svg || !cap) return () => {};
+            const unshow = ink.show(svg);
+            const pen = ink.pen(svg);
+            let tools = null, pan = null;
+            const btn = h("button", { type: "button", class: "qd-full qd-draw", "aria-pressed": "false", title: "Draw on this diagram with the S Pen, a mouse or a finger" }, "Draw");
+            cap.insertBefore(btn, cap.querySelector("[data-qd-full]"));
+            const count = h("span", { class: "qd-inkn" });
+            const setCount = () => { const n = ink.count(); count.textContent = n && !fig.classList.contains("is-drawing") ? "✎ " + n : ""; };
+            cap.insertBefore(count, btn);
+            const offCount = ink.onChange(setCount);
+            const setOn = (on) => {
+                fig.classList.toggle("is-drawing", on);
+                btn.setAttribute("aria-pressed", String(on));
+                btn.textContent = on ? "Done" : "Draw";
+                if (on && !tools) { tools = inkTools(ink); fig.appendChild(tools.el); }
+                else if (!on && tools) { tools.stop(); tools.el.remove(); tools = null; ink.mode = "pen"; }
+                setCount();
+            };
+            btn.addEventListener("click", () => setOn(!fig.classList.contains("is-drawing")));
+            const down = (e) => {
+                if (!fig.classList.contains("is-drawing")) return;
+                if (e.pointerType === "touch") { pan = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { svg.setPointerCapture(e.pointerId); } catch (x) { /* gone */ } return; }
+                pen.start(e);
+            };
+            const move = (e) => {
+                if (pan && e.pointerId === pan.id) { const dx = e.clientX - pan.x, dy = e.clientY - pan.y; pan.x = e.clientX; pan.y = e.clientY; if (scroller) scroller.scrollLeft -= dx; window.scrollBy(0, -dy); return; }
+                pen.move(e);
+            };
+            const up = (e) => { if (pan && e.pointerId === pan.id) { pan = null; return; } pen.end(e); };
+            svg.addEventListener("pointerdown", down);
+            svg.addEventListener("pointermove", move);
+            svg.addEventListener("pointerup", up);
+            svg.addEventListener("pointercancel", up);
+            svg.addEventListener("contextmenu", (e) => { if (fig.classList.contains("is-drawing")) e.preventDefault(); });
+            setCount();
+            return () => { unshow(); offCount(); if (tools) tools.stop(); };
+        }
+
         // Full screen diagram: pinch or wheel to zoom, drag to move, double tap to zoom in or back to fit.
         // The Back button closes it too.
         let viewer = null;
-        function openDiagram(fig) {
+        function openDiagram(fig, drawOn) {
             const svg = fig.querySelector("svg");
             if (!svg || viewer) return;
             const vb = (svg.getAttribute("viewBox") || "0 0 100 100").split(/\s+/).map(Number);
@@ -862,6 +1049,11 @@
             const stage = h("div", { class: "qd-stage" });
             const copy = svg.cloneNode(true);
             copy.removeAttribute("tabindex");
+            copy.querySelectorAll("g.qd-inkg").forEach((g) => g.remove());
+            const ink = fig.__ink || null;
+            const unshow = ink ? ink.show(copy) : () => {};
+            const pen = ink ? ink.pen(copy) : null;
+            let drawing = false, tools = null;
             copy.setAttribute("width", W);
             copy.setAttribute("height", H);
             stage.appendChild(copy);
@@ -873,10 +1065,20 @@
                     zoomLbl,
                     h("button", { type: "button", class: "qd-btn", "aria-label": "Zoom in", onclick: () => zoomBy(1.4) }, "+"),
                     h("button", { type: "button", class: "qd-btn qd-btn--w", onclick: () => fit() }, "Fit"),
+                    ink ? h("button", { type: "button", class: "qd-btn qd-btn--w qd-btn--draw", "aria-pressed": "false", onclick: () => setDraw(!drawing) }, "Draw") : null,
                     h("button", { type: "button", class: "qd-btn qd-btn--x", "aria-label": "Close", onclick: () => close() }, "×")),
                 h("div", { class: "qd-view__area" }, stage),
-                h("p", { class: "qd-view__hint", text: "Pinch or scroll to zoom, drag to move, double tap to zoom in." }));
+                h("p", { class: "qd-view__hint", text: ink ? "The S Pen draws (side button rubs out). A finger moves and pinches to zoom. Draw lets a mouse draw too." : "Pinch or scroll to zoom, drag to move, double tap to zoom in." }));
             const area = box.querySelector(".qd-view__area");
+            function setDraw(on) {
+                drawing = on;
+                box.classList.toggle("is-drawing", on);
+                const b = box.querySelector(".qd-btn--draw");
+                if (b) b.setAttribute("aria-pressed", String(on));
+                if (on && !tools) { tools = inkTools(ink); box.insertBefore(tools.el, area); }
+                else if (!on && tools) { tools.stop(); tools.el.remove(); tools = null; ink.mode = "pen"; }
+                if (document.body.contains(box)) requestAnimationFrame(() => { if (viewer) { clampPan(); apply(); } });
+            }
             document.body.appendChild(box);
             document.documentElement.classList.add("qd-open");
             let sc = 1, tx = 0, ty = 0, minSc = 0.2;
@@ -902,7 +1104,10 @@
             const pts = new Map();
             let last = null, lastTap = 0;
             const local = (e) => { const r = area.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+            // The S Pen always draws here; a mouse draws in Draw mode; fingers move and zoom
+            const inks = (e) => pen && (e.pointerType === "pen" || (drawing && e.pointerType === "mouse"));
             area.addEventListener("pointerdown", (e) => {
+                if (inks(e) && !pts.size && pen.start(e)) return;
                 area.setPointerCapture(e.pointerId);
                 pts.set(e.pointerId, local(e));
                 if (pts.size === 1) {
@@ -913,6 +1118,7 @@
                 last = null;
             });
             area.addEventListener("pointermove", (e) => {
+                if (pen && pen.move(e)) return;
                 if (!pts.has(e.pointerId)) return;
                 const p = local(e);
                 if (pts.size === 1) {
@@ -926,9 +1132,10 @@
                 }
                 pts.set(e.pointerId, p);
             });
-            const up = (e) => { pts.delete(e.pointerId); last = null; };
+            const up = (e) => { if (pen && pen.end(e)) return; pts.delete(e.pointerId); last = null; };
             area.addEventListener("pointerup", up);
             area.addEventListener("pointercancel", up);
+            area.addEventListener("contextmenu", (e) => { if (pen) e.preventDefault(); });
             area.addEventListener("wheel", (e) => { e.preventDefault(); const [x, y] = local(e); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022)), x, y); }, { passive: false });
             const onKey = (e) => {
                 if (e.key === "Escape") { e.preventDefault(); close(); }
@@ -949,12 +1156,15 @@
                 document.removeEventListener("keydown", onKey, true);
                 window.removeEventListener("popstate", onPop);
                 window.removeEventListener("resize", onResize);
+                unshow();
+                if (tools) tools.stop();
                 box.remove();
                 document.documentElement.classList.remove("qd-open");
                 if (pushed && !fromPop) { try { history.back(); } catch (e) { /* fine */ } }
                 if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (e) { /* gone */ } }
             }
             viewer = { close };
+            if (ink && drawOn) setDraw(true);
             fit();
             box.querySelector(".qd-btn--x").focus();
         }

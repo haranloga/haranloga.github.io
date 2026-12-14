@@ -376,6 +376,25 @@ button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
 .qd-cap span { flex: 1; min-width: 0; }
 .qd-full { flex: none; min-height: 32px; padding: 0 0.8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--bg); font-size: var(--fs-xs); font-weight: 600; color: var(--fg); }
 .qd-full:hover { border-color: var(--accent); color: var(--accent); }
+/* Drawing on a diagram (qbank.js inkFigure, inkTools): strokes sit in the diagram's own coordinates */
+.qd-ink { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.qd-ink--fg { stroke: var(--fg); }
+.qd-ink--mark { opacity: 0.38; }
+.qd-draw[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.qd-inkn { flex: none; font-size: var(--fs-xs); font-weight: 600; color: var(--fg-muted); }
+.qd-fig.is-drawing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.qd-fig.is-drawing .qd-scroll svg { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.qd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.5rem 0.75rem; border-top: 1px solid var(--border); background: var(--bg-elev); }
+.qd-view .qd-tools { border-top: 0; border-bottom: 1px solid var(--border); }
+.qd-tools__gap { flex: none; width: 1px; height: 22px; margin: 0 0.15rem; background: var(--border); }
+.qd-sw { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--bg); background: var(--sw, var(--fg)); box-shadow: 0 0 0 1px var(--border-strong); cursor: pointer; }
+.qd-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--fg); }
+.qd-tl { flex: none; min-height: 32px; padding: 0 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg); font: inherit; font-size: var(--fs-xs); font-weight: 600; color: var(--fg); cursor: pointer; }
+.qd-tl[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+.qd-tl:disabled { opacity: 0.45; cursor: default; }
+.qd-btn--draw[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.qd-view.is-drawing .qd-view__area { cursor: crosshair; }
+@media (pointer: coarse) { .qd-sw { width: 36px; height: 36px; } .qd-tl { min-height: 40px; } }
 .qd { font-family: var(--font-sans); --qd: #64748b; }
 .qd .qd-c-blue { --qd: #2563eb; } .qd .qd-c-green { --qd: #16a34a; } .qd .qd-c-orange { --qd: #ea580c; } .qd .qd-c-purple { --qd: #7c3aed; } .qd .qd-c-red { --qd: #dc2626; }
 .qd .qd-c-teal { --qd: #0d9488; } .qd .qd-c-gray { --qd: #64748b; } .qd .qd-c-pink { --qd: #db2777; } .qd .qd-c-amber { --qd: #d97706; } .qd .qd-c-indigo { --qd: #4f46e5; }

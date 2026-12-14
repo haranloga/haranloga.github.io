@@ -6285,6 +6285,24 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // Deleting a card of mine (from the deck browser)
     window.__deleteCustomCard = (book, id) => okSlug(book) ? encUpdate(ccKey(book), (cur) => ccClean(cur).filter((c) => c.id !== id), (l) => !l.length) : null;
 
+    // ── Drawing on a question bank diagram (src/qbank.js) ──
+    // ink:/locked/questions/a/<id>/d<n>/ holds {v: 1, s: [{id, t, c, w, p}]}: strokes in the diagram's own
+    // coordinates, encrypted like other ink. An erased stroke stays as {id, t, del: 1}, so sync (lists joined
+    // by id, later t wins) never brings it back.
+    const qdKey = (pid, n) => (/^[0-9a-f]{10}$/.test(String(pid)) && /^\d{1,2}$/.test(String(n)) ? "ink:/locked/questions/a/" + pid + "/d" + n + "/" : "");
+    const qdClean = (d) => {
+        const l = (d && Array.isArray(d.s) ? d.s : []).filter((x) => x && typeof x.id === "string" && /^[a-z0-9]{4,20}$/.test(x.id))
+            .map((x) => (x.del ? { id: x.id, t: +x.t || 0, del: 1 } : { id: x.id, t: +x.t || 0, c: String(x.c || "fg").slice(0, 12), w: Math.min(40, Math.max(0.5, +x.w || 2.5)), p: String(x.p || "").slice(0, 60000) }))
+            .filter((x) => x.del || /^[-\d., ]+$/.test(x.p));
+        const live = l.filter((x) => !x.del).slice(-1500), dead = l.filter((x) => x.del).sort((a, b) => b.t - a.t).slice(0, 500);
+        return { v: 1, s: live.concat(dead) };
+    };
+    window.__qdInk = {
+        read: async (pid, n) => { const k = qdKey(pid, n); return k ? qdClean(await encSafe(k)) : qdClean(null); },
+        // fn gets the saved strokes and returns them changed; the answer is what was saved (null when it could not be)
+        update: (pid, n, fn) => { const k = qdKey(pid, n); return k ? encUpdate(k, (cur) => qdClean(fn(qdClean(cur)) || cur), (d) => !d.s.length) : Promise.resolve(null); },
+    };
+
     // ── Scratch pages: blank pages to draw and write on, kept in the library ──
     const SCR = "scratch-list";
     const BGS = ["dots", "blank", "lines", "grid"];

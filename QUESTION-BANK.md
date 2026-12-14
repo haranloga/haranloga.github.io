@@ -168,7 +168,7 @@ In the AI engineer section, and in the ML System Design and AI / LLM rounds, AI 
 - **Numbers:** `#n` is the rank in the round's top list, or in the role's list when a role is picked, so it stays the same when answered or starred questions move up.
 - **Answered cards:** a "✓ Answered" badge right after the number, a green edge (practised and nailed colours win), and a Read answer button.
 
-Test without a browser by giving the jsdom harness the whole bank (the preview page holds only one question): QUESTION-BANK.md's recipes plus a page built from `pageData`, then switch every Sort option, status filter and role chip and check the order.
+Test without a browser by giving the jsdom harness the whole bank (the preview page holds only one question): the recipes in "Changing the answer page, step by step" with a page built from `pageData`, then switch every Sort option, status filter and role chip and check the order.
 
 ## Practising coding questions
 

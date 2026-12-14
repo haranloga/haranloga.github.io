@@ -453,17 +453,28 @@
                 const marks = h("div", { class: "qb-pr__marks", role: "group", "aria-label": "Your progress" });
                 el.appendChild(h("h2", { id: "question", text: "Question" }));
                 el.appendChild(h("p", { text: q.title }));
+                // A written answer says how the interviewer puts the question: that wording goes in too, so the AI help sees it
+                const askPart = q.ans && q.ans.s.find((x) => x && x.k === "ask" && typeof x.h === "string");
+                if (askPart) {
+                    // Only its words: parsed without being put on the page, so nothing in it loads or runs
+                    const said = new DOMParser().parseFromString(askPart.h, "text/html").body.textContent.replace(/\s+/g, " ").trim().slice(0, 1500);
+                    if (said) el.appendChild(h("p", { class: "qb-pr__said" }, h("strong", { text: "How the interviewer asks it: " }), said, " ", h("a", { href: qHref(q), text: "Read the full answer" })));
+                }
                 const lc = LC_URL.exec(q.url);
                 const facts = [
+                    q.round ? "Round: " + q.round + "." : "",
                     q.diff ? "Difficulty: " + q.diff + "." : "",
                     lc ? "LeetCode problem: " + lc[1] + "." : "",
                     q.n ? "Asked at " + plural(q.n, "company", "companies") + (monthName(q.asked) ? ", last in " + monthName(q.asked) : "") + "." : "",
                     q.roles.length ? "Roles: " + q.roles.join(", ") + "." : "",
                 ].filter(Boolean);
                 if (facts.length) el.appendChild(h("p", { class: "qb-pr__facts", text: facts.join(" ") }));
+                // Paste the full problem here (components.js fills it in and keeps it); the AI help reads it with the rest
+                const details = h("div", { class: "nc-pd" });
+                el.appendChild(details);
                 el.appendChild(h("h2", { id: "my-work", text: "Your work" }));
                 el.appendChild(h("p", { class: "qb-note", text: "Your code, approach and the notes you add from the AI help are saved with this question, on every device you sync." }));
-                const r = window.__nc && window.__nc.chapter ? window.__nc.chapter(el, "questions", { slug: q.pid, title: q.title }, { practice: true, link: q.url }) : null;
+                const r = window.__nc && window.__nc.chapter ? window.__nc.chapter(el, "questions", { slug: q.pid, title: q.title }, { practice: true, link: q.url, details }) : null;
                 if (r && r.bar) r.bar.after(marks); else el.querySelector("h1").after(marks);
                 if (!r || !r.ce) el.insertBefore(h("p", { class: "qb-note", text: "The code editor opens once the library is unlocked. Reload the page if it doesn't show." }), marks.nextSibling);
                 k = { el, ce: r && r.ce, marks: practiceMarks(q, marks) };

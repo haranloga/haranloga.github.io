@@ -4405,10 +4405,66 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 const st = bar.querySelector(".nc-note__st");
                 return encUpdate(ncNoteKey(book), (doc) => {
                     const d = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
-                    if (a.trim() || tc.trim() || sc.trim()) d[c.slug] = { a, tc, sc, at: Date.now() }; else delete d[c.slug];
+                    const pr = d[c.slug] && typeof d[c.slug].p === "string" ? d[c.slug].p : ""; // the problem you pasted (question bank) stays
+                    if (a.trim() || tc.trim() || sc.trim() || pr.trim()) d[c.slug] = Object.assign({ a, tc, sc, at: Date.now() }, pr.trim() ? { p: pr } : {}); else delete d[c.slug];
                     return d;
                 }, (d) => !Object.keys(d).length).then((r) => { if (st && r !== null) st.textContent = "Saved"; });
             };
+            // The question bank gives only a question's name, so its practice view has a place (opt.details) to paste the
+            // full problem. It is kept with the approach note (ncnote:<book>, field p), shown in the Question section, and so
+            // read by ceProblem for the editor's AI help and the hints.
+            const pd = opt.practice && opt.details && opt.details.nodeType === 1 ? opt.details : null;
+            let tProb = 0;
+            const saveProb = () => {
+                tProb = 0;
+                const ta = pd.querySelector("textarea"), pr = ta.value.slice(0, 6000), st = pd.querySelector(".nc-pd__st");
+                return encUpdate(ncNoteKey(book), (doc) => {
+                    const d = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
+                    const o = d[c.slug] && typeof d[c.slug] === "object" ? d[c.slug] : {};
+                    const nx = { a: String(o.a || ""), tc: String(o.tc || ""), sc: String(o.sc || ""), at: Date.now() };
+                    if (pr.trim()) nx.p = pr;
+                    if (nx.a.trim() || nx.tc.trim() || nx.sc.trim() || pr.trim()) d[c.slug] = nx; else delete d[c.slug];
+                    return d;
+                }, (d) => !Object.keys(d).length).then((r) => { if (st && r !== null) st.textContent = "Saved"; });
+            };
+            const showProb = (t) => {
+                const box = pd.querySelector(".nc-pd__show"), has = !!String(t || "").trim();
+                box.textContent = has ? String(t).trim() : "";
+                box.hidden = !has;
+                pd.querySelector(".nc-pd__btn").textContent = has ? "Edit the problem" : "Add the full problem";
+                pd.querySelector(".nc-pd__why").hidden = has;
+            };
+            if (pd) {
+                const id = "nc-pd-" + c.slug;
+                pd.className = "nc-pd";
+                pd.innerHTML = `<div class="nc-pd__show" hidden></div><div class="nc-pd__row"><button type="button" class="lib-tool nc-pd__btn" aria-expanded="false" aria-controls="${esc(id)}-ed">Add the full problem</button><span class="nc-pd__why">Paste the statement, examples and constraints, and the AI help and hints work from them instead of the name alone.</span></div><div class="nc-pd__ed" id="${esc(id)}-ed" hidden><label class="ced__l" for="${esc(id)}">The full problem</label><textarea id="${esc(id)}" rows="9" maxlength="6000" spellcheck="false" placeholder="Paste the problem here: the statement, the examples with their input and output, and the constraints"></textarea><p class="nc-pd__st" role="status" aria-live="polite"></p></div>`;
+                (async () => {
+                    let doc = null;
+                    try { doc = await encRead(ncNoteKey(book)); } catch (er) { pd.querySelector("textarea").disabled = true; pd.querySelector(".nc-pd__st").textContent = "Your notes for this question were saved under a different password, so they can't be opened here."; return; }
+                    const mine = doc && doc[c.slug] && typeof doc[c.slug].p === "string" ? doc[c.slug].p : "";
+                    if (mine && !pd.querySelector("textarea").value) { pd.querySelector("textarea").value = mine; showProb(mine); }
+                })();
+                pd.addEventListener("input", (e) => {
+                    if (e.target.tagName !== "TEXTAREA") return;
+                    pd.querySelector(".nc-pd__st").textContent = "";
+                    showProb(e.target.value);
+                    pd.querySelector(".nc-pd__show").hidden = true; // shown again when the box closes
+                    clearTimeout(tProb); tProb = setTimeout(saveProb, 600);
+                });
+                pd.addEventListener("click", (e) => {
+                    const b = e.target.closest(".nc-pd__btn");
+                    if (!b) return;
+                    const ed = pd.querySelector(".nc-pd__ed"), on = ed.hidden, ta = pd.querySelector("textarea");
+                    ed.hidden = !on; b.setAttribute("aria-expanded", String(on));
+                    showProb(ta.value);
+                    if (on) { pd.querySelector(".nc-pd__show").hidden = true; b.textContent = "Done"; ta.focus({ preventScroll: true }); }
+                    else if (tProb) { clearTimeout(tProb); saveProb(); }
+                });
+                (window.__saving = window.__saving || []).push(() => (tProb ? (clearTimeout(tProb), saveProb()) : null));
+            }
+            // What the Hint button sends: the problem as the page gives it, and which problem it is when that is only a name
+            const lcHere = () => lcSlugOf(opt.practice ? opt.link : lcUrl(c.slug));
+            const probText = () => { const p = ceProblem(main); return p + (cePasted(main) ? "" : ceShort(p, lcHere(), true)); };
             bar.addEventListener("input", (e) => { if (!e.target.closest(".nc-note")) return; const st = bar.querySelector(".nc-note__st"); if (st) st.textContent = ""; clearTimeout(tSave); tSave = setTimeout(saveNote, 600); });
             (window.__saving = window.__saving || []).push(() => (tSave ? (clearTimeout(tSave), tSave = 0, saveNote()) : null)); // the update banner saves a note being typed
             bar.addEventListener("click", async (e) => {
@@ -4421,7 +4477,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                     if (open) { note().hidden = false; bar.querySelector("[data-note]").setAttribute("aria-expanded", "true"); ["#nc-a", "#nc-tc", "#nc-sc"].forEach((s, i) => { bar.querySelector(s).value = vals[i]; }); }
                     if (window.__toast) window.__toast(NC_RES[x.g] + ". You'll see it again " + ncWhen(x.due, Date.now()) + ".");
                 } else if (b.hasAttribute("data-hint")) {
-                    if (window.__askHint) window.__askHint(c.title, b);
+                    if (window.__askHint) window.__askHint(c.title, b, probText());
                 } else if (b.hasAttribute("data-note")) {
                     const n = note(), on = n.hidden;
                     n.hidden = !on; b.setAttribute("aria-expanded", String(on));
@@ -4569,14 +4625,27 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
     const ceProblem = (main) => {
         if (!main) return "";
         const c = main.cloneNode(true);
-        c.querySelectorAll(".nc-pbar, .mock-bar, .hl-ai, .hl-cm, .hl-slot, .ce-pins, .heading-anchor, script, style, button, .ce-open").forEach((x) => x.remove());
+        c.querySelectorAll(".nc-pbar, .mock-bar, .hl-ai, .hl-cm, .hl-slot, .ce-pins, .heading-anchor, script, style, button, .ce-open, .nc-pd__row, .nc-pd__ed").forEach((x) => x.remove());
         const hs = [...c.querySelectorAll("h2, h3")];
         const q = hs.find((h) => /^(question|problem|description|statement)\b/i.test(h.textContent.trim()));
         let text = "";
         if (q) { const lvl = +q.tagName[1]; for (let n = q.nextElementSibling; n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl && !/^(example|constraint)/i.test(n.textContent.trim())); n = n.nextElementSibling) { if (/^H[1-6]$/.test(n.tagName) && /^(solution|approach|my |answer|code|notes?)\b/i.test(n.textContent.trim())) break; text += n.textContent + "\n"; } }
         if (!text.trim()) { const first = c.querySelector("h2"); let t = ""; for (let n = c.firstElementChild; n && n !== first; n = n.nextElementSibling) t += n.textContent + "\n"; text = t || c.textContent; }
-        return text.replace(/\n{3,}/g, "\n\n").trim().slice(0, 2400);
+        return text.replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000);
     };
+    // A page that gives only the problem's name (the question bank's practice view, before you paste the full problem):
+    // the AI is told which problem it is and to work from its usual full version, and (unless quiet: a line hint, a
+    // follow-up) to say first what it assumes, so a wrong guess shows at once. lc: the LeetCode slug, when there is one.
+    const CE_SHORT = 500;
+    const ceShort = (prob, lc, quiet) => {
+        if (String(prob || "").length >= CE_SHORT) return "";
+        const name = /^[a-z0-9-]{1,100}$/.test(String(lc || "")) ? lc : "";
+        return `\nThe problem text above is only a short summary${name ? `. It is the LeetCode problem "${name}" (https://leetcode.com/problems/${name}/)` : ""}. Work from the standard full version of this problem as it is usually given in interviews: its usual input and output, examples and constraints.`
+            + (quiet ? " Do not restate it." : " Begin with one short sentence naming the problem and the input and output you are assuming, so I can correct you. If you do not recognise the problem, say so plainly and ask me to paste the full problem (statement, examples, constraints) instead of guessing.");
+    };
+    // The full problem pasted on a question bank practice page: once it is there, the problem is no longer just a name
+    const cePasted = (main) => { const b = main && main.querySelector(".nc-pd__show"); return !!(b && b.textContent.trim()); };
+    const lcSlugOf = (url) => (String(url || "").match(/^https:\/\/(?:www\.)?leetcode\.com\/problems\/([a-z0-9-]+)/) || [])[1] || "";
     const ceLines = (code, from, to) => code.split("\n").map((l, i) => i + 1 + "| " + l).slice(from || 0, to || undefined).join("\n");
     const CE_STYLE = "Reply in plain language, short and friendly, like a patient tutor. Put code in fenced code blocks. Use **bold** for a key term when it helps. No headings, and do not use dashes as punctuation.";
     // Said before every task: being right matters more than being quick or sounding sure
@@ -4848,7 +4917,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 for (let n = q.nextElementSibling; n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl && !/^(example|constraint)/i.test(n.textContent.trim())); n = n.nextElementSibling) frag.appendChild(n.cloneNode(true));
             } else { const t = document.createElement("p"); t.textContent = ceProblem(main) || "This page has no Question section."; t.style.whiteSpace = "pre-wrap"; frag.appendChild(t); }
             frag.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
-            frag.querySelectorAll(".hl-cm, .heading-anchor, .ce-open, .nc-pbar, .mock-bar, .hl-ai button, script, style").forEach((x) => x.remove());
+            frag.querySelectorAll(".hl-cm, .heading-anchor, .ce-open, .nc-pbar, .mock-bar, .hl-ai button, .nc-pd__row, .nc-pd__ed, script, style").forEach((x) => x.remove());
             b.appendChild(frag);
         };
         const setSwap = (on) => {
@@ -5228,14 +5297,14 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             view.focus();
         };
         // ── The assistant ──
-        const ctx = (task, extra) => {
+        const ctx = (task, extra, o) => {
             const t = cur(), L = CE_LANGS[t.lang].name, code = t.code.slice(0, 9000);
             const h = view ? view.state.selection.main.head : 0, ln = view ? view.state.doc.lineAt(h) : { number: 1, text: "" };
             const x = { L, line: ln.number, lineText: ln.text, blank: !ln.text.trim(), prev: 0, after: 0 };
             if (view && x.blank) { const d = view.state.doc; for (let n = ln.number - 1; n >= 1; n--) if (d.line(n).text.trim()) { x.prev = n; break; } for (let n = ln.number + 1; n <= d.lines; n++) if (d.line(n).text.trim()) { x.after = n; break; } }
-            const prob = ceProblem(main);
+            const prob = ceProblem(main), short = cePasted(main) ? "" : ceShort(prob, lcSlug, (typeof task === "object" && task.inline) || (o && o.follow));
             const ask = typeof task === "string" ? task : task.ask(x);
-            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
+            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n${short}\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
         };
         const log = $(".ce-log");
         // ── Saved chats: one per kind of help, per problem (ncchat:<book>:<slug>) ──
@@ -5370,7 +5439,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (q) {
                 const h = history(k, o.redo ? o.redo.qTs : null);
                 const t = h ? `Answer my follow-up question: ${q}\nKeep to what I ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : k === "ask" ? q : `${q} (this is about: ${tLabel(k)})`;
-                prompt = ctx(t, (extra || "") + (h ? `Our conversation so far in "${tLabel(k)}" (my code may have changed since; the code above is my code now):\n"""\n${h}\n"""\n` : "")).prompt;
+                prompt = ctx(t, (extra || "") + (h ? `Our conversation so far in "${tLabel(k)}" (my code may have changed since; the code above is my code now):\n"""\n${h}\n"""\n` : ""), { follow: !!h }).prompt;
                 qText = q; sub = h ? "Follow-up" : tLabel(k);
             } else {
                 const r = ctx(CE_TASKS[k], (extra || "") + (note ? `What I want you to keep in mind:\n"""\n${note.slice(0, 1200)}\n"""\n` : ""));
@@ -6390,7 +6459,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 ccClean(doc).forEach((c) => out.push({ kind: "Card", text: c.qt, note: c.at, page: c.where || "My cards", href: c.href || "" }));
             } else if (k.startsWith("ncnote:")) {
                 const book = k.slice(7), doc = await encSafe(k);
-                if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = ncPage(book, slug); const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); });
+                if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = ncPage(book, slug); const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); if (typeof x.p === "string" && x.p.trim()) out.push({ kind: "Problem", text: x.p.slice(0, 4000), note: "", page: nameOf(p), href: p }); });
             } else if (k.startsWith("ncode:")) {
                 const m2 = k.match(/^ncode:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
                 if (doc) ceClean(doc).tabs.forEach((t) => { if (t.code.trim()) out.push({ kind: "Code", text: t.code.slice(0, 4000), note: (t.name || CE_LANGS[t.lang].name), page: nameOf(ncPage(m2[1], m2[2])), href: ncPage(m2[1], m2[2]) }); });
@@ -7955,11 +8024,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (last && convOf(me.cv).length) last.scrollIntoView({ block: "nearest", behavior: "instant" });
         }
         // A practice problem's hints (NeetCode): the card opens on the problem's name with the hint chips ready
-        window.__askHint = async (title, el) => {
+        window.__askHint = async (title, el, prob) => {
             closeAi();
             await aiLoad();
             const q = "Practice problem: " + String(title || "").slice(0, 200);
-            asking = { q, sel: null, el: el || null, rect: el ? el.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 }, hint: 1, cv: aicCv(q), af: "" };
+            asking = { q, sel: null, el: el || null, rect: el ? el.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 }, hint: 1, cv: aicCv(q), af: "", pctx: String(prob || "").slice(0, 5000) };
             asking.canPaste = false;
             ai.hidden = false;
             if (aiAnyKey()) await openConv();
@@ -8135,11 +8204,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ai.querySelector(".ai-wait") && (ai.querySelector(".ai-wait").textContent = "");
             if (here()) { aiDraw(); const lv = ai.querySelector(".ai-live"); if (lv) lv.scrollIntoView({ block: "nearest", behavior: "instant" }); }
             const fromNote = me.af || (me.el && me.el.closest && me.el.closest(".hl-ai, .hl-cpop"));
+            const pcx = me.hint && me.pctx ? `\nThe problem, as their page gives it:\n"""\n${me.pctx}\n"""\n` : "";
             const dgd = me.dg ? `\nThey are looking at a diagram on that page. Here it is as text (its boxes with their notes and groups, then its arrows with their labels):\n"""\n${me.dg.desc}\n"""\nKeep to what the diagram shows, and say so plainly when you add something it does not show.` : "";
             const prompt = me.dg && cq === me.dg.q ? `You are helping someone study. They are reading "${pageTitle()}".${dgd}\n\n`
                 + (hist.length ? `Our conversation about the diagram so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
                 + `\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Write steps as numbered lines like "1. ...". You may use **bold** for a key term and short bullet lists. No headings, no tables, and do not use dashes as punctuation.`
-                : `You are helping someone study. They are reading "${pageTitle()}".${dgd}${me.el && me.el.closest && me.el.closest("pre, code") ? " The selection is from a code block." : ""}${fromNote ? " The selected text is from an AI note they saved earlier." : ""} Selected text:\n"""\n${cq}\n"""\n\n`
+                : `You are helping someone study. They are reading "${pageTitle()}".${dgd}${me.el && me.el.closest && me.el.closest("pre, code") ? " The selection is from a code block." : ""}${fromNote ? " The selected text is from an AI note they saved earlier." : ""} Selected text:\n"""\n${cq}\n"""\n${pcx}\n`
                 + (hist.length ? `Our conversation about it so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
                 + `\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. You may use **bold** for a key term, short bullet lists and a small table when they help. No headings, and do not use dashes as punctuation.`;
             const r = await window.__aiStream(prompt, { signal: run.ctl.signal, onPart: (t, by) => { run.text = t; run.by = by; if (here()) liveSoon(); }, onStatus: (s) => { run.wait = s; if (here()) liveSoon(); } });

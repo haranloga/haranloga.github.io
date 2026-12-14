@@ -4658,6 +4658,14 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 .nc-note__row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.5rem; }
 .nc-note__row label { display: grid; gap: 0.2rem; font-size: var(--fs-xs); color: var(--fg-muted); }
 .nc-note__st { min-height: 1.2em; margin: 0.35rem 0 0; font-size: var(--fs-xs); color: var(--fg-muted); }
+/* The question bank's practice view: the full problem you pasted, read by the editor's AI help and the hints */
+.nc-pd { margin: 0.75rem 0 1rem; }
+.nc-pd__show { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 0.6rem; padding: 0.7rem 0.85rem; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius-sm); font-size: var(--fs-sm); line-height: 1.55; }
+.nc-pd__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.nc-pd__why { flex: 1 1 14rem; color: var(--fg-muted); font-size: var(--fs-xs); }
+.nc-pd__ed { margin-top: 0.6rem; }
+.nc-pd__ed textarea { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-sm); resize: vertical; min-height: 9rem; }
+.nc-pd__st { min-height: 1.2em; margin: 0.35rem 0 0; font-size: var(--fs-xs); color: var(--fg-muted); }
 @media print { .nc-pbar { display: none; } }
 
 /* AI notes on the page: a block under the text (heading = what was asked about, then the answer in parts, each with Copy)

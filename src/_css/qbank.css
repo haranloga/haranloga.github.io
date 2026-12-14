@@ -95,6 +95,7 @@ button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
 .qb-pr h1.qb-pr__t { margin: 0 0 0.75rem; font-family: var(--font-serif); font-size: 1.9rem; font-weight: 500; line-height: 1.2; }
 .qb-pr__marks { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: -0.6rem 0 1.25rem; }
 .qb-pr__facts { color: var(--fg-muted); font-size: var(--fs-sm); }
+.qb-pr__said { font-size: var(--fs-sm); }
 
 .qb-badge { display: inline-flex; align-items: center; padding: 0.08rem 0.45rem; border-radius: var(--radius-xs); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.01em; background: var(--bg-hover); color: var(--fg-muted); }
 .qb-badge--R { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent); }

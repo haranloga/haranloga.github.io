@@ -4366,7 +4366,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // What each assistant button asks. code: whole code with line numbers; line: the cursor's line
     const CE_TASKS = {
         approach: { label: "Approach", ask: (x) => `Suggest how to approach this problem, building on what my code already does (if anything). Give the pattern or data structure as a hint and the key observation as a question or pointer, then two or three short numbered steps in words. Do not write the solution code.` },
-        next: { label: "Next line", inline: 1, ask: (x) => `I am on line ${x.line}. Give a hint for only the NEXT line I should write after line ${x.line}. If one of my lines just above it is a wrong or half-written try at that same line, it should take that line's place. Reply in exactly this form, as plain text with no code fences and no other text:\nHINT: what the next line should do, in one or two sentences, without code.\nLINE: the single line of ${x.L} code itself, with the indentation it needs.\nREPLACES: the number of my line that this line should take the place of, only if that line is a wrong or half-written try at it; otherwise none.\nWHY: if it replaces a line, one short sentence on what was wrong with mine; otherwise none.` },
+        next: { label: "Next line", inline: 1, ask: (x) => (x.blank ? `I am on line ${x.line}, which is still empty: it is where I will write my next line${x.prev ? ", after line " + x.prev : ", the first line of code"}${x.after ? " and before line " + x.after : ""}. Give a hint for only the line I should write here, on line ${x.line}.` : `I am on line ${x.line}. Give a hint for only the NEXT line I should write after line ${x.line}.`) + ` If one of my lines just above it is a wrong or half-written try at that same line, it should take that line's place. Reply in exactly this form, as plain text with no code fences and no other text:\nHINT: what the next line should do, in one or two sentences, without code.\nLINE: the single line of ${x.L} code itself, with the indentation it needs.\nREPLACES: the number of my line that this line should take the place of, only if that line is a wrong or half-written try at it; otherwise none.\nWHY: if it replaces a line, one short sentence on what was wrong with mine; otherwise none.` },
         line: { label: "Explain line", inline: 1, ask: (x) => `Explain what line ${x.line} does (\`${x.lineText.trim().slice(0, 200)}\`) in one or two sentences, and say in one more sentence if it looks wrong or has an edge case problem, as a hint.` },
         walk: { label: "Explain my code", ask: (x) => `Walk through my code line by line, briefly: one short sentence per meaningful line or small block, written as "Line N: ...". Then trace the first example from the problem through it in two or three sentences, saying what it returns. Point out any line that looks wrong as a hint, without rewriting the code.` },
         cx: { label: "Complexity", ask: (x) => `Give the time and space complexity of the code in the editor (not of the best solution), each as Big O with a one sentence reason that points at the lines responsible. Then say in one sentence whether a better complexity is possible, as a hint, without code.` },
@@ -4511,7 +4511,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const key = ceKey(book, c.slug);
         const root = document.documentElement;
         let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null;
-        let tSave = 0, writing = false, dirty = new Set(), gone = new Set(), mode = "code", writeMode = false, coach = false, coachT = 0, coachLast = 0;
+        let tSave = 0, writing = false, dirty = new Set(), gone = new Set(), mode = "code", writeMode = false, coach = safe(() => localStorage.getItem("ce-coach")) === "1", coachT = 0, coachLast = 0, coachKey = "", coachHold = 0, coachOff = false, lineAuto = false;
         let lineCtl = null, unwatch = null, closed = true, failed = "";
         // The problem on LeetCode and NeetCode: a link the page itself gives wins; LeetCode falls back to its usual address,
         // NeetCode shows only when the page links to it (its problem names differ from LeetCode's)
@@ -4532,7 +4532,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
 <div class="ce-code"><div class="ce-tabsbar"><div class="ce-tabs" role="tablist" aria-label="Solutions"></div><button type="button" class="ce-ib ce-add" data-a="add" aria-label="New solution" title="New solution">+</button></div>
 <div class="ce-tools"><label class="sr-only" for="ce-lang-${esc(c.slug)}">Language</label><select class="ce-lang" id="ce-lang-${esc(c.slug)}">${Object.keys(CE_LANGS).map((k) => `<option value="${k}">${CE_LANGS[k].name}</option>`).join("")}</select>
 <button type="button" class="ce-ib" data-a="undo" aria-label="Undo" title="Undo">&#8630;</button><button type="button" class="ce-ib" data-a="redo" aria-label="Redo" title="Redo">&#8631;</button>
-<span class="ce-keys" role="group" aria-label="Keys"><button type="button" class="ce-ib ce-key" data-k="space" aria-label="Space" title="Space"><svg viewBox="0 0 20 12" width="18" height="11" aria-hidden="true"><path d="M2 4v5h16V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="ce-ib ce-key" data-k="tab" aria-label="Tab (indent)" title="Tab: indent">&#8677;</button><button type="button" class="ce-ib ce-key" data-k="back" aria-label="Backspace" title="Backspace">&#9003;</button><button type="button" class="ce-ib ce-key" data-k="enter" aria-label="Enter (new line)" title="Enter: new line">&#8629;</button></span>
+<span class="ce-keys" role="group" aria-label="Keys"><button type="button" class="ce-ib ce-key" data-k="space" aria-label="Space" title="Space"><svg viewBox="0 0 20 12" width="18" height="11" aria-hidden="true"><path d="M2 4v5h16V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="ce-ib ce-key" data-k="tab" aria-label="Tab (indent)" title="Tab: indent">&#8677;</button><button type="button" class="ce-ib ce-key" data-k="back" aria-label="Backspace" title="Backspace">&#9003;</button><button type="button" class="ce-ib ce-key" data-k="enter" aria-label="Enter (new line)" title="Enter: new line">&#8629;</button></span><span class="ce-nlg" role="group" aria-label="Next line hint"><button type="button" class="ce-tb ce-nl" data-a="nexthint" title="A hint for the line you're on (Ctrl+Shift+Enter)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.5h4M6.5 14.5h3M8 1.5a4.5 4.5 0 0 0-2.6 8.2c.4.3.6.7.6 1.2v.6h4v-.6c0-.5.2-.9.6-1.2A4.5 4.5 0 0 0 8 1.5z"/></svg><span>Next line</span></button><button type="button" class="ce-tb ce-auto" data-a="coach" aria-pressed="false" title="Line by line: a hint shows by itself each time you start a new line">Auto</button></span>
 <button type="button" class="ce-tb" data-a="write" aria-pressed="false" title="A plain text box for S Pen handwriting">Write</button>
 <button type="button" class="ce-tb" data-a="copy">Copy</button><button type="button" class="ce-ib" data-a="more" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">&#8943;</button>
 <span class="ce-st" role="status" aria-live="polite"></span></div>
@@ -4753,8 +4753,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 extensions: [
                     CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.highlightSpecialChars(), CM.history(), CM.foldGutter(), CM.drawSelection(), CM.dropCursor(),
                     CM.EditorState.allowMultipleSelections.of(true), CM.indentOnInput(), CM.syntaxHighlighting(ceHl()), CM.bracketMatching(), CM.closeBrackets(),
-                    CM.autocompletion({ override: null, activateOnTyping: true, icons: false }), CM.rectangularSelection(), CM.highlightActiveLine(), CM.highlightSelectionMatches(),
-                    CM.keymap.of([...CM.closeBracketsKeymap, ...CM.defaultKeymap, ...CM.searchKeymap, ...CM.historyKeymap, ...CM.foldKeymap, ...CM.completionKeymap, CM.indentWithTab]),
+                    CM.autocompletion({ override: null, activateOnTyping: true, icons: false, defaultKeymap: false }), CM.rectangularSelection(), CM.highlightActiveLine(), CM.highlightSelectionMatches(),
+                    CM.keymap.of([...CM.completionKeymap.map((b) => (b.key === "Enter" ? Object.assign({}, b, { run: (v) => enterTakes(v) && b.run(v) }) : b)), ...CM.closeBracketsKeymap, ...CM.defaultKeymap, ...CM.searchKeymap, ...CM.historyKeymap, ...CM.foldKeymap, CM.indentWithTab]),
                     CM.EditorState.tabSize.of(4),
                     unitComp.of(CM.indentUnit.of(L.unit)), comp.of(extsFor(t.lang)), wrapComp.of(wrapOn() ? CM.EditorView.lineWrapping : []), fsComp.of(theme(fs())),
                     // Code must reach the editor as written: no capitals, corrections or spelling marks from the keyboard or handwriting
@@ -4779,6 +4779,15 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             { tag: CM.tags.invalid, color: "var(--danger)" },
         ]));
         // Hints and explanations shown right under their line in the editor
+        // Enter with the suggestion list open: on a touch screen it always starts a new line (tap a suggestion to take it), and
+        // with a keyboard it takes the suggestion only when that adds to the word typed. Otherwise Enter often made no new line.
+        const enterTakes = (v) => {
+            if (coarse()) return false;
+            const li = v.dom.querySelector(".cm-tooltip-autocomplete li[aria-selected] .cm-completionLabel");
+            if (!li) return true;
+            const h = v.state.selection.main.head, ln = v.state.doc.lineAt(h), m = ln.text.slice(0, h - ln.from).match(/[\w$]+$/);
+            return !(m && m[0] === li.textContent);
+        };
         let hintField = null, setHints = null;
         const makeHintField = () => {
             setHints = CM.StateEffect.define();
@@ -5004,7 +5013,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const ctx = (task, extra) => {
             const t = cur(), L = CE_LANGS[t.lang].name, code = t.code.slice(0, 9000);
             const h = view ? view.state.selection.main.head : 0, ln = view ? view.state.doc.lineAt(h) : { number: 1, text: "" };
-            const x = { L, line: ln.number, lineText: ln.text };
+            const x = { L, line: ln.number, lineText: ln.text, blank: !ln.text.trim(), prev: 0, after: 0 };
+            if (view && x.blank) { const d = view.state.doc; for (let n = ln.number - 1; n >= 1; n--) if (d.line(n).text.trim()) { x.prev = n; break; } for (let n = ln.number + 1; n <= d.lines; n++) if (d.line(n).text.trim()) { x.after = n; break; } }
             const prob = ceProblem(main);
             const ask = typeof task === "string" ? task : task.ask(x);
             return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
@@ -5193,29 +5203,38 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (writeMode) setWrite(false);
             if (!placeCur && !placeCtl) placeClose(); // a done sheet would cover the new hint
             if (lineCtl) lineCtl.abort();
+            if (!auto) clearTimeout(coachT);
             const ctl = lineCtl = new AbortController();
+            lineAuto = !!auto;
             const h = view.state.selection.main.head, ln = view.state.doc.lineAt(h), was = view.state.doc.toString().split("\n");
             const task = CE_TASKS[kind === "next" ? "next" : "line"];
             note = String(note || "").trim();
             const { prompt } = ctx(task, note ? `What I want you to keep in mind:\n"""\n${note.slice(0, 1200)}\n"""\n` : "");
             const id = "h" + Date.now().toString(36);
-            const hint = { id, kind, pos: ln.from, title: kind === "next" ? "Hint for the next line" : "Line " + ln.number, text: "", busy: 1, show: 0, by: "" };
+            const hint = { id, kind, auto: auto ? 1 : 0, pos: ln.from, title: kind === "next" ? (ln.text.trim() ? "Hint for the line after " + ln.number : "Hint for line " + ln.number) : "Line " + ln.number, text: "", busy: 1, show: 0, by: "" };
             putHints(hints().filter((x) => x.kind !== kind || !auto).filter((x) => x.pos !== ln.from || x.kind !== kind).concat(hint).slice(-6));
             const upd = (o) => { const list = hints().map((x) => (x.id === id ? Object.assign({}, x, o) : x)); if (list.some((x) => x.id === id)) putHints(list); };
             const k = kind === "next" ? "next" : "line", qText = (kind === "next" ? "After line " : "Line ") + ln.number + (ln.text.trim() ? ": " + clip(ln.text.trim(), 120) : "") + (auto ? " (line by line)" : "") + (note ? "\n" + note : "");
             const lv = lives[k] = { ctl, q: qText, text: "", by: "", sub: tLabel(k), wait: "Thinking..." };
             if (k === chatTab) { drawn = ""; drawChat(); }
-            let raf = 0, liveT = "";
-            const r = await window.__aiStream(prompt, { deep: !auto, signal: ctl.signal, onPart: (tx, by) => { liveT = tx; lv.text = kind === "next" ? ceParseNext(tx).hint : tx; lv.by = by; if (!raf) raf = requestAnimationFrame(() => { raf = 0; upd({ text: liveT, by }); liveDraw(k); }); } });
+            hintReveal(id);
+            let raf = 0, liveT = "", shown = false;
+            const r = await window.__aiStream(prompt, { deep: !auto, signal: ctl.signal, onPart: (tx, by) => { liveT = tx; lv.text = kind === "next" ? ceParseNext(tx).hint : tx; lv.by = by; if (!raf) raf = requestAnimationFrame(() => { raf = 0; upd({ text: liveT, by }); liveDraw(k); if (!shown && liveT) { shown = true; hintReveal(id); } }); } });
             if (raf) cancelAnimationFrame(raf);
             if (lives[k] === lv) delete lives[k];
-            if (ctl !== lineCtl) { drawn = ""; drawChat(); return; }
-            lineCtl = null;
+            if (ctl !== lineCtl) { if (view && hints().some((x) => x.id === id && x.busy)) putHints(hints().filter((x) => x.id !== id)); drawn = ""; drawChat(); return; }
+            lineCtl = null; lineAuto = false;
             if (r.stop) { putHints(hints().filter((x) => x.id !== id)); drawn = ""; drawChat(); return; }
+            if (auto && !r.text) {
+                // Line by line rests for a while after a limit, a missing key or no connection, and says why in the box
+                coachHold = Date.now() + (r.msg === "nokey" ? 600000 : /limit/.test(r.msg || "") ? 120000 : 45000);
+                if (r.msg === "nokey") r = { msg: "Line by line needs a free AI key. Open AI help and tap a task to add one." };
+            }
             if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide() && !swapped) setAi(true, true); setTab(k); return tellErr(k, "", true, r.bad); }
             // The line the answer says it fixes: kept with its text then, so it is only replaced while it is still that line
             const pn = kind === "next" ? ceParseNext(r.text || "") : null, rp = pn && pn.line && pn.rp >= 1 && pn.rp <= was.length && was[pn.rp - 1].trim() ? pn.rp : 0;
             upd({ text: r.text || r.msg || "No answer.", by: r.by || "", busy: 0, rp, rt: rp ? was[rp - 1] : "", n0: ln.number });
+            hintReveal(id);
             if (!r.text) { drawn = ""; drawChat(); return; }
             const now = Date.now();
             chatAdd(k, [{ id: mid(), ts: now, r: "q", t: qText }, { id: mid(), ts: now + 1, r: "a", t: pn ? (pn.hint || (pn.line ? "" : r.text)) + (rp ? "\n\nFixes your line " + rp + (pn.why ? ": " + pn.why : ".") : "") || r.text : r.text, x: pn ? pn.line : "", rp, rt: rp ? was[rp - 1] : "", wy: pn && rp ? pn.why : "", lang: t.lang, by: r.by, sub: tLabel(k) }]);
@@ -5631,13 +5650,62 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 if (!coarse()) view.focus();
             } else if (a === "again") { putHints(hints().filter((x) => x.id !== id)); askLine("next"); }
         };
-        // Line by line: after a new line and a short pause, a hint for the next one (at most every 20 s)
-        const coachSoon = (u) => {
-            clearTimeout(coachT);
-            const typedEnter = u.transactions.some((tr) => { if (!tr.isUserEvent("input")) return false; let s = ""; tr.changes.iterChanges((a, b, c2, d2, ins) => { s += ins.toString(); }); return s.includes("\n"); });
-            if (!typedEnter) return;
-            coachT = setTimeout(() => { if (!coach || closed || lineCtl || Date.now() - coachLast < 20000 || document.visibilityState !== "visible") return; coachLast = Date.now(); askLine("next", true); }, 2500);
+        // Line by line: each time I start a new line (Enter, or the Enter key on the bar) and pause on it while it is still
+        // empty, a hint for that line. Several Enters in a row ask once; a newer line stops the older request and its box.
+        const COACH_WAIT = 1400, COACH_GAP = 3000;
+        const drawCoach = () => {
+            for (const b of panel.querySelectorAll('[data-a="coach"]')) {
+                b.setAttribute("aria-pressed", String(coach));
+                b.textContent = b.classList.contains("ce-auto") ? (coach ? "Auto: on" : "Auto") : "Line by line: " + (coach ? "on" : "off");
+            }
         };
+        const setCoach = (on) => {
+            coach = !!on; coachHold = 0; coachKey = "";
+            safe(() => localStorage.setItem("ce-coach", coach ? "1" : "0"));
+            drawCoach();
+            if (!coach) { clearTimeout(coachT); if (lineAuto && lineCtl) lineCtl.abort(); }
+            if (window.__toast) window.__toast(coach ? (writeMode ? "Line by line is on. It works in the code editor, not the Write box." : "Line by line is on: start a new line and a hint shows under it.") : "Line by line is off. Next line still gives a hint when you tap it.");
+        };
+        const blankAtCaret = () => { if (!view) return false; const ln = view.state.doc.lineAt(view.state.selection.main.head); return !ln.text.trim(); };
+        const coachFire = () => {
+            coachT = 0;
+            if (!coach || closed || !view || writeMode || document.visibilityState !== "visible") return;
+            if (!blankAtCaret() || !view.state.selection.main.empty) return; // they're already writing the line
+            if (lineCtl && !lineAuto) return; // a hint they asked for is on its way
+            const now = Date.now();
+            if (now < coachHold) return;
+            if (navigator.onLine === false) { if (!coachOff && window.__toast) window.__toast("You're offline, so line by line hints wait until you're back online."); coachOff = true; return; }
+            if (now - coachLast < COACH_GAP) { coachT = setTimeout(coachFire, COACH_GAP - (now - coachLast)); return; }
+            const ln = view.state.doc.lineAt(view.state.selection.main.head), k = ln.number + ":" + view.state.doc.length + ":" + (ln.number > 1 ? view.state.doc.line(ln.number - 1).text : "");
+            if (k === coachKey && hints().some((x) => x.kind === "next" && x.pos === ln.from)) return; // that hint is already showing
+            coachKey = k; coachLast = now; coachOff = false;
+            askLine("next", true);
+        };
+        const coachSoon = (u) => {
+            const typedEnter = u.transactions.some((tr) => {
+                if (!tr.isUserEvent("input") || tr.isUserEvent("input.ai") || tr.isUserEvent("input.paste") || tr.isUserEvent("input.fix") || tr.isUserEvent("input.drop")) return false;
+                let s2 = ""; tr.changes.iterChanges((a, b, c2, d2, ins) => { s2 += ins.toString(); }); return s2.includes("\n");
+            });
+            const typed = u.transactions.some((tr) => (tr.isUserEvent("input") && !tr.isUserEvent("input.fix")) || tr.isUserEvent("delete"));
+            if (typedEnter) {
+                // The hint boxes of earlier lines would now sit between my lines: they go, and a request still on its way stops
+                const caret = u.state.doc.lineAt(u.state.selection.main.head).number;
+                const keep = hints().filter((x) => x.kind !== "next" || (!x.auto && x.busy) || (x.pos <= u.state.doc.length && u.state.doc.lineAt(x.pos).number >= caret));
+                if (lineAuto && lineCtl) { lineCtl.abort(); lineCtl = null; lineAuto = false; }
+                const left = keep.filter((x) => !(x.auto && x.busy));
+                if (left.length !== hints().length) setTimeout(() => { if (view) putHints(left.filter((x) => hints().some((y) => y.id === x.id))); }, 0);
+                clearTimeout(coachT); coachT = setTimeout(coachFire, COACH_WAIT);
+            } else if (typed && coachT && !blankAtCaret()) { clearTimeout(coachT); coachT = 0; } // they went on writing the new line
+        };
+        // A new hint box below the bottom of the editor scrolls into view, as far as the line I'm on stays in view
+        const hintReveal = (id) => requestAnimationFrame(() => {
+            if (!view) return;
+            const el = view.dom.querySelector('.ce-hint[data-hint="' + id + '"]');
+            if (!el) return;
+            const sc = view.scrollDOM.getBoundingClientRect(), r = el.getBoundingClientRect(), cr = view.coordsAtPos(view.state.selection.main.head);
+            const over = r.bottom - sc.bottom + 8, room = cr ? cr.top - sc.top - 8 : over, by = Math.min(over, Math.max(0, room));
+            if (by > 0) view.scrollDOM.scrollTop += by;
+        });
         // ── Opening and closing ──
         const open = async (focus) => {
             if (!closed) return;
@@ -5654,7 +5722,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             $(".ce-head .ce-swap").setAttribute("aria-pressed", String(swapped));
             $(".ce-split__l").textContent = swapped ? "Question" : "AI help";
             setView("code");
-            drawn = ""; drawChat();
+            drawn = ""; drawChat(); drawCoach();
             layout();
             window.dispatchEvent(new Event("resize"));
             unwatch = LS.watch ? LS.watch(onWatch) : null;
@@ -5753,7 +5821,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             else if (a === "stop") { const lv = lives[chatTab]; if (lv) lv.ctl.abort(); if ((chatTab === "next" || chatTab === "line") && lineCtl) lineCtl.abort(); }
             else if (a === "run") { if (!lives[chatTab] && !chatBad) { const v = ceNorm(askBox.value.trim()); if (runTab(chatTab, v) !== false && v) { askBox.value = ""; grow(); } } }
             else if (a === "clearchat") { if (window.confirm("Clear the " + tLabel(chatTab) + " chat for this problem? Anything you added to the problem page stays.")) { const k = chatTab, now = Date.now(); chatSave((x) => { x.ch[k] = (x.ch[k] || []).map((y) => ({ id: y.id, ts: now, del: 1 })); }); } }
-            else if (a === "coach") { coach = !coach; b.setAttribute("aria-pressed", String(coach)); b.textContent = "Line by line: " + (coach ? "on" : "off"); if (coach && window.__toast) window.__toast("After each new line, a hint for the next one shows under it."); }
+            else if (a === "coach") setCoach(!coach);
+            else if (a === "nexthint") { if (writeMode && window.__toast) window.__toast("Hints show in the code editor, so the Write box closed."); askLine("next"); if (!coarse() && view) view.focus(); }
             else if (!st || !t) return;
             else if (a === "add") addTab($(".ce-lang").value in CE_LANGS ? $(".ce-lang").value : t.lang);
             else if (a === "undo") { if (writeMode || !view) wStep(true); else { CM.undo(view); view.focus(); } }
@@ -5794,7 +5863,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (tb && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); const i = CHAT_TABS.indexOf(tb.dataset.ct), k = CHAT_TABS[(i + (e.key === "ArrowRight" ? 1 : CHAT_TABS.length - 1)) % CHAT_TABS.length]; setTab(k); const nb = panel.querySelector('[data-ct="' + k + '"]'); if (nb) nb.focus(); }
         });
         // Keys on the bar must not take focus away from the editor, or the on-screen keyboard would close
-        panel.addEventListener("pointerdown", (e) => { if (e.target.closest(".ce-tools .ce-ib")) e.preventDefault(); });
+        panel.addEventListener("pointerdown", (e) => { if (e.target.closest(".ce-tools .ce-ib, .ce-tools .ce-nl, .ce-tools .ce-auto")) e.preventDefault(); });
         panel.addEventListener("change", (e) => { if (e.target.classList.contains("ce-lang")) { safe(() => localStorage.setItem("ce-lang", e.target.value)); changeLang(e.target.value); } });
         const askBox = $(".ce-ask textarea");
         const grow = () => { askBox.style.height = "auto"; askBox.style.height = Math.min(askBox.scrollHeight + 2, 140) + "px"; };

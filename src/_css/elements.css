@@ -4813,6 +4813,13 @@ html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .c
 .ce-tb { min-height: 32px; padding: 0 0.7rem; border: 1px solid var(--ce-line); border-radius: var(--radius-pill); background: transparent; color: var(--ce-fg); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
 .ce-tb:hover { border-color: var(--ce-dim); }
 .ce-tb[aria-pressed="true"] { border-color: var(--accent); background: rgba(110, 168, 255, 0.16); color: #cfe0ff; }
+/* Next line hint: a button that stands out, and the Auto (line by line) switch beside it */
+.ce-nlg { display: inline-flex; align-items: center; gap: 0.25rem; }
+.ce-nl { display: inline-flex; align-items: center; gap: 0.35rem; border-color: rgba(250, 204, 21, 0.55); background: rgba(250, 204, 21, 0.12); color: #fde68a; }
+.ce-nl:hover { border-color: #facc15; }
+.ce-nl svg { flex: none; }
+.ce-auto { padding: 0 0.6rem; }
+@media (max-width: 600px) { .ce-nl, .ce-auto { padding: 0 0.55rem; } }
 .ce-st { margin-left: auto; color: var(--ce-dim); font-size: var(--fs-2xs, 0.72rem); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ce-menu { position: absolute; z-index: 5; right: 0.5rem; top: 5.2rem; display: grid; min-width: 13rem; padding: 0.3rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow-lg, var(--shadow)); }
 .ce-menu[hidden] { display: none; }

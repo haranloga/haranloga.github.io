@@ -4124,6 +4124,28 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             part.appendChild(c);
         });
         el.appendChild(body);
+        // A long note on the page opens as a short preview with Read more (kept open on this device once opened). The rest is
+        // hidden, not clipped, so pen writing beside a hidden part hides with it instead of floating over the page
+        el.classList.remove("is-folded");
+        if (!inPop && h.id) {
+            const ps = [...body.children], len = ps.map((x) => x.textContent.length), total = len.reduce((a, b) => a + b, 0);
+            let cut = -1, acc = 0;
+            for (let k = 0; k < ps.length; k++) { acc += len[k]; if (acc > 420) { cut = k + 1; break; } }
+            const rest = cut > 0 ? total - len.slice(0, cut).reduce((a, b) => a + b, 0) : 0;
+            if (cut > 0 && cut < ps.length && total > 900 && (ps.length - cut >= 2 || rest > 300)) {
+                const open = aiOpenHas(h.id);
+                ps.slice(cut).forEach((x) => { x.classList.add("hl-ai__part--more"); x.hidden = !open; });
+                const rm = document.createElement("button");
+                rm.type = "button";
+                rm.className = "hl-ai__rm";
+                rm.dataset.n = "rm";
+                rm.dataset.more = ps.length - cut;
+                rm.setAttribute("aria-expanded", open ? "true" : "false");
+                rm.textContent = open ? "Show less" : "Read more (" + (ps.length - cut) + (ps.length - cut === 1 ? " more part)" : " more parts)");
+                el.classList.toggle("is-folded", !open);
+                el.appendChild(rm);
+            }
+        }
         const bar = document.createElement("div");
         bar.className = "hl-ai__bar";
         bar.innerHTML = `<button type="button" data-n="chat">Ask more</button><button type="button" data-n="all">Copy all</button><button type="button" data-n="edit">Edit</button><button type="button" data-n="swap">${h.v === "c" ? "Show below the text" : "Make it a comment"}</button><button type="button" data-n="del" class="hl-ai__del">Delete</button>`;
@@ -4141,6 +4163,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         el.classList.remove("is-open");
         return el;
     }
+    // Which long notes you opened with Read more (ids only, this device only)
+    const AI_OPEN = "hl-ai-open";
+    const aiOpenGet = () => { try { const v = JSON.parse(localStorage.getItem(AI_OPEN) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch (e) { return []; } };
+    const aiOpenHas = (id) => aiOpenGet().includes(id);
+    const aiOpenSet = (id, on) => { const v = aiOpenGet().filter((x) => x !== id); if (on) v.push(id); try { localStorage.setItem(AI_OPEN, JSON.stringify(v.slice(-400))); } catch (e) { /* storage blocked */ } };
     // The text one Copy button gives: its part, or (Copy all) the heading and every part
     const aiPartCopy = (btn) => { const part = btn.closest(".hl-ai__part"); return part ? [...part.children].filter((c) => !c.classList.contains("hl-ai__cp")).map(partText).join("\n") : ""; };
     const aiAllCopy = (h) => (h.sq || h.q).replace(/\s+/g, " ").trim() + "\n\n" + mdPlain(h.note);
@@ -8588,6 +8615,19 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 return;
             }
             if (!h) return closeNote();
+            if (n === "rm") { // Read more / Show less on a long note
+                const host = btn.closest(".hl-ai");
+                if (!host) return;
+                const open = btn.getAttribute("aria-expanded") !== "true";
+                host.querySelectorAll(".hl-ai__part--more").forEach((x) => { x.hidden = !open; });
+                host.classList.toggle("is-folded", !open);
+                btn.setAttribute("aria-expanded", open ? "true" : "false");
+                const k = +btn.dataset.more || 0;
+                btn.textContent = open ? "Show less" : "Read more (" + k + (k === 1 ? " more part)" : " more parts)");
+                aiOpenSet(id, open);
+                if (!open && host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+                return;
+            }
             if (n === "cp") { const t = aiPartCopy(btn); if (t) copyIcon(t, btn); }
             else if (n === "all") copyText(aiAllCopy(h), btn);
             else if (n === "edit") edStart(id, btn.closest(".hl-ai, .hl-cpop__in"));
@@ -8655,7 +8695,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!h || !host) { ed = null; return; }
             if (!ed.pop) { host.removeAttribute("data-for"); host.dataset.ed = ed.id; } // the pen leaves writing on this note where it is while it is edited
             host.classList.add("is-editing");
-            host.classList.remove("is-open");
+            host.classList.remove("is-open", "is-folded");
             host.textContent = "";
             const head = document.createElement("p");
             head.className = "hl-ai__h";

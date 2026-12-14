@@ -4689,6 +4689,14 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 .hl-cpop__in { position: relative; }
 .hl-cpop .hl-ai__more { top: -0.25rem; right: 2.2rem; }
 .hl-ai__bar[hidden] { display: none !important; }
+.hl-ai__part[hidden] { display: none !important; }
+.hl-ai.is-folded .hl-ai__b { position: relative; }
+.hl-ai.is-folded .hl-ai__b::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2.2em; background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none; }
+.hl-ai__rm { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; margin-top: 0.6rem; padding: 0 0.9rem; border: 1px solid color-mix(in oklab, var(--note-c, var(--border-strong)) 55%, var(--border)); border-radius: var(--radius-pill); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.hl-ai__rm::after { content: ""; width: 0.42rem; height: 0.42rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.hl-ai__rm[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+.hl-ai__rm:hover { background: color-mix(in oklab, var(--note-c, var(--fg)) 8%, var(--bg)); }
+@media (pointer: coarse) { .hl-ai__rm { min-height: 44px; } }
 .hl-ai__part > p:first-of-type, .hl-ai__part > ul:first-of-type, .hl-ai__part > ol:first-of-type, .hl-ai__part > pre, .hl-ai__part > blockquote, .hl-ai__part > .md-tw { margin-top: 0; }
 .hl-ai__cp { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--fg-muted); opacity: 0.45; cursor: pointer; transition: opacity var(--dur-1, 0.12s) ease, background var(--dur-1, 0.12s) ease; }
 .hl-ai__part:hover > .hl-ai__cp, .hl-ai__cp:focus-visible { opacity: 1; }

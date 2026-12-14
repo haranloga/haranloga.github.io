@@ -525,6 +525,16 @@ function enhanceProse(scope) {
         pre.appendChild(btn);
     });
 
+    // A table wider than the text scrolls inside its own box instead of making the page wider than the screen
+    // (which made phones and tablets open the page zoomed out)
+    scope.querySelectorAll(".prose table").forEach((t) => {
+        if (t.closest(".table-wrap, .md-tw, .tbl-wrap, .katex, .ai-card, .fc")) return;
+        const w = document.createElement("div");
+        w.className = "table-wrap";
+        t.before(w);
+        w.append(t);
+    });
+
     // Code blocks over 15 lines collapse behind an Expand button; one left
     // expanded auto-collapses again once scrolled fully out of view.
     {
@@ -1886,8 +1896,11 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             }
             if (!st.ready) { syncForm = true; box.innerHTML = head + `<p class="ldb__p is-bad">The sync settings were saved under an older password. Paste the token again.</p>` + form + note; return; }
             const last = st.last ? "Last synced " + new Date(st.last).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + "." : "Not synced yet.";
+            const hi = st.history || {}, fmt = (t) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+            const hist = hi.why === "perm" ? `<p class="ldb__p"><small class="ldb__det">GitHub didn't let this token clear the repository's old history, perhaps because of a branch rule. Sync works as before; the history just keeps growing.</small></p>`
+                : hi.done ? `<p class="ldb__p"><small class="ldb__det">Old history cleared ${esc(fmt(hi.done))}${hi.was ? " (" + hi.was + " versions)" : ""}. It is cleared again by itself about once a month.</small></p>` : "";
             box.innerHTML = head + `<p class="ldb__p">Syncing with the private repository <b>${esc(st.repo)}</b>. ${esc(st.running ? "Syncing now..." : last)}</p>${st.err && !st.running ? `<p class="ldb__p is-bad">${esc(syncMsg(st.err))}${st.err.at ? ` <small class="ldb__det">(${esc(new Date(st.err.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }))}${st.err.det ? ", " + esc(st.err.det) : ""})</small>` : ""}</p>` : ""}
-<div class="ldb__acts"><button type="button" class="lib-tool" data-sy="now"${st.running ? " disabled" : ""}>Sync now</button><button type="button" class="lib-tool" data-sy="token">Change token</button>${st.err && st.err.code === "WRONGKEY" ? `<button type="button" class="lib-tool" data-sy="replace">Replace the GitHub copy</button>` : ""}<button type="button" class="lib-tool" data-sy="forget">Stop syncing here</button></div>` + note;
+<div class="ldb__acts"><button type="button" class="lib-tool" data-sy="now"${st.running ? " disabled" : ""}>Sync now</button><button type="button" class="lib-tool" data-sy="token">Change token</button>${st.err && st.err.code === "WRONGKEY" ? `<button type="button" class="lib-tool" data-sy="replace">Replace the GitHub copy</button>` : ""}<button type="button" class="lib-tool" data-sy="forget">Stop syncing here</button></div>` + hist + note;
         }
         const syDone = (r) => r && (r.down || r.up) ? `Synced: ${r.down} change${r.down === 1 ? "" : "s"} brought in${r.joined ? ", " + r.joined + " joined" : ""}, ${r.up} file${r.up === 1 ? "" : "s"} sent.` : "Synced. Everything was already the same.";
         body.addEventListener("click", (e) => {
@@ -4353,14 +4366,40 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // What each assistant button asks. code: whole code with line numbers; line: the cursor's line
     const CE_TASKS = {
         approach: { label: "Approach", ask: (x) => `Suggest how to approach this problem, building on what my code already does (if anything). Give the pattern or data structure as a hint and the key observation as a question or pointer, then two or three short numbered steps in words. Do not write the solution code.` },
-        next: { label: "Next line", inline: 1, ask: (x) => `I am on line ${x.line}. Give a hint for only the NEXT line I should write after line ${x.line}. Reply in exactly this form:\nHINT: what the next line should do, in one or two sentences, without code.\nLINE: the single line of ${x.L} code itself, indented to fit.\nNo other text.` },
+        next: { label: "Next line", inline: 1, ask: (x) => `I am on line ${x.line}. Give a hint for only the NEXT line I should write after line ${x.line}. If one of my lines just above it is a wrong or half-written try at that same line, it should take that line's place. Reply in exactly this form, as plain text with no code fences and no other text:\nHINT: what the next line should do, in one or two sentences, without code.\nLINE: the single line of ${x.L} code itself, with the indentation it needs.\nREPLACES: the number of my line that this line should take the place of, only if that line is a wrong or half-written try at it; otherwise none.\nWHY: if it replaces a line, one short sentence on what was wrong with mine; otherwise none.` },
         line: { label: "Explain line", inline: 1, ask: (x) => `Explain what line ${x.line} does (\`${x.lineText.trim().slice(0, 200)}\`) in one or two sentences, and say in one more sentence if it looks wrong or has an edge case problem, as a hint.` },
         walk: { label: "Explain my code", ask: (x) => `Walk through my code line by line, briefly: one short sentence per meaningful line or small block, written as "Line N: ...". Then trace the first example from the problem through it in two or three sentences, saying what it returns. Point out any line that looks wrong as a hint, without rewriting the code.` },
         cx: { label: "Complexity", ask: (x) => `Give the time and space complexity of the code in the editor (not of the best solution), each as Big O with a one sentence reason that points at the lines responsible. Then say in one sentence whether a better complexity is possible, as a hint, without code.` },
         review: { label: "Check my code", ask: (x) => `Check my code for bugs and missed edge cases (empty input, one element, duplicates, negatives, overflow, off by one). First trace the problem's examples through it. List only real problems, up to four, as hints that name the line, without writing the fix. If it is correct, say so plainly, and suggest one tricky test case to try by hand.` },
         answer: { label: "Show solution", ask: (x) => `Give a clean, correct ${x.L} solution with short comments, then its time and space complexity. Keep my approach if it can work. Before you answer, check the solution against every example in the problem; then in one sentence say what it returns for the first example.` },
     };
-    const ceParseNext = (t) => { const h = t.match(/HINT:\s*([\s\S]*?)(?:\n\s*LINE:|$)/i), l = t.match(/LINE:\s*(?:```[a-z]*\n?)?([^\n`]*)/i); return { hint: (h ? h[1] : t.replace(/LINE:[\s\S]*$/i, "")).trim(), line: l ? l[1].replace(/\s+$/, "") : "" }; };
+    // A next-line answer: HINT, LINE, REPLACES and WHY, however the AI marks them up (bold or heading labels, with or
+    // without a colon, the line on the same row, in backticks or in a fenced block). The line keeps its indentation.
+    const NEXT_LAB = /^[\s>#*_]*(HINT|LINE|REPLACES|WHY)[*_]*\s*(?:[:\-][*_]*[ \t]?|[*_]*\s*$)(.*)$/i;
+    const ceParseNext = (t) => {
+        const L = String(t || "").replace(/\r/g, "").replace(/[ \t]+(LINE|REPLACES|WHY):/g, "\n$1:").split("\n"), sec = {}, fences = [], pre = [];
+        let at = null, fence = "", fl = null;
+        const open = (s) => { const f = s.match(/^\s*(`{3,}|~{3,})/); if (!f) return false; fence = f[1]; fl = []; fences.push(fl); if (at) at.code.push(fl); return true; };
+        for (const s of L) {
+            if (fence) { const x = s.trim(); if (x.startsWith(fence) && !x.slice(fence.length).trim()) { fence = ""; fl = null; } else fl.push(s); continue; }
+            if (open(s)) continue;
+            const m = s.match(NEXT_LAB);
+            if (m) { at = sec[m[1].toUpperCase()] = { text: [], code: [] }; if (!open(m[2])) at.text.push(m[2]); continue; }
+            (at ? at.text : pre).push(s);
+        }
+        const unq = (s) => { const m = String(s).match(/^\s*`+([^`]+)`+\s*[.,;]?\s*$/); return (m ? m[1] : String(s)).replace(/\s+$/, ""); };
+        const first = (l) => (l || []).find((x) => x.trim()) || "";
+        let line = "";
+        const ls = sec.LINE;
+        if (ls) { const tx = ls.text.find((x) => x.trim()); line = tx != null ? unq(tx) : first(ls.code[0]); }
+        if (!line.trim()) line = fences.length ? first(fences[0]) : "";
+        if (/^\s*\d+\s?\|/.test(line)) line = line.replace(/^\s*\d+\s?\| ?/, ""); // a line number copied from my code
+        if (/^\s*(none|n\/a)\.?\s*$/i.test(line)) line = "";
+        const words = (o) => (o ? o.text.join("\n").replace(/^\s*[*_]+\s*|\s*[*_]+\s*$/g, "").trim() : "");
+        const hint = (sec.HINT ? words(sec.HINT) : pre.join("\n").trim()) || "";
+        const rm = words(sec.REPLACES).match(/\d+/), why = words(sec.WHY);
+        return { hint, line: line.replace(/\s+$/, ""), rp: rm && !/^\s*(none|no\b)/i.test(words(sec.REPLACES)) ? +rm[0] : 0, why: /^(none|n\/a|-)?\.?$/i.test(why) ? "" : why };
+    };
 
     // Saved AI chats per problem: ncchat:<book>:<slug>, encrypted like highlights:
     // {v, ch: {tab: [{id, ts, r: "q"|"a", t, by, sub, x, lang} | {id, ts, del}]}, pins: [{id, ts, t, c, from} | {id, ts, del}]}.
@@ -4390,7 +4429,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const o = { id: m.id, ts: +m.ts || 0, r: m.r, t: m.t.slice(0, 16000) };
         if (m.by) o.by = String(m.by).slice(0, 80);
         if (m.sub) o.sub = String(m.sub).slice(0, 80);
-        if (typeof m.x === "string" && m.x) { o.x = m.x.slice(0, 400); o.lang = m.lang in CE_LANGS ? m.lang : ""; }
+        if (typeof m.x === "string" && m.x) { o.x = m.x.slice(0, 400); o.lang = m.lang in CE_LANGS ? m.lang : ""; if (+m.rp >= 1 && typeof m.rt === "string") { o.rp = Math.floor(+m.rp); o.rt = m.rt.slice(0, 400); if (typeof m.wy === "string" && m.wy) o.wy = m.wy.slice(0, 400); } }
         return o;
     };
     const chatPin = (p) => {
@@ -4489,7 +4528,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         panel.hidden = true;
         panel.setAttribute("aria-label", "Code editor");
         panel.innerHTML = `<div class="ce-grip" role="separator" aria-orientation="vertical" aria-label="Resize the editor" tabindex="0"></div>
-<div class="ce-head"><div class="ce-views" role="tablist" aria-label="View"><button type="button" role="tab" data-view="problem">Problem</button><button type="button" role="tab" data-view="code" aria-selected="true">Code</button><button type="button" role="tab" data-view="ai">Assistant</button></div><span class="ce-title">${esc(clip(String(c.title || ""), 60))}</span>${extLinks}<button type="button" class="ce-swap" data-a="swap" aria-pressed="false" title="Swap the places of the question and the AI help"><svg class="ce-swap__i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h10M10 2.5 12.5 5 10 7.5M13.5 11h-10M6 8.5 3.5 11 6 13.5"/></svg><span class="ce-swap__t">Swap</span></button><button type="button" class="ce-ib ce-x" data-a="close" aria-label="Close the editor" title="Close (Esc)">&times;</button></div>
+<div class="ce-head"><div class="ce-views" role="tablist" aria-label="View"><button type="button" role="tab" data-view="problem">Question</button><button type="button" role="tab" data-view="code" aria-selected="true">Code</button><button type="button" role="tab" data-view="ai">AI help</button></div><span class="ce-title">${esc(clip(String(c.title || ""), 60))}</span>${extLinks}<button type="button" class="ce-swap" data-a="swap" aria-pressed="false" title="Swap the places of the question and the AI help"><svg class="ce-swap__i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h10M10 2.5 12.5 5 10 7.5M13.5 11h-10M6 8.5 3.5 11 6 13.5"/></svg><span class="ce-swap__t">Swap</span></button><button type="button" class="ce-ib ce-x" data-a="close" aria-label="Close the editor" title="Close (Esc)">&times;</button></div>
 <div class="ce-code"><div class="ce-tabsbar"><div class="ce-tabs" role="tablist" aria-label="Solutions"></div><button type="button" class="ce-ib ce-add" data-a="add" aria-label="New solution" title="New solution">+</button></div>
 <div class="ce-tools"><label class="sr-only" for="ce-lang-${esc(c.slug)}">Language</label><select class="ce-lang" id="ce-lang-${esc(c.slug)}">${Object.keys(CE_LANGS).map((k) => `<option value="${k}">${CE_LANGS[k].name}</option>`).join("")}</select>
 <button type="button" class="ce-ib" data-a="undo" aria-label="Undo" title="Undo">&#8630;</button><button type="button" class="ce-ib" data-a="redo" aria-label="Redo" title="Redo">&#8631;</button>
@@ -4502,25 +4541,28 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
 <div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><div class="ce-wl" aria-hidden="true" hidden><div class="ce-gut"></div><pre class="ce-hl"></pre></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
 </div>
 <div class="ce-split" role="button" aria-expanded="false" aria-label="AI help: tap to open or close, drag to resize" tabindex="0"><span class="ce-split__l">AI help</span></div>
-<div class="ce-ai"><div class="ce-aihead"><span class="ce-aihead__t">AI help</span><button type="button" class="ce-swap" data-a="swap" title="Put the question back here and the AI help under the code"><svg class="ce-swap__i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h10M10 2.5 12.5 5 10 7.5M13.5 11h-10M6 8.5 3.5 11 6 13.5"/></svg><span class="ce-swap__t">Swap back</span></button></div><div class="ce-chips" role="tablist" aria-label="AI help">${CHAT_TABS.map((k) => `<button type="button" role="tab" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-ct="${k}" aria-selected="false" tabindex="-1">${k === "ask" ? "Ask" : CE_TASKS[k].label}<span class="ce-chip__d" aria-hidden="true"></span></button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
+<div class="ce-ai"><div class="ce-aihead"><span class="ce-aihead__t">AI help</span><button type="button" class="ce-swap" data-a="swap" title="Put the question back here and the AI help under the code"><svg class="ce-swap__i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h10M10 2.5 12.5 5 10 7.5M13.5 11h-10M6 8.5 3.5 11 6 13.5"/></svg><span class="ce-swap__t">Swap back</span></button><button type="button" class="ce-dx" data-a="dclose" aria-label="Back to the code" title="Back to the code"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg></button></div><div class="ce-chips" role="tablist" aria-label="AI help">${CHAT_TABS.map((k) => `<button type="button" role="tab" class="ce-chip${k === "answer" ? " ce-chip--warn" : ""}" data-ct="${k}" aria-selected="false" tabindex="-1">${k === "ask" ? "Ask" : CE_TASKS[k].label}<span class="ce-chip__d" aria-hidden="true"></span></button>`).join("")}<button type="button" class="ce-chip ce-coach" data-a="coach" aria-pressed="false" title="After each new line, a hint for the next one">Line by line: off</button></div>
 <div class="ce-chatbar"><button type="button" class="ce-run" data-a="run">Get the approach</button><button type="button" class="ce-clear" data-a="clearchat" hidden>Clear this chat</button></div>
 <div class="ce-log" aria-live="polite"></div>
 <form class="ce-ask"><label class="sr-only" for="ce-q-${esc(c.slug)}">Ask about your code</label><textarea id="ce-q-${esc(c.slug)}" rows="1" maxlength="1200" placeholder="Ask anything about this problem or your code" autocomplete="off"></textarea><button type="submit" class="btn btn-primary">Send</button><button type="button" class="btn ce-stop" data-a="stop" hidden>Stop</button></form></div>
-<div class="ce-qbox" aria-label="The question"><div class="ce-qbox__b prose"></div></div>`;
+<div class="ce-qbox" aria-label="The question"><div class="ce-qhead"><span class="ce-aihead__t ce-qhead__t">${esc(clip(String(c.title || "Question"), 80))}</span><button type="button" class="ce-dx" data-a="dclose" aria-label="Back to the code" title="Back to the code"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg></button></div><div class="ce-qbox__b prose"></div></div>
+<div class="ce-scrim" data-a="dclose" aria-hidden="true"></div>`;
         const $ = (s) => panel.querySelector(s);
         const say = (t) => { const e = $(".ce-st"); if (e) e.textContent = t; };
         const cur = () => st && st.tabs.find((t) => t.id === st.act);
         const label = (t) => t.name || CE_LANGS[t.lang].name + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) > 0 ? " " + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) + 1) : "");
         // ── Layout: docked on wide landscape screens, full screen otherwise ──
-        // Three layouts: "dock" (landscape, 1000 px and wider: problem on the left, editor on the right), "stack" (tablets in
-        // portrait, 700 px and wider: problem above, editor below, a divider between them) and "full" (phones: one view at a time)
+        // Three layouts: "dock" (landscape, 1000 px and wider: problem on the left, editor on the right), "side" (tablets in
+        // portrait, 700 px and wider: the code fills the screen under the site header, and the question and the AI help slide
+        // in over it from the left and the right, by the Question / AI help buttons or a sideways swipe) and "full" (phones:
+        // one view at a time). Question, Code and AI help are pages in that order in both "side" and "full".
         const lay = () => {
             if (!window.matchMedia) return "full";
             if (matchMedia("(orientation: landscape) and (min-width: 1000px)").matches) return "dock";
-            if (matchMedia("(orientation: portrait) and (min-width: 700px) and (min-height: 700px)").matches) return "stack";
+            if (matchMedia("(orientation: portrait) and (min-width: 700px) and (min-height: 700px)").matches) return "side";
             return "full";
         };
-        const wide = () => lay() !== "full"; // the problem stays on screen beside the editor
+        const wide = () => lay() === "dock"; // the problem and the AI help stay on screen beside the code
         // ── This problem's setup: question and AI help swapped or not, divider sizes, AI help open or folded ──
         // Kept per problem on this device (localStorage ce-views, the newest 300 problems); the last choice made anywhere is
         // the default for a problem not set up yet (ce-w, ce-h, ce-ai-h, ce-ai-open, ce-swap)
@@ -4542,13 +4584,16 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const m = lay();
             root.classList.toggle("ce-dock", m === "dock");
             root.classList.toggle("ce-stack", m === "stack");
+            root.classList.toggle("ce-side", m === "side");
             root.classList.toggle("ce-full", m === "full");
-            const sw = swapped && m !== "full", was = root.classList.contains("ce-swapped");
+            const sw = swapped && m === "dock", was = root.classList.contains("ce-swapped");
             root.classList.toggle("ce-swapped", sw);
             if (sw && !was) drawQ();
             const hd = document.querySelector(".site-header");
             panel.style.setProperty("--ce-hd", (hd ? Math.max(0, Math.round(hd.getBoundingClientRect().bottom)) : 0) + "px");
-            if (m !== "full" && mode === "problem") setView("code");
+            if (m === "dock" && mode !== "code") setView("code");
+            else drawers();
+            panel.style.setProperty("--ce-headh", $(".ce-head").offsetHeight + "px");
             $(".ce-grip").setAttribute("aria-orientation", m === "stack" ? "horizontal" : "vertical");
             const vv = window.visualViewport;
             // The on-screen keyboard: the panel ends where the visible part of the screen ends, so the line being typed stays in view
@@ -4601,11 +4646,22 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (writeMode) wPaint();
             window.dispatchEvent(new Event("resize"));
         };
+        // The side drawers: only the open one can be reached by Tab or a screen reader
+        const drawers = () => {
+            const side = !closed && lay() === "side";
+            root.classList.toggle("ce-drawer", side && mode !== "code");
+            $(".ce-ai").inert = side && mode !== "ai";
+            $(".ce-qbox").inert = side && mode !== "problem";
+            $(".ce-scrim").hidden = !side;
+        };
         const setView = (v) => {
+            const was = mode;
             mode = v;
             panel.dataset.view = v;
             panel.querySelectorAll(".ce-views [data-view]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === v)));
-            root.classList.toggle("ce-peek", v === "problem" && !wide());
+            root.classList.toggle("ce-peek", v === "problem" && lay() === "full");
+            if (v === "problem" && lay() === "side" && was !== "problem") drawQ();
+            drawers();
             if (v === "code" && view) view.requestMeasure();
         };
         const fab = document.createElement("button");
@@ -4728,7 +4784,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             setHints = CM.StateEffect.define();
             class HintW extends CM.WidgetType {
                 constructor(h) { super(); this.h = h; }
-                eq(o) { return o.h.id === this.h.id && o.h.text === this.h.text && o.h.show === this.h.show && o.h.busy === this.h.busy; }
+                eq(o) { return o.h.id === this.h.id && o.h.text === this.h.text && o.h.show === this.h.show && o.h.busy === this.h.busy && o.h.rp === this.h.rp; }
                 toDOM() {
                     const h = this.h, d = document.createElement("div");
                     d.className = "ce-hint" + (h.kind === "next" ? " ce-hint--next" : "");
@@ -4740,13 +4796,19 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                     const body = document.createElement("div");
                     body.className = "ce-hint__b";
                     if (h.busy && !h.text) body.textContent = "Thinking...";
-                    else if (h.kind === "next") { const p = ceParseNext(h.text); mdRender(body, p.hint || (h.busy ? "Thinking..." : "")); if (h.show && p.line) { const pre = document.createElement("pre"); pre.className = "ce-hint__line"; pre.textContent = p.line; body.appendChild(pre); } }
+                    else if (h.kind === "next") {
+                        const p = ceParseNext(h.text);
+                        mdRender(body, p.hint || (h.busy ? "Thinking..." : p.line ? "" : h.text));
+                        if (!h.busy && h.rp) { const w = document.createElement("p"); w.className = "ce-hint__why"; w.textContent = "Fixes your line " + h.rp + (p.why ? ": " + p.why : "."); body.appendChild(w); }
+                        if (h.show && p.line) { const pre = document.createElement("pre"); pre.className = "ce-hint__line"; pre.textContent = p.line; body.appendChild(pre); }
+                    }
                     else mdRender(body, h.text);
                     d.appendChild(body);
                     const row = document.createElement("div");
                     row.className = "ce-hint__row";
-                    const btn = (a, t) => { const b = document.createElement("button"); b.type = "button"; b.dataset.h = a; b.textContent = t; row.appendChild(b); };
-                    if (!h.busy && h.kind === "next" && ceParseNext(h.text).line) { if (!h.show) btn("show", "Show the line"); else btn("insert", "Insert it"); }
+                    const btn = (a, t, p) => { const b = document.createElement("button"); b.type = "button"; b.dataset.h = a; b.textContent = t; if (p) b.className = "is-p"; row.appendChild(b); return b; };
+                    // One tap puts the line in: at its place, or over my wrong or half-written try at it
+                    if (!h.busy && h.kind === "next" && ceParseNext(h.text).line) { btn("insert", h.rp ? "Fix line " + h.rp : "Put in code", 1).title = "Put this line into your code"; btn("show", h.show ? "Hide the line" : "Show the line"); }
                     if (!h.busy && h.kind === "next") btn("again", "Next hint");
                     btn("x", h.busy ? "Stop" : "Close");
                     d.appendChild(row);
@@ -4772,8 +4834,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         const setDoc = (code) => { if (!view) return; const keep = Math.min(view.state.selection.main.head, code.length); view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: code }, selection: { anchor: keep } }); };
         // Text that came in by handwriting or a keyboard's suggestions: straight quotes, plain spaces (after composing ends)
         let fixQ = [];
+        // Hints under a line stay inside the visible width of the editor, even when a long line makes the code wider
+        const hintFit = (v) => v.requestMeasure({ read: () => { const g = v.dom.querySelector(".cm-gutters"); return [v.scrollDOM.clientWidth, g ? g.offsetWidth : 0]; }, write: ([w, g]) => { if (w > 0) { v.dom.style.setProperty("--ce-hw", Math.max(160, w - g) + "px"); v.dom.style.setProperty("--ce-gw", g + "px"); } } });
         const onUpdate = (u) => {
+            if (u.geometryChanged) hintFit(u.view);
             if (!u.docChanged) { if (u.selectionSet) status(); return; }
+            try { if (!placeCur && !placeCtl && u.transactions.some((tr) => (tr.isUserEvent("input") && !tr.isUserEvent("input.ai")) || tr.isUserEvent("delete"))) { const pb = $(".ce-place"); if (pb && !pb.hidden) placeClose(); } } catch (e) { /* not set up yet */ } // typing on: the done sheet steps aside
             const t = cur();
             if (!t || u.state !== view.state) return;
             u.changes.iterChanges((a, b, from, to, ins) => { if (/[   ​-‍﻿‘’‚′“”„″]/.test(ins.toString())) fixQ.push([from, to]); });
@@ -5125,9 +5191,10 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (!t) return;
             if (!view) { if (writeMode && CM) setWrite(false); if (!view) { if (window.__toast) window.__toast("Line hints need the full editor. It didn't load, so use Approach or Ask instead."); return; } }
             if (writeMode) setWrite(false);
+            if (!placeCur && !placeCtl) placeClose(); // a done sheet would cover the new hint
             if (lineCtl) lineCtl.abort();
             const ctl = lineCtl = new AbortController();
-            const h = view.state.selection.main.head, ln = view.state.doc.lineAt(h);
+            const h = view.state.selection.main.head, ln = view.state.doc.lineAt(h), was = view.state.doc.toString().split("\n");
             const task = CE_TASKS[kind === "next" ? "next" : "line"];
             note = String(note || "").trim();
             const { prompt } = ctx(task, note ? `What I want you to keep in mind:\n"""\n${note.slice(0, 1200)}\n"""\n` : "");
@@ -5146,10 +5213,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             lineCtl = null;
             if (r.stop) { putHints(hints().filter((x) => x.id !== id)); drawn = ""; drawChat(); return; }
             if (r.msg === "nokey") { putHints(hints().filter((x) => x.id !== id)); setView(wide() ? mode : "ai"); if (wide() && !swapped) setAi(true, true); setTab(k); return tellErr(k, "", true, r.bad); }
-            upd({ text: r.text || r.msg || "No answer.", by: r.by || "", busy: 0 });
+            // The line the answer says it fixes: kept with its text then, so it is only replaced while it is still that line
+            const pn = kind === "next" ? ceParseNext(r.text || "") : null, rp = pn && pn.line && pn.rp >= 1 && pn.rp <= was.length && was[pn.rp - 1].trim() ? pn.rp : 0;
+            upd({ text: r.text || r.msg || "No answer.", by: r.by || "", busy: 0, rp, rt: rp ? was[rp - 1] : "", n0: ln.number });
             if (!r.text) { drawn = ""; drawChat(); return; }
             const now = Date.now();
-            chatAdd(k, [{ id: mid(), ts: now, r: "q", t: qText }, { id: mid(), ts: now + 1, r: "a", t: kind === "next" ? ceParseNext(r.text).hint || r.text : r.text, x: kind === "next" ? ceParseNext(r.text).line : "", lang: t.lang, by: r.by, sub: tLabel(k) }]);
+            chatAdd(k, [{ id: mid(), ts: now, r: "q", t: qText }, { id: mid(), ts: now + 1, r: "a", t: pn ? (pn.hint || (pn.line ? "" : r.text)) + (rp ? "\n\nFixes your line " + rp + (pn.why ? ": " + pn.why : ".") : "") || r.text : r.text, x: pn ? pn.line : "", rp, rt: rp ? was[rp - 1] : "", wy: pn && rp ? pn.why : "", lang: t.lang, by: r.by, sub: tLabel(k) }]);
         };
         // ── Put in code: an answer's code, or a hint's line, goes into the editor at the right place ──
         // The AI is asked where the code belongs in the code as it is now, and which of my lines it corrects. A preview
@@ -5253,6 +5322,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const h = document.createElement("p"); h.className = "ce-place__h"; h.textContent = o.title; b.appendChild(h);
             if (o.note) { const n = document.createElement("p"); n.className = "ce-place__n"; n.textContent = o.note; b.appendChild(n); }
             if (o.warn) { const n = document.createElement("p"); n.className = "ce-place__n ce-place__w"; n.textContent = o.warn; b.appendChild(n); }
+            if (o.hint) { const n = document.createElement("div"); n.className = "ce-place__n ce-place__hint"; mdRender(n, o.hint); b.appendChild(n); }
             if (o.plan) b.appendChild(diffEl(o.plan));
             const row = document.createElement("div"); row.className = "ce-place__row";
             (o.btns || []).forEach(([a, label, kind]) => { const x = document.createElement("button"); x.type = "button"; x.dataset.pl = a; x.textContent = label; if (kind) x.className = kind === "p" ? "btn btn-primary" : "ce-place__q"; row.appendChild(x); });
@@ -5325,8 +5395,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             const n0 = s, n1 = s + Math.max(p.add.length, 1) - 1;
             jumpTo(n0);
             placeCur = null;
-            placeShow({ title: (p.add.length ? (n0 === n1 ? "Put in at line " + n0 : "Put in at lines " + n0 + " to " + n1) : "Removed") + (p.old.length && p.add.length ? ", over " + p.old.length + (p.old.length === 1 ? " line of yours" : " lines of yours") : "") + ".", note: "Undo puts your code back as it was.", btns: [["undo", "Undo"], ["cancel", "Close"]] });
-            placeT = setTimeout(() => { const b = $(".ce-place"); if (b && !b.hidden && !placeCur && !placeCtl && !b.contains(document.activeElement)) placeClose(); }, 9000);
+            const fixed = p.show && p.old.length === 1 && p.old[0].trim() && p.add.length;
+            placeShow({ title: (fixed ? "Fixed line " + n0 : p.add.length ? (n0 === n1 ? "Put in at line " + n0 : "Put in at lines " + n0 + " to " + n1) : "Removed") + (!fixed && p.old.length && p.add.length ? ", over " + p.old.length + (p.old.length === 1 ? " line of yours" : " lines of yours") : "") + ".",
+                note: p.show ? p.why : "Undo puts your code back as it was.", hint: p.show ? p.hint : "", plan: p.show ? p : null, btns: [["undo", "Undo"], ["cancel", "Close"]] });
+            const stay = () => { const b = $(".ce-place"); if (b && !b.hidden && !placeCur && !placeCtl && (b.contains(document.activeElement) || b.matches(":hover"))) { placeT = setTimeout(stay, 4000); return; } if (b && !b.hidden && !placeCur && !placeCtl) placeClose(); };
+            placeT = setTimeout(stay, p.show ? 20000 : 9000);
         };
         const placeUndo = () => {
             const l = placeLast, t = cur();
@@ -5386,24 +5459,54 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (there) { placeCur = { text, near, why, force: 1 }; jumpTo(there); return placeShow({ title: "That's already in your code" + (add.length > 1 ? ", from line " : ", at line ") + there + ".", btns: [["cancel", "Close", "p"], ["again", "Place it again anyway"]] }); }
             await placeByAi(add, why, near);
         };
-        // A next-line hint: straight under its line, or over a blank line or a half-written or wrong version of it
-        const placeNext = (line, ln, viaAi) => {
+        // A next-line hint: straight under its line, or over a blank line, or over my wrong or half-written try at it
+        // (the line the AI named, or one that starts the same way and isn't finished). Put in at once, with the change,
+        // the reason and Undo shown under the code.
+        const BLOCK_KW = /^(def|class|for|while|if|elif|else|try|except|finally|with|async|func|fn|function|public|private|protected|static|impl|match|switch|case|do|loop)\b/;
+        const firstWord = (s) => (normL(s).match(/^[A-Za-z_$][\w$]*/) || [""])[0];
+        const openBr = (s) => { let n = 0; for (const ch of String(s)) { if ("([{".includes(ch)) n++; else if (")]}".includes(ch)) n--; } return n > 0; };
+        // x looks like an unfinished start of want: a prefix of it, or the same first word with brackets left open or a
+        // block line without its ending (":" in Python, "{" elsewhere)
+        const halfDone = (x, want) => {
+            const a = normL(x), b = normL(want);
+            if (!a || a === b) return false;
+            if (a.length >= 3 && b.startsWith(a)) return true;
+            const w = firstWord(a);
+            if (!w || w !== firstWord(b) || a.length >= b.length) return false;
+            if (openBr(a)) return true;
+            if (!BLOCK_KW.test(a)) return false;
+            return cur().lang === "python" ? /:$/.test(b) && !/:$/.test(a) : /\{$/.test(b) && !/[{;}]$/.test(a);
+        };
+        const placeNext = (line, ln, viaAi, o) => {
             const t = cur();
             if (!t) return;
+            o = o || {};
             placeClose();
             toCode();
             const want = snipLines(line);
+            if (view && want.length === 1) { const hs = hints(), keep = hs.filter((x) => x.kind !== "next" || x.busy || normL(ceParseNext(x.text).line) !== normL(want[0])); if (keep.length !== hs.length) putHints(keep); } // the hint box for this line has done its job
             if (want.length !== 1) return placeCode(line, "", ln, "the next line after line " + ln);
-            const snap = codeNow(), lines = snap.split("\n"), A = lines[ln - 1], B = lines[ln];
+            const snap = codeNow(), lines = snap.split("\n"), A = lines[ln - 1], B = lines[ln], w = want[0];
             if (A == null) return placeCode(line, "", null, "the next line I should write");
-            if (B != null && normL(B) === normL(want[0])) { jumpTo(ln + 1); return placeShow({ title: "That line is already there, at line " + (ln + 1) + ".", btns: [["cancel", "Close"]] }); }
+            const there = A.trim() && normL(A) === normL(w) ? ln : B != null && normL(B) === normL(w) ? ln + 1 : 0;
+            if (there) { jumpTo(there); return placeShow({ title: "That line is already there, at line " + there + ".", btns: [["cancel", "Close"]] }); }
+            // The line it fixes: the one the AI named, while it still reads as it did, then mine that look unfinished
+            let fix = 0;
+            const ok = (n) => n >= 1 && n <= lines.length && lines[n - 1].trim() && Math.abs(n - ln) <= 3;
+            if (o.rp && ok(o.rp) && (o.rt == null || o.rt === "" || lines[o.rp - 1] === o.rt) && (firstWord(lines[o.rp - 1]) === firstWord(w) || nearSame(lines[o.rp - 1], w))) fix = o.rp;
+            if (!fix && A.trim() && halfDone(A, w)) fix = ln;
+            if (!fix && !A.trim()) { let k = ln - 1; while (k >= 1 && k >= ln - 2 && !lines[k - 1].trim()) k--; if (k >= 1 && k >= ln - 2 && halfDone(lines[k - 1], w)) fix = k; }
+            if (!fix && B != null && B.trim() && nearSame(B, w)) fix = ln + 1;
             let p;
-            const own = indOf(want[0]);
-            if (!A.trim()) p = planAtCaret(want, lines, ln);
-            else if (B != null && B.trim() && nearSame(B, want[0])) p = { s: ln + 1, e: ln + 1, old: [B], add: [indOf(B) + want[0].trim()] };
-            else if (B != null && !B.trim()) p = { s: ln + 1, e: ln + 1, old: [B], add: [(own || indOf(A) + (opens(A) ? unitOf() : "")) + want[0].trim()] };
-            else p = { s: ln + 1, e: ln, old: [], add: [(own || indOf(A) + (opens(A) ? unitOf() : "")) + want[0].trim()] };
+            const own = indOf(w);
+            if (fix) { const X = lines[fix - 1]; p = { s: fix, e: fix, old: [X], add: [(own || indOf(X)) + w.trim()] }; }
+            else if (!A.trim()) p = planAtCaret(want, lines, ln);
+            else if (B != null && !B.trim()) p = { s: ln + 1, e: ln + 1, old: [B], add: [(own || indOf(A) + (opens(A) ? unitOf() : "")) + w.trim()] };
+            else p = { s: ln + 1, e: ln, old: [], add: [(own || indOf(A) + (opens(A) ? unitOf() : "")) + w.trim()] };
             p.tab = t.id; p.snap = snap;
+            p.why = fix ? (fix === o.rp && o.why ? o.why : "Your line " + fix + " looked like an unfinished or wrong try at this line.") : "";
+            p.hint = String(o.hint || "").trim();
+            p.show = 1;
             if (viaAi) return preview(p);
             placeApply(p);
         };
@@ -5520,11 +5623,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (!h) return;
             const a = b.dataset.h;
             if (a === "x") { if (h.busy && lineCtl) { lineCtl.abort(); lineCtl = null; } putHints(hints().filter((x) => x.id !== id)); }
-            else if (a === "show") putHints(hints().map((x) => (x.id === id ? Object.assign({}, x, { show: 1 }) : x)));
+            else if (a === "show") putHints(hints().map((x) => (x.id === id ? Object.assign({}, x, { show: x.show ? 0 : 1 }) : x)));
             else if (a === "insert") {
-                const line = ceParseNext(h.text).line, at = view.state.doc.lineAt(Math.min(h.pos, view.state.doc.length));
+                const p = ceParseNext(h.text), at = view.state.doc.lineAt(Math.min(h.pos, view.state.doc.length)), sh = at.number - (h.n0 || at.number);
                 putHints(hints().filter((x) => x.id !== id));
-                placeNext(line, at.number);
+                placeNext(p.line, at.number, false, { rp: h.rp ? h.rp + sh : 0, rt: h.rt, why: p.why, hint: p.hint });
                 if (!coarse()) view.focus();
             } else if (a === "again") { putHints(hints().filter((x) => x.id !== id)); askLine("next"); }
         };
@@ -5583,7 +5686,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             clearTimeout(coachT);
             closed = true; if (ceNow === api) ceNow = null;
             panel.hidden = true; fab.hidden = true;
-            root.classList.remove("ce-on", "ce-dock", "ce-stack", "ce-full", "ce-peek", "ce-swapped", "ce-float-off");
+            root.classList.remove("ce-on", "ce-dock", "ce-stack", "ce-side", "ce-drawer", "ce-full", "ce-peek", "ce-swapped", "ce-float-off");
             if (!keepPref) safe(() => localStorage.removeItem("ce-open"));
             if (unwatch) { unwatch(); unwatch = null; }
             window.dispatchEvent(new Event("resize"));
@@ -5607,7 +5710,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         // ── Events ──
         panel.addEventListener("click", (e) => {
             const v = e.target.closest(".ce-views [data-view]");
-            if (v) { setView(v.dataset.view); if (v.dataset.view === "problem") fab.hidden = false; return; }
+            if (v) { setView(v.dataset.view === mode && lay() === "side" ? "code" : v.dataset.view); if (v.dataset.view === "problem") fab.hidden = false; return; }
             const tab = e.target.closest("[data-tab]");
             if (tab && !e.target.closest(".ce-tab__x")) { switchTo(tab.dataset.tab); return; }
             const ch = e.target.closest("[data-ct]");
@@ -5633,7 +5736,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                     if (msg && msg.x) {
                         const mm = q && q.t.split("\n")[0].match(/^After line (\d+)(?:: (.*?))?(?: \(line by line\))?$/), n = mm ? +mm[1] : 0, ln = codeNow().split("\n")[n - 1];
                         if (msg.lang && msg.lang !== (cur() || {}).lang) placeCode(msg.x, msg.lang, null, "the next line I should write");
-                        else if (n && ln != null && clip(ln.trim(), 120) === (mm[2] || "")) placeNext(msg.x, n);
+                        else if (n && ln != null && clip(ln.trim(), 120) === (mm[2] || "")) placeNext(msg.x, n, false, { rp: msg.rp || 0, rt: msg.rt, why: msg.wy || "", hint: msg.t.split("\n\nFixes your line ")[0] });
                         else placeCode(msg.x, "", null, "the next line I should write");
                     }
                 }
@@ -5646,6 +5749,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             if (a !== "more" && !menu.hidden) { menu.hidden = true; $('[data-a="more"]').setAttribute("aria-expanded", "false"); }
             if (a === "close") close();
             else if (a === "swap") setSwap(!swapped);
+            else if (a === "dclose") setView("code");
             else if (a === "stop") { const lv = lives[chatTab]; if (lv) lv.ctl.abort(); if ((chatTab === "next" || chatTab === "line") && lineCtl) lineCtl.abort(); }
             else if (a === "run") { if (!lives[chatTab] && !chatBad) { const v = ceNorm(askBox.value.trim()); if (runTab(chatTab, v) !== false && v) { askBox.value = ""; grow(); } } }
             else if (a === "clearchat") { if (window.confirm("Clear the " + tLabel(chatTab) + " chat for this problem? Anything you added to the problem page stays.")) { const k = chatTab, now = Date.now(); chatSave((x) => { x.ch[k] = (x.ch[k] || []).map((y) => ({ id: y.id, ts: now, del: 1 })); }); } }
@@ -5717,10 +5821,41 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             keys.addEventListener("click", (e) => { const b = e.target.closest(".ce-key"); if (!b || !cur()) return; e.stopPropagation(); keyPress(b.dataset.k); });
         }
         panel.querySelector(".ce-ta").addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keyPress(e.shiftKey ? "untab" : "tab"); } });
+        // Sideways swipes move between the pages Question, Code and AI help (tablets in portrait and phones): on the top bar
+        // either way, and on an open drawer or its shade only the way that puts it away. Never on the code itself, on a
+        // row that scrolls sideways, while text is selected, or with the S Pen (that selects and writes).
+        const PAGES = ["problem", "code", "ai"];
+        let sw0 = null, swAt = 0;
+        panel.addEventListener("pointerdown", (e) => {
+            sw0 = null;
+            if (e.pointerType !== "touch" || !e.isPrimary || lay() === "dock" || !e.target.closest) return;
+            const t = e.target;
+            if (t.closest("input, textarea, select, .cm-editor, .ce-ta, .ce-syms, .ce-tabs, .ce-menu, .ce-place, .ce-pk, .ce-msg.is-picking")) return;
+            const zone = t.closest(".ce-head, .ce-scrim, .ce-qbox, .ce-ai");
+            if (!zone || (lay() === "full" && zone.matches(".ce-qbox"))) return;
+            for (let n = t; n && n !== zone; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return;
+            sw0 = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId, zone };
+        });
+        panel.addEventListener("pointercancel", () => { sw0 = null; });
+        panel.addEventListener("pointerup", (e) => {
+            const s0 = sw0;
+            sw0 = null;
+            if (!s0 || e.pointerId !== s0.id || Date.now() - s0.t > 900) return;
+            const dx = e.clientX - s0.x, dy = e.clientY - s0.y;
+            if (Math.abs(dx) < 56 || Math.abs(dx) < 1.6 * Math.abs(dy)) return;
+            if (String((window.getSelection && window.getSelection()) || "").trim()) return;
+            const j = PAGES.indexOf(mode) + (dx < 0 ? 1 : -1), to = PAGES[j];
+            if (!to || (!s0.zone.matches(".ce-head") && to !== "code")) return;
+            swAt = Date.now();
+            setView(to);
+            if (to === "problem") fab.hidden = false;
+        });
+        panel.addEventListener("click", (e) => { if (Date.now() - swAt < 400) { e.preventDefault(); e.stopPropagation(); } }, true); // the swipe isn't a tap on what it ended on
         panel.addEventListener("keydown", (e) => {
             if (e.key === "Escape" && !e.defaultPrevented) {
                 if (!$(".ce-menu").hidden) { $(".ce-menu").hidden = true; return; }
                 { const pb = $(".ce-place"); if (pb && !pb.hidden) { placeClose(); return; } }
+                if (lay() === "side" && mode !== "code") { setView("code"); if (view && !coarse()) view.focus(); return; } // a drawer first
                 if (view && e.target.closest && e.target.closest(".cm-editor") && (document.querySelector(".cm-tooltip-autocomplete") || panel.querySelector(".cm-search"))) return; // closing the suggestions or search first
                 e.stopPropagation(); close();
             }
@@ -8125,7 +8260,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // ids (highlights, strokes, sticky notes, cards) are joined, and a kept value beats a deletion, so nothing is lost.
     // The token (a fine-grained token for that one repository, Contents read and write) is stored encrypted with the
     // library key, like the Ask AI keys, and only works while the library is unlocked.
-    const SY = { cfg: "sync-cfg", base: "sync-base", sha: "sync-sha", last: "sync-last", err: "sync-err", salt: "sync-salt" };
+    const SY = { cfg: "sync-cfg", base: "sync-base", sha: "sync-sha", last: "sync-last", err: "sync-err", salt: "sync-salt", prev: "sync-prev", cmp: "sync-compact" };
     const SY_N = 16, SY_API = "https://api.github.com";
     const syJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
     const syW = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
@@ -8311,7 +8446,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const local = await LS.entries();
         if (!local) throw syErr("VOLATILE", "This tab can't save right now, so it doesn't sync. Reload the page.");
         const L = new Map(local.map((e) => [e[0], e]));
-        let base = replace ? {} : syJ(SY.base, {}), shas = replace ? {} : syJ(SY.sha, {});
+        let base = replace ? {} : syJ(SY.base, {}), shas = replace ? {} : syJ(SY.sha, {}), prev = replace ? {} : syJ(SY.prev, {});
         const resalt = syJ(SY.salt, "") !== palSalt; // first run under this password: look at every file, in case one is still under the old password
         const list = await syList(cfg);
         const stats = { up: 0, down: 0, joined: 0 };
@@ -8324,6 +8459,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 const localChange = mine.some((e) => base[e[0]] !== e[2]) || Object.keys(base).some((k) => syShard(k) === i && !L.has(k));
                 const remoteSha = tries ? (await syList(cfg))[name] || null : list[name] || null;
                 if (!replace && !resalt && remoteSha === (shas[i] || null) && !localChange) break;
+                // The file went back to the very version this device replaced (file versions are unique, since every upload
+                // has a fresh random iv): its upload was undone, which only a history clean-up racing it can do. What this
+                // device sent then counts as changed here again, so it goes back up instead of being undone here too
+                const back = !replace && !!remoteSha && remoteSha !== (shas[i] || null) && remoteSha === (prev[i] || null);
                 const got = replace || !remoteSha ? { items: {} } : await syGet(cfg, name), R = got.items;
                 const keys = new Set([...mine.map((e) => e[0]), ...Object.keys(R), ...Object.keys(base).filter((k) => syShard(k) === i)]);
                 const F = {}, applyRows = [];
@@ -8331,7 +8470,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                     const le = L.get(k), lv = le ? le[1] : null, lt = le ? le[2] : 0;
                     const re = R[k], rv = re ? re[0] : null, rt = re ? re[1] : 0;
                     const b = base[k];
-                    const lc = replace ? true : b === undefined ? !!le : lt !== b;
+                    const lc = replace || (back && !!le && b !== undefined) ? true : b === undefined ? !!le : lt !== b;
                     const rc = replace ? false : b === undefined ? !!re : rt !== b;
                     if (!le && !re) continue;
                     let fv, ft;
@@ -8351,6 +8490,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                     sha = await syPut(cfg, name, F, remoteSha);
                     if (sha === null) continue; // changed meanwhile
                     stats.up++;
+                    if (remoteSha) prev[i] = remoteSha; else delete prev[i];
                 }
                 // Local changes after GitHub has them, so a failed upload never leaves this device ahead of what it can explain
                 const skipped = new Set(applyRows.length ? await LS.apply(applyRows) : []);
@@ -8358,7 +8498,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 Object.keys(F).forEach((k) => { if (!skipped.has(k)) base[k] = F[k][1]; });
                 Object.keys(base).forEach((k) => { if (syShard(k) === i && !(k in F)) delete base[k]; });
                 if (sha) shas[i] = sha; else delete shas[i];
-                syW(SY.base, base); syW(SY.sha, shas);
+                syW(SY.base, base); syW(SY.sha, shas); syW(SY.prev, prev);
                 if (skipped.size) syAgain = true;
                 break;
             }
@@ -8367,6 +8507,80 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         syW(SY.salt, palSalt);
         try { localStorage.removeItem(SY.err); } catch (e) { /* blocked */ }
         return stats;
+    }
+    // History clean-up. Every upload is a commit, so the repository's history grows with every sync. Now and then
+    // (once it holds SY_CMAX commits, or a month after the last clean-up) one device replaces the branch's history
+    // with one fresh commit of the current files. It reuses the tree GitHub already has, so the branch never points at
+    // a half-made tree, and it only does so when that tree holds exactly the files this device has just synced and the
+    // branch has not moved since it looked. Two devices cleaning up at once both write the same tree. An upload that
+    // lands in the moment between the last look and the switch is undone on GitHub, and its device sends it again on
+    // its next sync (the "back" check in syncOnce). Any problem here only postpones the clean-up: sync goes on as before.
+    const SY_CMSG = "Notes sync: history cleared", SY_CMAX = 200, SY_CEVERY = 30 * 864e5, SY_CDAY = 864e5;
+    const syRef = (repo, b, many) => "/repos/" + repo + "/git/" + (many ? "refs" : "ref") + "/heads/" + b.split("/").map(encodeURIComponent).join("/");
+    async function syCompact(force) {
+        const c = syJ(SY.cmp, {}), now = Date.now(), key = palKey;
+        const put = (o) => { Object.assign(c, o); syW(SY.cmp, c); syEmit(); return c; };
+        if (!force && c.next && now < c.next) return null;
+        const cfg = await syCfg();
+        if (!cfg) return null;
+        const later = (ms, why) => put({ next: Date.now() + ms, why: why || "" });
+        try {
+            const rr = await gh(cfg, "GET", "/repos/" + cfg.repo);
+            if (!rr.ok) throw syBad(rr, "reading the repository");
+            const branch = (await rr.json()).default_branch;
+            if (typeof branch !== "string" || !/^[\w.\/-]+$/.test(branch)) return later(SY_CDAY, "branch");
+            const cr = await gh(cfg, "GET", "/repos/" + cfg.repo + "/commits?per_page=1&sha=" + encodeURIComponent(branch));
+            if (cr.status === 404 || cr.status === 409) return later(SY_CDAY, "empty"); // an empty repository has no history yet
+            if (!cr.ok) throw syBad(cr, "counting the history");
+            const list = await cr.json(), head = Array.isArray(list) ? list[0] : null;
+            if (!head || typeof head.sha !== "string") return later(SY_CDAY, "empty");
+            const last = /<([^>]*)>;\s*rel="last"/.exec(cr.headers.get("link") || ""), pg = last ? /[?&]page=(\d+)/.exec(last[1]) : null;
+            const n = pg ? +pg[1] : 1, msg = head.commit && head.commit.message, when = Date.parse(head.commit && head.commit.committer && head.commit.committer.date);
+            if (n <= 1) { // one commit: nothing to clear (another device may just have done it)
+                const o = { n, next: Date.now() + SY_CDAY, why: "" };
+                if (msg === SY_CMSG && Number.isFinite(when) && when > (c.done || 0)) o.done = when;
+                return put(o);
+            }
+            // A month after the last clean-up, counted on a new device from the first time it looked
+            if (!c.start) c.start = now;
+            if (!force && n < SY_CMAX && now - (c.done || c.start) < SY_CEVERY) return put({ n, next: Date.now() + SY_CDAY, why: "" });
+            if (palKey !== key) return null;
+            // The head commit and its tree: the files there must be exactly the versions this device just synced
+            const H = head.sha;
+            const gc = await gh(cfg, "GET", "/repos/" + cfg.repo + "/git/commits/" + H);
+            if (!gc.ok) throw syBad(gc, "reading the newest commit");
+            const hc = await gc.json(), T = hc && hc.tree && hc.tree.sha;
+            if (typeof T !== "string") return later(SY_CDAY, "odd");
+            const gt = await gh(cfg, "GET", "/repos/" + cfg.repo + "/git/trees/" + T);
+            if (!gt.ok) throw syBad(gt, "reading the files");
+            const tr = await gt.json();
+            if (!tr || !Array.isArray(tr.tree) || tr.truncated) return later(SY_CDAY, "odd");
+            const shas = syJ(SY.sha, {}), there = {}, mine = {};
+            tr.tree.forEach((e) => { if (e && /^s[0-9a-f]\.bin$/.test(e.path)) there[e.path] = e.type === "blob" ? e.sha : "?"; });
+            Object.keys(shas).forEach((i) => { if (shas[i]) mine[syFile(+i)] = shas[i]; });
+            const a = Object.keys(there), b = Object.keys(mine);
+            if (a.length !== b.length || a.some((f) => there[f] !== mine[f])) return later(10 * 60000, "moved"); // another device synced meanwhile: next time
+            const pc = await gh(cfg, "POST", "/repos/" + cfg.repo + "/git/commits", { message: SY_CMSG, tree: T, parents: [] });
+            if (!pc.ok) { if (pc.status === 404 || pc.status === 422) return put({ next: Date.now() + 7 * SY_CDAY, why: "perm" }); throw syBad(pc, "making the fresh history"); }
+            const C = (await pc.json()).sha;
+            if (typeof C !== "string" || palKey !== key) return later(10 * 60000, "moved");
+            // Last look just before the switch: if the branch moved, leave it (the new commit is simply never used)
+            const g2 = await gh(cfg, "GET", syRef(cfg.repo, branch));
+            if (!g2.ok) throw syBad(g2, "reading the branch");
+            const now2 = await g2.json();
+            if (!now2 || !now2.object || now2.object.sha !== H) return later(10 * 60000, "moved");
+            const pr = await gh(cfg, "PATCH", syRef(cfg.repo, branch, true), { sha: C, force: true });
+            // 422: a protected branch or a rule that forbids rewriting history; 404: the token can't change branches
+            if (pr.status === 422 || pr.status === 404 || pr.status === 409) return put({ next: Date.now() + 7 * SY_CDAY, why: "perm" });
+            if (!pr.ok) throw syBad(pr, "switching to the fresh history");
+            return put({ n: 1, done: Date.now(), next: Date.now() + SY_CDAY, why: "", was: n });
+        } catch (e) {
+            const code = e && e.code;
+            if (code === "PERM") return put({ next: Date.now() + 7 * SY_CDAY, why: "perm" });
+            if (code === "RATE") return later(Math.max(3600000, e.wait || 0), "rate");
+            if (code === "PAUSED" || code === "OFFLINE" || code === "NOREACH" || code === "NET" || code === "SLOW" || code === "DOWN") return later(10 * 60000, "net");
+            return later(SY_CDAY, "err");
+        }
     }
     // Runs one sync at a time across tabs; failures are remembered for the Data dialog, local data is never touched by them.
     // Automatic syncing: soon after a change here (6 s after the last one, at most 30 s after the first), when the page
@@ -8382,7 +8596,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (document.prerendering) return new Promise((res, rej) => document.addEventListener("prerenderingchange", () => syncNow(opts).then(res, rej), { once: true }));
         if (syRun) { syAgain = true; return syRun; }
         const auto = !!(opts && opts.auto);
-        const go = () => { safe(() => localStorage.setItem("sync-run", String(Date.now()))); syEmit(); return syncOnce(opts).then((r) => { syFails = 0; syHold = 0; syStopped = ""; return r; }, (e) => {
+        const go = () => { safe(() => localStorage.setItem("sync-run", String(Date.now()))); syEmit(); return syncOnce(opts).then(async (r) => { syFails = 0; syHold = 0; syStopped = ""; if (!(opts && opts.replace)) { try { await syCompact(opts && opts.compact); } catch (e) { /* only postpones the clean-up */ } } return r; }, (e) => {
             if (e.code === "PAUSED") throw e; // put away mid-run: no error, it runs again when the page is back
             if (e.code !== "OFF" && e.code !== "LOCKED") syW(SY.err, { code: e.code || "NET", msg: e.message, det: String(e.det || "").slice(0, 80), at: Date.now() });
             if (SY_STOP.has(e.code)) syStopped = e.code;
@@ -8431,20 +8645,21 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (navigator.locks && navigator.locks.query) { try { const q = await navigator.locks.query(); other = (q.held || []).some((l) => l.name === "locked-sync"); } catch (e) { /* not allowed */ } }
             else { const t = +(localStorage.getItem("sync-run") || 0); other = t > 0 && Date.now() - t < 120000; }
             return { on, ready: !!cfg, repo: cfg ? cfg.repo : "", last: +syJ(SY.last, 0) || 0, err: syJ(SY.err, null), running: !!syRun || other, unlocked: !!palKey,
-                pending: !!syTimer, stopped: syStopped, hold: syHold > Date.now() ? syHold : 0, online: navigator.onLine !== false };
+                pending: !!syTimer, stopped: syStopped, hold: syHold > Date.now() ? syHold : 0, online: navigator.onLine !== false, history: syJ(SY.cmp, {}) };
         },
         connect: async (token, repo) => {
             if (!palKey) throw syErr("LOCKED", "Unlock the library first.");
             const cfg = await syCheck(token, repo);
             const prev = await syCfg();
-            if (!prev || prev.repo !== cfg.repo) { localStorage.removeItem(SY.base); localStorage.removeItem(SY.sha); } // another repository: start the comparison fresh
+            if (!prev || prev.repo !== cfg.repo) { [SY.base, SY.sha, SY.prev, SY.cmp].forEach((k) => localStorage.removeItem(k)); } // another repository: start the comparison fresh
             if (!syW(SY.cfg, await sySeal(JSON.stringify(cfg)))) throw syErr("FULL", "This browser would not save the settings.");
             syMem = { key: palKey, cfg };
             return syncNow();
         },
         now: () => syncNow(),
+        compact: () => syncNow({ compact: true }), // test hook: sync, then clear the history whatever its size
         replace: () => syncNow({ replace: true }),
-        forget: () => { [SY.cfg, SY.base, SY.sha, SY.last, SY.err, SY.salt].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; clearTimeout(syTimer); syTimer = 0; syFirst = 0; syStopped = ""; syHold = 0; syEmit(); },
+        forget: () => { [SY.cfg, SY.base, SY.sha, SY.last, SY.err, SY.salt, SY.prev, SY.cmp].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; clearTimeout(syTimer); syTimer = 0; syFirst = 0; syStopped = ""; syHold = 0; syEmit(); },
     };
     // The sync chip in the site header (library pages, once sync is set up): synced, syncing, waiting, offline or a problem.
     // A tap opens the Data dialog at its sync part, where Sync now is.

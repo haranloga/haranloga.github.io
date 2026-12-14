@@ -4843,6 +4843,8 @@ html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .c
 /* CodeMirror inside */
 .ce .cm-editor { height: 100%; background: var(--ce-bg); color: var(--ce-fg); }
 .ce .cm-editor.cm-focused { outline: none; }
+/* Code reads exactly as typed: no "->" turned into an arrow (JetBrains Mono and Inter do that with contextual alternates, which font-variant-ligatures alone does not stop) */
+.ce, .ce-pins, .ce-qbox { font-feature-settings: "calt" 0, "liga" 0, "dlig" 0; }
 .ce .cm-scroller { font-family: "JetBrains Mono", "JetBrains Mono Fallback", monospace; font-variant-ligatures: none; line-height: 1.6; overscroll-behavior: contain; }
 .ce .cm-content { padding: 0.5rem 0 4rem; caret-color: var(--accent); }
 .ce .cm-cursor, .ce .cm-dropCursor { border-left: 2px solid var(--accent); }
@@ -4863,16 +4865,20 @@ html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .c
 .ce .cm-panel.cm-search input, .ce .cm-panel.cm-search button { min-height: 30px; border: 1px solid var(--ce-line); border-radius: var(--radius-sm); background: var(--ce-bg); color: var(--ce-fg); font: inherit; }
 .ce .cm-panel.cm-search label { color: var(--ce-dim); }
 /* A hint or explanation under its line */
-.ce-hint { margin: 0.25rem 0.75rem 0.4rem 0.25rem; padding: 0.5rem 0.7rem; border: 1px solid rgba(110, 168, 255, 0.35); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: rgba(110, 168, 255, 0.08); color: var(--ce-fg); font-family: Inter, "Inter Fallback", system-ui, sans-serif; font-size: 0.86em; line-height: 1.5; white-space: normal; }
+.ce-hint { margin: 0.25rem 0.75rem 0.4rem 0.25rem; padding: 0.5rem 0.7rem; border: 1px solid rgba(110, 168, 255, 0.35); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: rgba(110, 168, 255, 0.08); color: var(--ce-fg); font-family: Inter, "Inter Fallback", system-ui, sans-serif; font-size: 0.86em; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; box-sizing: border-box; max-width: calc(var(--ce-hw, 100%) - 1rem); position: sticky; left: calc(var(--ce-gw, 0px) + 0.25rem); }
 .ce-hint--next { border-color: rgba(240, 198, 116, 0.4); border-left-color: var(--ce-type); background: rgba(240, 198, 116, 0.07); }
 .ce-hint__h { margin-bottom: 0.2rem; color: var(--ce-dim); font-size: 0.78em; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
 .ce-hint__b > :first-child { margin-top: 0; } .ce-hint__b > :last-child { margin-bottom: 0; }
 .ce-hint__b p { margin: 0.2rem 0; }
 .ce-hint__b code, .ce-hint__line { font-family: "JetBrains Mono", "JetBrains Mono Fallback", monospace; }
-.ce-hint__line { margin: 0.4rem 0 0; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(0, 0, 0, 0.35); white-space: pre-wrap; }
+.ce-hint__line { margin: 0.4rem 0 0; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(0, 0, 0, 0.35); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ce-hint pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+.ce-hint__why { margin: 0.35rem 0 0 !important; color: var(--ce-type); font-weight: 600; }
 .ce-hint__row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
 .ce-hint__row button { min-height: 30px; padding: 0 0.7rem; border: 1px solid var(--ce-line); border-radius: var(--radius-pill); background: var(--ce-bg2); color: var(--ce-fg); font: inherit; font-size: 0.85em; cursor: pointer; }
 .ce-hint__row button:hover { border-color: var(--accent); }
+.ce-hint__row button.is-p { border-color: var(--accent); background: var(--accent); color: #0b1020; font-weight: 700; }
+@media (pointer: coarse) { .ce-hint__row button { min-height: 36px; } }
 /* The assistant */
 .ce-split { position: relative; display: flex; align-items: flex-end; justify-content: center; cursor: row-resize; touch-action: none; user-select: none; -webkit-user-select: none; background: var(--bg); border-top: 1px solid var(--border); }
 .ce-split::after { content: ""; position: absolute; left: 50%; top: 4px; width: 48px; height: 5px; margin-left: -24px; border-radius: 3px; background: var(--border-strong); }
@@ -4885,9 +4891,9 @@ html.ce-dock .ce.ai-min .ce-ai, html.ce-stack .ce.ai-min .ce-ai { display: none;
 .ce.ai-min .ce-split__l::after { content: "\25B4"; font-size: 0.8em; }
 .ce.ai-min .ce-split:hover .ce-split__l { color: var(--fg); }
 .ce-ai { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; background: var(--bg); }
-.ce-chips { display: flex; gap: 0.35rem; padding: 0.45rem 0.6rem; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); }
+.ce-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0.4rem 0.55rem; border-bottom: 1px solid var(--border); } /* every chip in view: they wrap, never scroll sideways */
 .ce-chips::-webkit-scrollbar { display: none; }
-.ce-chip { flex: none; min-height: 32px; padding: 0 0.8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--bg-elev); color: var(--fg); font: inherit; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ce-chip { flex: none; min-height: 28px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--bg-elev); color: var(--fg); font: inherit; font-size: var(--fs-2xs); font-weight: 600; white-space: nowrap; cursor: pointer; }
 .ce-chip:hover:not(:disabled) { border-color: var(--accent); }
 .ce-chip:disabled { opacity: 0.5; cursor: default; }
 .ce-chip--warn { color: var(--diff-medium, #d97706); }
@@ -4938,7 +4944,7 @@ html.ce-dock .ce.ai-min .ce-ai, html.ce-stack .ce.ai-min .ce-ai { display: none;
 .ce-msg { margin: 0 0 0.75rem; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); }
 .ce-msg__h { margin: 0 0 0.3rem; color: var(--fg-muted); font-size: var(--fs-2xs, 0.72rem); font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
 .ce-msg__b > :first-child { margin-top: 0; } .ce-msg__b > :last-child { margin-bottom: 0; }
-.ce-msg__b pre { margin: 0.5rem 0; padding: 0.6rem 0.7rem; border-radius: var(--radius-sm); background: var(--code-bg); color: #d7dae0; overflow-x: auto; font-size: 0.9em; }
+.ce-msg__b pre { margin: 0.5rem 0; padding: 0.6rem 0.7rem; border-radius: var(--radius-sm); background: var(--code-bg); color: #d7dae0; overflow-x: auto; font-size: 0.9em; white-space: pre-wrap; overflow-wrap: anywhere; } /* long lines wrap: no sideways scrolling in the AI help */
 .ce-msg__b.is-live > :last-child::after { content: ""; display: inline-block; width: 0.5em; height: 1em; margin-left: 0.15em; vertical-align: -0.12em; background: var(--accent); opacity: 0.7; animation: ai-caret 1s steps(2) infinite; }
 .ce-msg__row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
 .ce-msg__row button { min-height: 28px; padding: 0 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--fg-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
@@ -5012,6 +5018,37 @@ html.ce-swapped .ce.ai-min .ce-qbox { display: none; }
 .ce-qbox__b mark { pointer-events: none; }
 .ce-qbox__b .ce-pins { margin: 1rem 0 0; }
 html.ce-swapped .bk-mpager, html.ce-swapped .ink-fab, html.ce-swapped .back-to-top, html.ce-swapped .fc-chip, html.ce-swapped .hl-pins, html.ce-swapped .hl-tool { display: none !important; }
+/* Tablets in portrait (html.ce-side): the code fills the screen under the site header. The question slides in from the
+   left and the AI help from the right, over the code, by the Question / AI help buttons in the editor's top bar or a
+   sideways swipe; tapping the shade, the arrow or Code puts them away. --ce-headh is the editor top bar's height */
+.ce-scrim, .ce-qhead, .ce-dx { display: none; }
+html.ce-side .ce { top: calc(var(--ce-vt, 0px) + var(--ce-hd, 0px)); left: 0; right: 0; width: auto; height: calc(var(--ce-vh, 100dvh) - var(--ce-hd, 0px)); border-left: 0; border-top: 1px solid var(--border); box-shadow: none; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+html.ce-side.ce-on body { overflow: hidden; }
+html.ce-side .bk-mpager, html.ce-side .app-tabs, html.ce-side .ink-fab, html.ce-side .back-to-top, html.ce-side .fc-chip, html.ce-side .hl-pins, html.ce-side .hl-tool { display: none !important; }
+html.ce-side .ce-views { display: flex; }
+html.ce-side .ce-title, html.ce-side .ce-split, html.ce-side .ce-grip, html.ce-side .ce .ce-swap { display: none; }
+html.ce-side .ce-head { justify-content: space-between; touch-action: pan-y; }
+html.ce-side .ce-views button { min-width: 6.5rem; }
+html.ce-side .ce .ce-ai, html.ce-side .ce.ai-min .ce-ai, html.ce-side .ce-qbox { position: absolute; z-index: 8; top: var(--ce-headh, 52px); bottom: 0; display: grid; width: min(620px, 86%); min-height: 0; background: var(--bg); box-shadow: 0 0 40px rgba(0, 0, 0, 0.35); visibility: hidden; transition: transform 0.26s var(--ease-spring, cubic-bezier(0.2, 0.8, 0.2, 1)), visibility 0s 0.26s; touch-action: pan-y; }
+html.ce-side .ce .ce-ai, html.ce-side .ce.ai-min .ce-ai { right: 0; grid-template-rows: auto auto auto minmax(0, 1fr) auto; border-left: 1px solid var(--border-strong); transform: translateX(102%); }
+html.ce-side .ce-qbox { left: 0; grid-template-rows: auto minmax(0, 1fr); border-right: 1px solid var(--border-strong); transform: translateX(-102%); }
+html.ce-side .ce[data-view="ai"] .ce-ai, html.ce-side .ce[data-view="problem"] .ce-qbox { transform: none; visibility: visible; transition: transform 0.26s var(--ease-spring, cubic-bezier(0.2, 0.8, 0.2, 1)), visibility 0s; }
+html.ce-side .ce-aihead, html.ce-side .ce-qhead { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 46px; padding: 0.3rem 0.5rem 0.3rem 0.9rem; border-bottom: 1px solid var(--border); }
+.ce-qhead__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.ce-side .ce-qbox__b { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+html.ce-side .ce-log, html.ce-side .ce-qbox__b, html.ce-full .ce-log { touch-action: pan-y; } /* a sideways swipe stays a swipe; anything inside that scrolls sideways keeps its own */
+html.ce-full .ce-head { touch-action: pan-y; }
+html.ce-side .ce-dx { display: inline-grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 50%; background: transparent; color: var(--fg-muted); cursor: pointer; }
+html.ce-side .ce-dx:hover, html.ce-side .ce-dx:focus-visible { border-color: var(--accent); color: var(--fg); }
+/* a small handle on each drawer's open edge says it can be pushed back */
+html.ce-side .ce-ai::before, html.ce-side .ce-qbox::before { content: ""; position: absolute; top: 50%; width: 5px; height: 44px; margin-top: -22px; border-radius: 3px; background: var(--border-strong); }
+html.ce-side .ce-ai::before { left: 5px; }
+html.ce-side .ce-qbox::before { right: 5px; }
+html.ce-side .ce-scrim { display: block; position: absolute; z-index: 7; left: 0; right: 0; top: var(--ce-headh, 52px); bottom: 0; background: rgba(0, 0, 0, 0.42); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; touch-action: none; }
+html.ce-side.ce-drawer .ce-scrim { opacity: 1; pointer-events: auto; }
+html.ce-side .ce-scrim[hidden] { display: none; }
+html.ce-side.ce-drawer .rp-tab { display: none; } /* the Paper tab comes back with the code */
+@media (prefers-reduced-motion: reduce) { html.ce-side .ce .ce-ai, html.ce-side .ce-qbox, html.ce-side .ce-scrim { transition: none !important; } }
 /* While the editor is open, the floating chapter pager and Pen button step aside as you scroll down through the problem
    and come back when you scroll up or reach the end (html.ce-float-off, set in __ncCode) */
 html.ce-on .bk-mpager, html.ce-on .ink-fab { transition: opacity var(--dur-2, 0.2s) ease, visibility var(--dur-2, 0.2s); }
@@ -5030,14 +5067,12 @@ html.ce-stack.ce-swapped .ce-ai .ce-ask { padding-right: 2.75rem; } /* the Paper
 @media print { .ce-pin__top, .ce-pin__more { display: none; } }
 /* Finger and S Pen sized targets in the AI help on touch screens (Galaxy Tab and phones) */
 @media (pointer: coarse) {
-    .ce-chip { min-height: 40px; padding: 0 0.95rem; }
+    .ce-chip { min-height: 34px; padding: 0 0.7rem; }
     .ce-run { min-height: 40px; }
     .ce-clear { min-height: 40px; }
     .ce-msg__row button, .ce-pin__b { min-height: 36px; padding: 0 0.8rem; }
     .ce-ask textarea { min-height: 44px; font-size: 16px; }
     .ce-ask .btn { min-height: 44px; }
-    .ce-chips { scroll-snap-type: x proximity; scroll-padding-inline: 0.6rem; -webkit-overflow-scrolling: touch; }
-    .ce-chip { scroll-snap-align: start; }
 }
 /* Sync chip in the site header (library pages with sync on) */
 .sy-chip { display: inline-flex; align-items: center; gap: 0.35rem; height: 34px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: 99px; background: var(--bg-elev); color: var(--fg-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
@@ -5168,6 +5203,7 @@ html.ce-stack.ce-swapped .ce-ai .ce-ask { padding-right: 2.75rem; } /* the Paper
 .ce-place.is-busy .ce-place__h::after { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-left: 0.5em; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; vertical-align: -0.1em; animation: ce-spin 0.8s linear infinite; }
 @keyframes ce-spin { to { transform: rotate(360deg); } }
 .ce-place__n { margin: 0; color: var(--fg-muted); font-size: var(--fs-xs); line-height: 1.4; }
+.ce-place__hint { color: var(--fg-muted); } .ce-place__hint > :first-child { margin-top: 0; } .ce-place__hint > :last-child { margin-bottom: 0; }
 .ce-place__w { color: var(--danger); }
 .ce-place__row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .ce-place__row button { min-height: 34px; padding: 0 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
@@ -5203,3 +5239,18 @@ html.ce-on.ce-full .ce-msg.ce-msg--q { margin-right: 2.1rem; max-width: calc(85%
 .ce-sym:active { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
 .ce-sym:last-child { margin-right: 1.25rem; }
 @media (pointer: coarse) { .ce-sym { min-width: 40px; height: 38px; } }
+
+/* ── Fit like an app ──
+   Every page opens fitted to the screen: nothing in the text may be wider than it (wide tables scroll inside their own
+   box, long links and inline code break), so the browser never opens a page zoomed out or sideways. Pinch zoom stays on
+   for reading. Double-tap zoom is off (touch-action: manipulation keeps pan and pinch), phones and tablets don't enlarge
+   text on their own (text-size-adjust), and on touch screens text boxes are at least 16px so focusing one never zooms. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html:has(> body.locked-app), body.locked-app { touch-action: manipulation; }
+.table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.prose :is(p, li, blockquote, dd, dt, figcaption, h2, h3, h4, h5, h6) { overflow-wrap: break-word; }
+.prose :is(p, li, blockquote, dd, dt, figcaption) :is(a, :not(pre) > code) { overflow-wrap: anywhere; }
+.prose :is(img, video, iframe) { max-width: 100%; }
+@media (pointer: coarse) {
+    body.locked-app :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=button]):not([type=submit]), textarea):not(.ce-ta) { font-size: max(16px, 1em); }
+}

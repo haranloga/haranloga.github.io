@@ -45,6 +45,21 @@
       "Security Design",
       "2026-12-14",
       "8f2a107a4d22"
+    ],
+    "3a332920dd": [
+      "Threat Modeling",
+      "2026-12-14",
+      "0c41bad63bfe"
+    ],
+    "1e2ec17e1e": [
+      "Threat Modeling",
+      "2026-12-14",
+      "b3338f506a11"
+    ],
+    "511366566f": [
+      "Kubernetes",
+      "2026-12-14",
+      "c659d25d034e"
     ]
   }
 }

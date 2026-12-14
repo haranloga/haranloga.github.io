@@ -205,15 +205,22 @@ function render(src, where) {
     for (const nd of nodes.values()) grow(nd.l, nd.t, nd.r, nd.b);
 
     const out = [], glabels = [];
+    // Each part says what it is (data-qp), so Ask AI can be asked about one box, arrow, group or note by tapping it
+    const pName = (id) => (nodes.get(id) ? nodes.get(id).label.replace(/\\n/g, " ") : id);
+    const pGroups = (id) => groups.filter((g) => g.label && g.ids.includes(id)).map((g) => g.label);
+    const qpNode = (nd) => "Box: " + pName(nd.id) + (nd.sub ? " (" + nd.sub + ")" : "") + (pGroups(nd.id).length ? " [in " + pGroups(nd.id).join(", ") + "]" : "");
+    const qpEdge = (e) => "Arrow: " + pName(e.a) + (e.both ? " <-> " : " -> ") + pName(e.b) + (e.label ? ": " + e.label : "") + (e.dash ? " (dashed)" : "");
+    const qpGroup = (g) => "Group: " + g.label + " (holds " + g.ids.map(pName).join(", ") + ")";
+    const qp = (t) => ` data-qp="${esc(String(t).slice(0, 300))}"`;
     // Groups first, so they sit behind
     groups.forEach((g) => {
         const ns = g.ids.map((id) => get(id, g.n));
         const l = Math.min(...ns.map((x) => x.l)) - g.pad, r = Math.max(...ns.map((x) => x.r)) + g.pad;
         const tp = Math.min(...ns.map((x) => x.t)) - g.pad - (g.label && !g.bottom ? 18 : 0), b = Math.max(...ns.map((x) => x.b)) + g.pad + (g.label && g.bottom ? 18 : 0);
         grow(l, tp, r, b);
-        out.push(`<g class="qd-grp qd-c-${g.color}"><rect x="${l}" y="${tp}" width="${r - l}" height="${b - tp}" rx="14"/></g>`);
+        out.push(`<g class="qd-grp qd-c-${g.color}"${g.label ? qp(qpGroup(g)) : ""}><rect x="${l}" y="${tp}" width="${r - l}" height="${b - tp}" rx="14"/></g>`);
         // Its name goes on top of any edge that crosses it, on a patch of page colour
-        if (g.label) { const gl = g.label.toUpperCase(), gw = textW(gl, FG) * 1.12 + 10; const gx = g.right ? r - 9 - Math.round(gw) : l + 9, gy = g.bottom ? b - 24 : tp + 6; glabels.push(`<g class="qd-grp qd-c-${g.color}"><rect class="qd-glb" x="${gx}" y="${gy}" width="${Math.round(gw)}" height="20" rx="4"/><text class="qd-gl" x="${gx + 5}" y="${gy + 14.5}">${esc(gl)}</text></g>`); }
+        if (g.label) { const gl = g.label.toUpperCase(), gw = textW(gl, FG) * 1.12 + 10; const gx = g.right ? r - 9 - Math.round(gw) : l + 9, gy = g.bottom ? b - 24 : tp + 6; glabels.push(`<g class="qd-grp qd-c-${g.color}"${qp(qpGroup(g))}><rect class="qd-glb" x="${gx}" y="${gy}" width="${Math.round(gw)}" height="20" rx="4"/><text class="qd-gl" x="${gx + 5}" y="${gy + 14.5}">${esc(gl)}</text></g>`); }
     });
 
     // Edges (their labels are drawn last, over everything)
@@ -274,8 +281,8 @@ function render(src, where) {
                 lines.map((l, i) => `<text class="qd-et" x="${fmt(lx)}" y="${fmt(ly - hh / 2 + 15 + i * 15.5)}" text-anchor="middle">${esc(l)}</text>`).join("");
         }
         const n = pts.length;
-        out.push(`<g class="qd-e${e.dash ? " qd-e--dash" : ""}${e.color ? " qd-c-" + e.color : ""}"><path class="qd-ep" d="${d}"/>${head(pts[n - 1], pts[n - 2])}${e.both ? head(pts[0], pts[1]) : ""}</g>`);
-        if (lab) labels.push(`<g class="qd-lab">${lab}</g>`);
+        out.push(`<g class="qd-e${e.dash ? " qd-e--dash" : ""}${e.color ? " qd-c-" + e.color : ""}"${qp(qpEdge(e))}><path class="qd-ep" d="${d}"/>${head(pts[n - 1], pts[n - 2])}${e.both ? head(pts[0], pts[1]) : ""}</g>`);
+        if (lab) labels.push(`<g class="qd-lab"${qp(qpEdge(e))}>${lab}</g>`);
     });
 
     // Nodes on top
@@ -293,7 +300,7 @@ function render(src, where) {
         nd.lines.forEach((l) => { txt += `<text class="qd-l" x="${fmt(nd.cx)}" y="${fmt(y)}" text-anchor="middle">${esc(l)}</text>`; y += 17; });
         y -= 1.5;
         nd.subLines.forEach((l) => { txt += `<text class="qd-s" x="${fmt(nd.cx)}" y="${fmt(y)}" text-anchor="middle">${esc(l)}</text>`; y += 15; });
-        out.push(`<g class="qd-n qd-ni qd-c-${nd.color}">${art}${txt}</g>`);
+        out.push(`<g class="qd-n qd-ni qd-c-${nd.color}"${qp(qpNode(nd))}>${art}${txt}</g>`);
     }
     for (const nd of icons ? [] : nodes.values()) {
         const tx = nd.icon ? nd.l + 50 : nd.cx, anchor = nd.icon ? "start" : "middle";
@@ -304,13 +311,13 @@ function render(src, where) {
         y -= 1;
         nd.subLines.forEach((l) => { txt += `<text class="qd-s" x="${fmt(tx)}" y="${fmt(y)}" text-anchor="${anchor}">${esc(l)}</text>`; y += 15.5; });
         const icon = nd.icon ? `<circle class="qd-ic" cx="${fmt(nd.l + 25)}" cy="${fmt(nd.cy)}" r="16"/><g class="qd-ig" transform="translate(${fmt(nd.l + 25 - 10.8)} ${fmt(nd.cy - 10.8)}) scale(0.9)">${ICONS[nd.icon]}</g>` : "";
-        out.push(`<g class="qd-n qd-c-${nd.color}"><rect class="qd-box" x="${fmt(nd.l)}" y="${fmt(nd.t)}" width="${fmt(nd.bw)}" height="${fmt(nd.bh)}" rx="11"/>${icon}${txt}</g>`);
+        out.push(`<g class="qd-n qd-c-${nd.color}"${qp(qpNode(nd))}><rect class="qd-box" x="${fmt(nd.l)}" y="${fmt(nd.t)}" width="${fmt(nd.bw)}" height="${fmt(nd.bh)}" rx="11"/>${icon}${txt}</g>`);
     }
     notes.forEach((nt) => {
         const x = PAD + nt.x * cw + cw / 2, y = PAD + nt.y * ch + ch / 2;
         const lines = wrap(nt.text, 30), w = Math.max(...lines.map((l) => textW(l, FE)));
         grow(x - w / 2 - 4, y - 13, x + w / 2 + 4, y + lines.length * 15.5);
-        out.push(lines.map((l, i) => `<text class="qd-note" x="${fmt(x)}" y="${fmt(y + i * 15.5)}" text-anchor="middle">${esc(l)}</text>`).join(""));
+        out.push(`<g class="qd-nt"${qp("Note: " + nt.text)}>` + lines.map((l, i) => `<text class="qd-note" x="${fmt(x)}" y="${fmt(y + i * 15.5)}" text-anchor="middle">${esc(l)}</text>`).join("") + "</g>");
     });
 
     out.push(...glabels, ...labels);

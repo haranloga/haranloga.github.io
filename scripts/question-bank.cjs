@@ -17,6 +17,7 @@
 //   node scripts/question-bank.cjs move <section>:<id> "<round>"   file a question under another round
 //   node scripts/question-bank.cjs status                counts per round, from the ledger
 //   node scripts/question-bank.cjs answers [--from <dir>]   check full answer files, record their ids in question-bank/answers.json
+//   node scripts/question-bank.cjs audit <id | file> [--from <dir>]   strict review of an answer: scripted checks, facts to source, edge cases (ANSWER-GUIDE.md)
 //   node scripts/question-bank.cjs build --password-file private/courses.password.txt   lock the page (with the full answers)
 //        add --skip-unchanged to leave the page alone when its questions and answers are the same (the GitHub workflow does)
 //
@@ -967,6 +968,36 @@ if(/[?&]dark/.test(location.search))document.documentElement.setAttribute("data-
     console.log("Preview: " + out + " (" + (html.length / 1024).toFixed(0) + " KB). Open it in a browser; it holds answer text, so keep it out of git.");
 }
 
-const CMDS = { preview: previewCmd, fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, answers: answersCmd, snapshot: snapshotCmd, build: buildCmd };
+// Strict review of answer files (ANSWER-GUIDE.md, "The strict process for every model"): scripted checks,
+// the facts to source, the round's edge cases and the manual score. Exit 1 when a check fails.
+function auditCmd() {
+    const names = args.slice(1).filter((a, i, all) => !a.startsWith("--") && all[i - 1] !== "--from");
+    if (!names.length) die("Usage: audit <id | answer file> [...] [--from <answers folder>]");
+    const dir = path.resolve(opt("from") || ANS_DIR);
+    let titles = null;
+    if (fs.existsSync(BANK_FILE)) {
+        const bank = loadBank(), led = loadLedger(), byId = new Map(), all = new Set();
+        for (const section of ["main", "ai"]) {
+            const L = led.sections[section] || {};
+            for (const c of analyse(bank, section)) {
+                all.add(c.title);
+                [entryOf(c, L), c.id, c.pid].concat(c.ids || []).filter(Boolean).forEach((k) => { if (!byId.has(k)) byId.set(k, c.title); });
+            }
+        }
+        titles = { byId, all };
+    }
+    const { audit } = require("./qb-audit.cjs");
+    let bad = 0;
+    for (const n of names) {
+        const file = /^[0-9a-f]{10}$/.test(n) ? path.join(dir, n + ".md") : path.resolve(n);
+        if (!fs.existsSync(file)) die("No answer file " + file);
+        const r = audit(file, { root, titles });
+        console.log(r.out);
+        if (r.fails) bad++;
+    }
+    if (bad) { console.error(`\n${bad} answer file(s) failed the audit.`); process.exit(1); }
+}
+
+const CMDS = { preview: previewCmd, fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, answers: answersCmd, audit: auditCmd, snapshot: snapshotCmd, build: buildCmd };
 if (!CMDS[cmd]) die("Usage: node scripts/question-bank.cjs <fetch|update|review|find|drop|status|build> ...   (see QUESTION-BANK.md)");
 Promise.resolve(CMDS[cmd]()).catch((e) => die(e && e.stack ? e.stack : String(e)));

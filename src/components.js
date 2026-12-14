@@ -1528,6 +1528,9 @@ const LS = (() => {
                     const was = cache.get(k);
                     cache.set(k, v == null ? null : v); stamp.set(k, e.t);
                     if (loud && (was === undefined ? null : was) !== (v == null ? null : v)) fire(k, v == null ? null : v);
+                    // Other open pages (a library left open in another tab or the app) hear about it too: without this
+                    // a tick saved while the database was changing hands reached the database but never their screen
+                    if (mode === "sqlite") announce(k, v == null ? null : v, e.t);
                     dirty.set(k, { k, v: v == null ? null : v, t: e.t, after: () => { if (e.l && raw.get(k) === v) raw.del(k); } });
                 } else done.push(() => { if (e.l && raw.get(k) === v) raw.del(k); jclear(k, e.t); });
             } else if (DATA.test(name)) {
@@ -3845,6 +3848,69 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         }
         return out;
     }
+    // A note split into the parts Edit can take out: each line of text, each list item, each table row, each line of code.
+    // raw is the exact source line, so what is kept stays the same Markdown. Blank lines, rules, the table's --- line and the
+    // code fences are fixed: they go only with their table or code block. grp ties a table's or a code block's lines together.
+    function mdUnits(t) {
+        const lines = String(t || "").replace(/\r\n?/g, "\n").split("\n"), out = [];
+        let g = 0, m;
+        for (let i = 0; i < lines.length; i++) {
+            const raw = lines[i], l = raw.trim();
+            if ((m = l.match(/^```(.*)$/))) {
+                const grp = ++g;
+                out.push({ k: "fence", raw, grp, lang: m[1].trim(), fixed: 1 });
+                let j = i + 1;
+                for (; j < lines.length && !/^\s*```/.test(lines[j]); j++) out.push(lines[j].trim() ? { k: "cl", raw: lines[j], grp } : { k: "cl", raw: lines[j], grp, fixed: 1 }); // a blank line in code is not a part of its own
+                if (j < lines.length) out.push({ k: "fence", raw: lines[j], grp, fixed: 1 });
+                i = j;
+                continue;
+            }
+            if (!l || MD_HR.test(l)) { out.push({ k: "gap", raw, fixed: 1 }); continue; }
+            if (l.includes("|") && i + 1 < lines.length && MD_TSEP.test(lines[i + 1]) && lines[i + 1].includes("-")) {
+                const grp = ++g;
+                out.push({ k: "th", raw, grp }, { k: "sep", raw: lines[i + 1], grp, fixed: 1 });
+                i += 2;
+                while (i < lines.length && lines[i].trim().includes("|") && lines[i].trim()) out.push({ k: "tr", raw: lines[i++], grp });
+                i--;
+                continue;
+            }
+            const depth = Math.min(3, Math.floor((raw.match(/^\s*/)[0].replace(/\t/g, "  ").length) / 2));
+            if (/^#{1,6}\s+/.test(l)) out.push({ k: "h", raw });
+            else if ((m = l.match(/^(\d{1,3})[.)]\s+/))) out.push({ k: "li", raw, depth, n: +m[1] });
+            else if (/^[-*+\u2022]\s+/.test(l)) out.push({ k: "li", raw, depth });
+            else if (/^>/.test(l) && !l.replace(/^>\s?/, "").trim()) out.push({ k: "gap", raw, fixed: 1 });
+            else out.push({ k: /^>/.test(l) ? "q" : "p", raw });
+        }
+        return out;
+    }
+    // What taking out some parts leaves: a code block or a table with nothing left goes whole (a table whose header row was
+    // taken out goes whole too), numbered lists are counted again from where they started, and blank runs close up
+    function mdKeep(units, gone) {
+        const drop = new Set(gone);
+        const grps = new Map();
+        units.forEach((u, i) => { if (u.grp) { if (!grps.has(u.grp)) grps.set(u.grp, []); grps.get(u.grp).push(i); } });
+        grps.forEach((ix) => {
+            const body = ix.filter((i) => (units[i].k === "cl" || units[i].k === "tr") && !units[i].fixed);
+            const head = ix.find((i) => units[i].k === "th");
+            const allGone = body.length ? body.every((i) => drop.has(i)) : ix.some((i) => drop.has(i));
+            if (allGone || (head != null && drop.has(head))) ix.forEach((i) => drop.add(i));
+        });
+        const shift = [0, 0, 0, 0], out = [];
+        units.forEach((u, i) => {
+            let raw = u.raw;
+            if (u.k === "h") shift.fill(0);
+            if (u.k === "li") {
+                for (let d = u.depth + 1; d < 4; d++) shift[d] = 0;
+                if (u.n != null) {
+                    if (u.n === 1) shift[u.depth] = 0;
+                    if (drop.has(i)) shift[u.depth]++;
+                    else if (shift[u.depth]) raw = raw.replace(/^(\s*)(\d{1,3})([.)])/, (x, sp, n, p) => sp + Math.max(1, +n - shift[u.depth]) + p);
+                }
+            }
+            if (!drop.has(i)) out.push(raw);
+        });
+        return out.join("\n").replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, "\n\n").trim();
+    }
     // Inline: **bold**, __bold__, *italic*, _italic_, ~~struck~~, `code`, [words](link). Unmatched ** or __ are dropped, not shown
     const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
     function mdInline(el, t) {
@@ -3905,6 +3971,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         else { const ta = document.createElement("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (x) { /* blocked */ } ta.remove(); }
     }, true);
     document.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest(".md-code__cp")) e.preventDefault(); }, true);
+    // The question bank's diagram comments draw saved answers the same way (built with textContent, never innerHTML)
+    window.__mdRender = (host, t) => mdRender(host, t);
     function mdRender(host, t) {
         let list = null;
         mdBlocks(t).forEach((b) => {
@@ -4056,6 +4124,28 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             part.appendChild(c);
         });
         el.appendChild(body);
+        // A long note on the page opens as a short preview with Read more (kept open on this device once opened). The rest is
+        // hidden, not clipped, so pen writing beside a hidden part hides with it instead of floating over the page
+        el.classList.remove("is-folded");
+        if (!inPop && h.id) {
+            const ps = [...body.children], len = ps.map((x) => x.textContent.length), total = len.reduce((a, b) => a + b, 0);
+            let cut = -1, acc = 0;
+            for (let k = 0; k < ps.length; k++) { acc += len[k]; if (acc > 420) { cut = k + 1; break; } }
+            const rest = cut > 0 ? total - len.slice(0, cut).reduce((a, b) => a + b, 0) : 0;
+            if (cut > 0 && cut < ps.length && total > 900 && (ps.length - cut >= 2 || rest > 300)) {
+                const open = aiOpenHas(h.id);
+                ps.slice(cut).forEach((x) => { x.classList.add("hl-ai__part--more"); x.hidden = !open; });
+                const rm = document.createElement("button");
+                rm.type = "button";
+                rm.className = "hl-ai__rm";
+                rm.dataset.n = "rm";
+                rm.dataset.more = ps.length - cut;
+                rm.setAttribute("aria-expanded", open ? "true" : "false");
+                rm.textContent = open ? "Show less" : "Read more (" + (ps.length - cut) + (ps.length - cut === 1 ? " more part)" : " more parts)");
+                el.classList.toggle("is-folded", !open);
+                el.appendChild(rm);
+            }
+        }
         const bar = document.createElement("div");
         bar.className = "hl-ai__bar";
         bar.innerHTML = `<button type="button" data-n="chat">Ask more</button><button type="button" data-n="all">Copy all</button><button type="button" data-n="edit">Edit</button><button type="button" data-n="swap">${h.v === "c" ? "Show below the text" : "Make it a comment"}</button><button type="button" data-n="del" class="hl-ai__del">Delete</button>`;
@@ -4073,6 +4163,11 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         el.classList.remove("is-open");
         return el;
     }
+    // Which long notes you opened with Read more (ids only, this device only)
+    const AI_OPEN = "hl-ai-open";
+    const aiOpenGet = () => { try { const v = JSON.parse(localStorage.getItem(AI_OPEN) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch (e) { return []; } };
+    const aiOpenHas = (id) => aiOpenGet().includes(id);
+    const aiOpenSet = (id, on) => { const v = aiOpenGet().filter((x) => x !== id); if (on) v.push(id); try { localStorage.setItem(AI_OPEN, JSON.stringify(v.slice(-400))); } catch (e) { /* storage blocked */ } };
     // The text one Copy button gives: its part, or (Copy all) the heading and every part
     const aiPartCopy = (btn) => { const part = btn.closest(".hl-ai__part"); return part ? [...part.children].filter((c) => !c.classList.contains("hl-ai__cp")).map(partText).join("\n") : ""; };
     const aiAllCopy = (h) => (h.sq || h.q).replace(/\s+/g, " ").trim() + "\n\n" + mdPlain(h.note);
@@ -4402,10 +4497,66 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 const st = bar.querySelector(".nc-note__st");
                 return encUpdate(ncNoteKey(book), (doc) => {
                     const d = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
-                    if (a.trim() || tc.trim() || sc.trim()) d[c.slug] = { a, tc, sc, at: Date.now() }; else delete d[c.slug];
+                    const pr = d[c.slug] && typeof d[c.slug].p === "string" ? d[c.slug].p : ""; // the problem you pasted (question bank) stays
+                    if (a.trim() || tc.trim() || sc.trim() || pr.trim()) d[c.slug] = Object.assign({ a, tc, sc, at: Date.now() }, pr.trim() ? { p: pr } : {}); else delete d[c.slug];
                     return d;
                 }, (d) => !Object.keys(d).length).then((r) => { if (st && r !== null) st.textContent = "Saved"; });
             };
+            // The question bank gives only a question's name, so its practice view has a place (opt.details) to paste the
+            // full problem. It is kept with the approach note (ncnote:<book>, field p), shown in the Question section, and so
+            // read by ceProblem for the editor's AI help and the hints.
+            const pd = opt.practice && opt.details && opt.details.nodeType === 1 ? opt.details : null;
+            let tProb = 0;
+            const saveProb = () => {
+                tProb = 0;
+                const ta = pd.querySelector("textarea"), pr = ta.value.slice(0, 6000), st = pd.querySelector(".nc-pd__st");
+                return encUpdate(ncNoteKey(book), (doc) => {
+                    const d = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
+                    const o = d[c.slug] && typeof d[c.slug] === "object" ? d[c.slug] : {};
+                    const nx = { a: String(o.a || ""), tc: String(o.tc || ""), sc: String(o.sc || ""), at: Date.now() };
+                    if (pr.trim()) nx.p = pr;
+                    if (nx.a.trim() || nx.tc.trim() || nx.sc.trim() || pr.trim()) d[c.slug] = nx; else delete d[c.slug];
+                    return d;
+                }, (d) => !Object.keys(d).length).then((r) => { if (st && r !== null) st.textContent = "Saved"; });
+            };
+            const showProb = (t) => {
+                const box = pd.querySelector(".nc-pd__show"), has = !!String(t || "").trim();
+                box.textContent = has ? String(t).trim() : "";
+                box.hidden = !has;
+                pd.querySelector(".nc-pd__btn").textContent = has ? "Edit the problem" : "Add the full problem";
+                pd.querySelector(".nc-pd__why").hidden = has;
+            };
+            if (pd) {
+                const id = "nc-pd-" + c.slug;
+                pd.className = "nc-pd";
+                pd.innerHTML = `<div class="nc-pd__show" hidden></div><div class="nc-pd__row"><button type="button" class="lib-tool nc-pd__btn" aria-expanded="false" aria-controls="${esc(id)}-ed">Add the full problem</button><span class="nc-pd__why">Paste the statement, examples and constraints, and the AI help and hints work from them instead of the name alone.</span></div><div class="nc-pd__ed" id="${esc(id)}-ed" hidden><label class="ced__l" for="${esc(id)}">The full problem</label><textarea id="${esc(id)}" rows="9" maxlength="6000" spellcheck="false" placeholder="Paste the problem here: the statement, the examples with their input and output, and the constraints"></textarea><p class="nc-pd__st" role="status" aria-live="polite"></p></div>`;
+                (async () => {
+                    let doc = null;
+                    try { doc = await encRead(ncNoteKey(book)); } catch (er) { pd.querySelector("textarea").disabled = true; pd.querySelector(".nc-pd__st").textContent = "Your notes for this question were saved under a different password, so they can't be opened here."; return; }
+                    const mine = doc && doc[c.slug] && typeof doc[c.slug].p === "string" ? doc[c.slug].p : "";
+                    if (mine && !pd.querySelector("textarea").value) { pd.querySelector("textarea").value = mine; showProb(mine); }
+                })();
+                pd.addEventListener("input", (e) => {
+                    if (e.target.tagName !== "TEXTAREA") return;
+                    pd.querySelector(".nc-pd__st").textContent = "";
+                    showProb(e.target.value);
+                    pd.querySelector(".nc-pd__show").hidden = true; // shown again when the box closes
+                    clearTimeout(tProb); tProb = setTimeout(saveProb, 600);
+                });
+                pd.addEventListener("click", (e) => {
+                    const b = e.target.closest(".nc-pd__btn");
+                    if (!b) return;
+                    const ed = pd.querySelector(".nc-pd__ed"), on = ed.hidden, ta = pd.querySelector("textarea");
+                    ed.hidden = !on; b.setAttribute("aria-expanded", String(on));
+                    showProb(ta.value);
+                    if (on) { pd.querySelector(".nc-pd__show").hidden = true; b.textContent = "Done"; ta.focus({ preventScroll: true }); }
+                    else if (tProb) { clearTimeout(tProb); saveProb(); }
+                });
+                (window.__saving = window.__saving || []).push(() => (tProb ? (clearTimeout(tProb), saveProb()) : null));
+            }
+            // What the Hint button sends: the problem as the page gives it, and which problem it is when that is only a name
+            const lcHere = () => lcSlugOf(opt.practice ? opt.link : lcUrl(c.slug));
+            const probText = () => { const p = ceProblem(main); return p + (cePasted(main) ? "" : ceShort(p, lcHere(), true)); };
             bar.addEventListener("input", (e) => { if (!e.target.closest(".nc-note")) return; const st = bar.querySelector(".nc-note__st"); if (st) st.textContent = ""; clearTimeout(tSave); tSave = setTimeout(saveNote, 600); });
             (window.__saving = window.__saving || []).push(() => (tSave ? (clearTimeout(tSave), tSave = 0, saveNote()) : null)); // the update banner saves a note being typed
             bar.addEventListener("click", async (e) => {
@@ -4418,7 +4569,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                     if (open) { note().hidden = false; bar.querySelector("[data-note]").setAttribute("aria-expanded", "true"); ["#nc-a", "#nc-tc", "#nc-sc"].forEach((s, i) => { bar.querySelector(s).value = vals[i]; }); }
                     if (window.__toast) window.__toast(NC_RES[x.g] + ". You'll see it again " + ncWhen(x.due, Date.now()) + ".");
                 } else if (b.hasAttribute("data-hint")) {
-                    if (window.__askHint) window.__askHint(c.title, b);
+                    if (window.__askHint) window.__askHint(c.title, b, probText());
                 } else if (b.hasAttribute("data-note")) {
                     const n = note(), on = n.hidden;
                     n.hidden = !on; b.setAttribute("aria-expanded", String(on));
@@ -4566,14 +4717,27 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
     const ceProblem = (main) => {
         if (!main) return "";
         const c = main.cloneNode(true);
-        c.querySelectorAll(".nc-pbar, .mock-bar, .hl-ai, .hl-cm, .hl-slot, .ce-pins, .heading-anchor, script, style, button, .ce-open").forEach((x) => x.remove());
+        c.querySelectorAll(".nc-pbar, .mock-bar, .hl-ai, .hl-cm, .hl-slot, .ce-pins, .heading-anchor, script, style, button, .ce-open, .nc-pd__row, .nc-pd__ed").forEach((x) => x.remove());
         const hs = [...c.querySelectorAll("h2, h3")];
         const q = hs.find((h) => /^(question|problem|description|statement)\b/i.test(h.textContent.trim()));
         let text = "";
         if (q) { const lvl = +q.tagName[1]; for (let n = q.nextElementSibling; n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl && !/^(example|constraint)/i.test(n.textContent.trim())); n = n.nextElementSibling) { if (/^H[1-6]$/.test(n.tagName) && /^(solution|approach|my |answer|code|notes?)\b/i.test(n.textContent.trim())) break; text += n.textContent + "\n"; } }
         if (!text.trim()) { const first = c.querySelector("h2"); let t = ""; for (let n = c.firstElementChild; n && n !== first; n = n.nextElementSibling) t += n.textContent + "\n"; text = t || c.textContent; }
-        return text.replace(/\n{3,}/g, "\n\n").trim().slice(0, 2400);
+        return text.replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000);
     };
+    // A page that gives only the problem's name (the question bank's practice view, before you paste the full problem):
+    // the AI is told which problem it is and to work from its usual full version, and (unless quiet: a line hint, a
+    // follow-up) to say first what it assumes, so a wrong guess shows at once. lc: the LeetCode slug, when there is one.
+    const CE_SHORT = 500;
+    const ceShort = (prob, lc, quiet) => {
+        if (String(prob || "").length >= CE_SHORT) return "";
+        const name = /^[a-z0-9-]{1,100}$/.test(String(lc || "")) ? lc : "";
+        return `\nThe problem text above is only a short summary${name ? `. It is the LeetCode problem "${name}" (https://leetcode.com/problems/${name}/)` : ""}. Work from the standard full version of this problem as it is usually given in interviews: its usual input and output, examples and constraints.`
+            + (quiet ? " Do not restate it." : " Begin with one short sentence naming the problem and the input and output you are assuming, so I can correct you. If you do not recognise the problem, say so plainly and ask me to paste the full problem (statement, examples, constraints) instead of guessing.");
+    };
+    // The full problem pasted on a question bank practice page: once it is there, the problem is no longer just a name
+    const cePasted = (main) => { const b = main && main.querySelector(".nc-pd__show"); return !!(b && b.textContent.trim()); };
+    const lcSlugOf = (url) => (String(url || "").match(/^https:\/\/(?:www\.)?leetcode\.com\/problems\/([a-z0-9-]+)/) || [])[1] || "";
     const ceLines = (code, from, to) => code.split("\n").map((l, i) => i + 1 + "| " + l).slice(from || 0, to || undefined).join("\n");
     const CE_STYLE = "Reply in plain language, short and friendly, like a patient tutor. Put code in fenced code blocks. Use **bold** for a key term when it helps. No headings, and do not use dashes as punctuation.";
     // Said before every task: being right matters more than being quick or sounding sure
@@ -4845,7 +5009,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 for (let n = q.nextElementSibling; n && !(/^H[1-6]$/.test(n.tagName) && +n.tagName[1] <= lvl && !/^(example|constraint)/i.test(n.textContent.trim())); n = n.nextElementSibling) frag.appendChild(n.cloneNode(true));
             } else { const t = document.createElement("p"); t.textContent = ceProblem(main) || "This page has no Question section."; t.style.whiteSpace = "pre-wrap"; frag.appendChild(t); }
             frag.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
-            frag.querySelectorAll(".hl-cm, .heading-anchor, .ce-open, .nc-pbar, .mock-bar, .hl-ai button, script, style").forEach((x) => x.remove());
+            frag.querySelectorAll(".hl-cm, .heading-anchor, .ce-open, .nc-pbar, .mock-bar, .hl-ai button, .nc-pd__row, .nc-pd__ed, script, style").forEach((x) => x.remove());
             b.appendChild(frag);
         };
         const setSwap = (on) => {
@@ -5225,14 +5389,14 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             view.focus();
         };
         // ── The assistant ──
-        const ctx = (task, extra) => {
+        const ctx = (task, extra, o) => {
             const t = cur(), L = CE_LANGS[t.lang].name, code = t.code.slice(0, 9000);
             const h = view ? view.state.selection.main.head : 0, ln = view ? view.state.doc.lineAt(h) : { number: 1, text: "" };
             const x = { L, line: ln.number, lineText: ln.text, blank: !ln.text.trim(), prev: 0, after: 0 };
             if (view && x.blank) { const d = view.state.doc; for (let n = ln.number - 1; n >= 1; n--) if (d.line(n).text.trim()) { x.prev = n; break; } for (let n = ln.number + 1; n <= d.lines; n++) if (d.line(n).text.trim()) { x.after = n; break; } }
-            const prob = ceProblem(main);
+            const prob = ceProblem(main), short = cePasted(main) ? "" : ceShort(prob, lcSlug, (typeof task === "object" && task.inline) || (o && o.follow));
             const ask = typeof task === "string" ? task : task.ask(x);
-            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
+            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n${short}\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
         };
         const log = $(".ce-log");
         // ── Saved chats: one per kind of help, per problem (ncchat:<book>:<slug>) ──
@@ -5367,7 +5531,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (q) {
                 const h = history(k, o.redo ? o.redo.qTs : null);
                 const t = h ? `Answer my follow-up question: ${q}\nKeep to what I ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : k === "ask" ? q : `${q} (this is about: ${tLabel(k)})`;
-                prompt = ctx(t, (extra || "") + (h ? `Our conversation so far in "${tLabel(k)}" (my code may have changed since; the code above is my code now):\n"""\n${h}\n"""\n` : "")).prompt;
+                prompt = ctx(t, (extra || "") + (h ? `Our conversation so far in "${tLabel(k)}" (my code may have changed since; the code above is my code now):\n"""\n${h}\n"""\n` : ""), { follow: !!h }).prompt;
                 qText = q; sub = h ? "Follow-up" : tLabel(k);
             } else {
                 const r = ctx(CE_TASKS[k], (extra || "") + (note ? `What I want you to keep in mind:\n"""\n${note.slice(0, 1200)}\n"""\n` : ""));
@@ -6291,7 +6455,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // a shape keeps its two points in p, text its one point and its words in tx. An erased stroke stays as {id, t, del: 1}, so sync (lists joined
     // by id, later t wins) never brings it back.
     const qdKey = (pid, n) => (/^[0-9a-f]{10}$/.test(String(pid)) && /^\d{1,2}$/.test(String(n)) ? "ink:/locked/questions/a/" + pid + "/d" + n + "/" : "");
-    const QD_KINDS = ["hl", "line", "arrow", "rect", "ellipse", "text"];
+    // cm: a comment on one part of the diagram (pt: the part, as its data-qp line says; tx: the words, Markdown; by: who wrote
+    // it). It is kept with the drawing but never drawn as ink: the question bank shows it as a marker and in the part's sheet
+    const QD_KINDS = ["hl", "line", "arrow", "rect", "ellipse", "text", "cm"];
     const qdClean = (d) => {
         const l = (d && Array.isArray(d.s) ? d.s : []).filter((x) => x && typeof x.id === "string" && /^[a-z0-9]{4,20}$/.test(x.id))
             .map((x) => {
@@ -6304,9 +6470,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                     if (bw >= 40 && bw <= 4000) o.bw = Math.round(bw);
                     o.tx = String(x.tx || "").slice(0, o.bw ? 1600 : 200);
                 }
+                if (o.k === "cm") { o.pt = String(x.pt || "").slice(0, 300); o.tx = String(x.tx || "").slice(0, 12000); if (x.by) o.by = String(x.by).slice(0, 60); if (+x.ct > 0) o.ct = +x.ct; o.p = "0,0"; }
                 return o;
             })
-            .filter((x) => x.del || (/^[-\d., ]+$/.test(x.p) && (x.k !== "text" || x.tx)));
+            .filter((x) => x.del || (/^[-\d., ]+$/.test(x.p) && (x.k !== "text" || x.tx) && (x.k !== "cm" || (x.tx && x.pt))));
         const live = l.filter((x) => !x.del).slice(-3000), dead = l.filter((x) => x.del).sort((a, b) => b.t - a.t).slice(0, 800);
         return { v: 1, s: live.concat(dead) };
     };
@@ -6387,7 +6554,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 ccClean(doc).forEach((c) => out.push({ kind: "Card", text: c.qt, note: c.at, page: c.where || "My cards", href: c.href || "" }));
             } else if (k.startsWith("ncnote:")) {
                 const book = k.slice(7), doc = await encSafe(k);
-                if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = ncPage(book, slug); const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); });
+                if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = ncPage(book, slug); const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); if (typeof x.p === "string" && x.p.trim()) out.push({ kind: "Problem", text: x.p.slice(0, 4000), note: "", page: nameOf(p), href: p }); });
             } else if (k.startsWith("ncode:")) {
                 const m2 = k.match(/^ncode:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
                 if (doc) ceClean(doc).tabs.forEach((t) => { if (t.code.trim()) out.push({ kind: "Code", text: t.code.slice(0, 4000), note: (t.name || CE_LANGS[t.lang].name), page: nameOf(ncPage(m2[1], m2[2])), href: ncPage(m2[1], m2[2]) }); });
@@ -7082,6 +7249,22 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 for (let i = strokes.length - 1; i >= 0 && n < 60; i--) { const s = strokes[i]; if (!truth.has(s) && !hidden(s.h)) { truth.set(s, anchorFor(s)); n++; } }
             }
             const snap = strokes.map((s) => { const a = truth.get(s); return a ? Object.assign({}, s, { h: a.h, pts: a.pts, a: { k: a.k, o: a.o, x: a.x, y: a.y, W: a.W } }) : s; }), nsnap = notes.map((n) => Object.assign({}, n)); writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
+        // An AI note changed (parts taken out, or edited as text): writing beside its blocks follows them to their new places,
+        // and writing beside a block that is gone stays where it is and is anchored again to the words now nearest it
+        const onNoteMoved = (e) => {
+            if (!box.isConnected) return document.removeEventListener("hl-note-moved", onNoteMoved);
+            const d = e.detail || {}, pre = "n" + d.id + ".";
+            if (!Array.isArray(d.map) || !/^[\w-]{1,40}$/.test(String(d.id))) return;
+            let n = 0;
+            strokes.forEach((s) => {
+                const a = truth.get(s);
+                if (!a || typeof a.k !== "string" || !a.k.startsWith(pre)) return;
+                const j = d.map[+a.k.slice(pre.length)];
+                if (j >= 0) { if (a.k !== pre + j) { a.k = pre + j; n++; } } else { truth.delete(s); n++; }
+            });
+            if (n) { dirty = true; persist(); schedule(); }
+        };
+        document.addEventListener("hl-note-moved", onNoteMoved);
         const reload = () => inkRead(path).then((d) => { if (!box.isConnected) return; adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
@@ -7232,6 +7415,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             document.removeEventListener("pointerup", onBarrel, true);
             clearTimeout(bTest);
             window.removeEventListener("storage", onStore);
+            document.removeEventListener("hl-note-moved", onNoteMoved);
             if (ro) ro.disconnect();
             cv.classList.remove("is-on");
             if (!document.querySelector(".ink-cv.is-on")) document.documentElement.classList.remove("ink-on");
@@ -7495,6 +7679,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         let list = [], miss = [], writing = Promise.resolve();
         (window.__saving = window.__saving || []).push(() => writing); // the update banner waits for it
         const persist = () => { const snap = list.slice(); writing = writing.then(() => hlWrite(path, snap)).catch(() => {}); };
+        let ed = null; // the AI note being edited (parts taken out), see "Edit" below
+        const repaint = () => { miss = paint(box, list); reEdit(); };
         const slots = opt.slots || [];
         const drawLists = () => {
             slots.forEach((s) => {
@@ -7586,7 +7772,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const elOf = (n) => (n && n.nodeType === 1 ? n : n && n.parentElement);
             const askOnly = () => {
                 const root = elOf(r.commonAncestorContainer), txt = sel.toString().trim();
-                if (!root || !txt || txt.length > 3000 || root.closest("input, textarea, select, [contenteditable], .ai-card, .hl-pop, .hl-tool, .ink-ui, .ink-note, .rp__menu, .rp__undo, .pal")) return hideTool();
+                if (!root || !txt || txt.length > 3000 || root.closest("input, textarea, select, [contenteditable], .ai-card, .hl-pop, .hl-tool, .ink-ui, .ink-note, .rp__menu, .rp__undo, .pal, .hl-ed")) return hideTool();
                 const code = elOf(r.startContainer) && elOf(r.startContainer).closest("pre, code") || elOf(r.endContainer) && elOf(r.endContainer).closest("pre, code");
                 const nb = root.closest(".hl-ai[data-for]");
                 const fig = root.closest("[data-qd]");
@@ -7602,7 +7788,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             tool.classList.remove("is-code");
             const q = tn.text.slice(s, e);
             if (!q.trim() || q.length > 3000) return hideTool();
-            pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn, rect: rectOf(r), shown: sel.toString() };
+            pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn, rect: rectOf(r), shown: sel.toString(), at: r.startContainer };
             tool.hidden = false;
             placeTool(r);
         };
@@ -7615,7 +7801,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             // the selection may already be gone after a tap on a touch screen, so what it was is taken from when the toolbar showed
             if (pending.ask) { if (b.dataset.act !== "ai") return; askAi(null, pending.rect, pending.text, pending.el, { af: pending.af, dg: pending.dg }); hideTool(); return; }
             const { s, e: end, tn } = pending;
-            if (b.dataset.act === "ai") { askAi({ s, e: end, tn }, pending.rect, pending.shown); hideTool(); return; }
+            if (b.dataset.act === "ai") { askAi({ s, e: end, tn }, pending.rect, pending.shown, null, { at: pending.at }); hideTool(); return; }
             if (list.length >= 500) { hideTool(); return; }
             const h = { id: (Math.random().toString(36).slice(2) + "000000").slice(0, 8), q: tn.text.slice(s, end), pre: tn.text.slice(Math.max(0, s - 40), s), suf: tn.text.slice(end, end + 40), note: "", at: s, ts: Date.now() };
             list.push(h);
@@ -7623,7 +7809,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             persist();
             window.getSelection().removeAllRanges();
             hideTool();
-            miss = paint(box, list);
+            repaint();
             drawLists();
             if (b.dataset.act === "note") openPop(h.id);
         });
@@ -7708,7 +7894,34 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             labels: ["Labels", "Write 3 to 5 short labels I could put on this diagram, one per line, each under 15 words: the part's name, a colon, and the one thing to remember about it."],
             quiz: ["Quiz me", "Ask me one challenging question about this diagram that makes me apply it: a failure, a bottleneck, a trade-off or what changes at ten times the load, not a plain definition. Then on a new line starting with Answer: give the answer in two or three sentences."],
         };
-        const tasksNow = () => (asking && asking.dg && asking.q === asking.dg.q ? DG_TASKS : asking && asking.hint ? HINT_TASKS : AI_TASKS);
+        // The round the page is about decides one chip: threats for security and threat modelling, scaling for system design
+        const lensOf = (round) => (/threat|secur|appsec|incident|pentest|red team/i.test(round || "") ? "threat" : /design|architect|scal|cloud|kubernetes|devops|infra|platform|ml system|data eng/i.test(round || "") ? "design" : "");
+        const DG_LENS = {
+            threat: ["Threats", "Go through this diagram as a threat model: name its trust boundaries, then the most likely threats (STRIDE where it fits), each with the box or arrow it hits and its mitigation, as numbered steps."],
+            design: ["Scale it", "What breaks first at ten times the load, and how would you change the design to handle it? Name the boxes and arrows involved, as numbered steps."],
+        };
+        // For one picked box, arrow, group or note: quick asks about just that part, in the setting of the whole diagram
+        const DGP_TASKS = {
+            explain: ["Explain this", "Explain what this part does in this design: its job, what goes into it and comes out of it, and why it matters for this interview question. For an arrow: what travels along it, in which direction, and why."],
+            why: ["Why it's here", "Why is this part in this design, and what would go wrong or get worse without it? Name one common alternative and its trade-off."],
+            fails: ["If it fails", "What happens to the rest of the system if this part fails, slows down or is overloaded, and how does the design cope (or how should it)?"],
+            quiz: ["Quiz me", "Ask me one challenging question about this part that makes me apply it: a failure, a bottleneck, an attack or a trade-off, not a plain definition. Then on a new line starting with Answer: give the answer in two or three sentences."],
+        };
+        const DGP_LENS = {
+            threat: ["Threats", "What are the main threats to this part (STRIDE where it fits): what an attacker would try here, what it would get them, and the mitigation for each."],
+            design: ["Scale it", "How does this part scale, what is its bottleneck at ten times the load, and what would you change?"],
+            "": ["Say it", "How would I explain this part in the interview for this question, in two or three sentences, and what follow-up might the interviewer ask about it?"],
+        };
+        const lensNow = () => lensOf(asking && asking.cx ? asking.cx.round : "");
+        const dgTasks = (lens) => { const L = DG_LENS[lens]; return L ? { walk: DG_TASKS.walk, why: DG_TASKS.why, [lens]: L, labels: DG_TASKS.labels, quiz: DG_TASKS.quiz } : DG_TASKS; };
+        const dgpTasks = (lens) => ({ explain: DGP_TASKS.explain, why: DGP_TASKS.why, fails: DGP_TASKS.fails, [lens || "say"]: DGP_LENS[lens] || DGP_LENS[""], quiz: DGP_TASKS.quiz });
+        const tasksNow = () => (asking && asking.dg && asking.q === asking.dg.q ? dgTasks(lensNow()) : asking && asking.dg && asking.part ? dgpTasks(lensNow()) : asking && asking.hint ? HINT_TASKS : AI_TASKS);
+        // A part's conversation is asked as "Diagram: <title> · <the part>", so it is its own chat and found again by that text
+        const PART_SEP = " \u00b7 ";
+        const partOfQ = (q, d) => (d && q && q.indexOf(d.q + PART_SEP) === 0 ? q.slice(d.q.length + PART_SEP.length) : "");
+        // What the page says the reader is studying (the question bank: the interview question, its round, the part of the
+        // answer the text sits in), so the AI answers for that question and not in general. Never stored: asked each time
+        const ctxOf = (el) => { if (typeof opt.context !== "function") return null; try { const c = opt.context(el); return c && c.text ? { text: String(c.text).slice(0, 2600), round: String(c.round || "").slice(0, 80) } : null; } catch (e) { return null; } };
         // What a saved question asked for: a chip's task (with anything you typed along with it), or your own words
         const taskOf = (qm) => { const TK = tasksNow(), lines = qm.t.split("\n"); return qm.k && TK[qm.k] ? TK[qm.k][1] + (lines.length > 1 ? "\nAlso, from me: " + lines.slice(1).join("\n") : "") : qm.t; };
         // Closing the card never stops an answer that is being written: it is saved when it comes
@@ -7741,11 +7954,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const aiBlocks = (t) => mdBlocks(t).map((b) => (b.code != null || b.table ? b : Object.assign({}, b, { s: aiSents(b.text) })));
         function aiShell(inner) {
             const chats = !asking.keysOnly && palKey ? `<button type="button" class="ai-hist" data-act="hist" title="Your chats on this page">Chats</button>` : "";
-            ai.innerHTML = `<div class="ai-top"><p class="hl-pop__q ai-ctx">${asking.keysOnly ? "" : `<span class="ai-ctx__l">${asking.hint ? "Problem" : asking.dg && asking.q === asking.dg.q ? "Diagram" : asking.af ? "From your note" : "About"}</span> `}${esc(clip(asking.q, coarse() ? 100 : 160))}</p>${chats}<button type="button" class="ai-x" data-act="close" aria-label="Close Ask AI" title="Close (Esc)">&times;</button></div>${inner}`;
+            ai.innerHTML = `<div class="ai-top"><p class="hl-pop__q ai-ctx">${asking.keysOnly ? "" : `<span class="ai-ctx__l">${asking.hint ? "Problem" : asking.dg && asking.q === asking.dg.q ? "Diagram" : asking.dg && asking.part ? "Diagram part" : asking.af ? "From your note" : "About"}</span> `}${esc(clip(asking.q, coarse() ? 100 : 160))}</p>${chats}<button type="button" class="ai-x" data-act="close" aria-label="Close Ask AI" title="Close (Esc)">&times;</button></div>${inner}`;
         }
         function aiAsk() {
             const TK = tasksNow(), first = Object.keys(TK)[0];
-            aiShell(`<div class="ai-out" aria-live="polite"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-compose"><div class="ai-chips">${Object.keys(TK).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${TK[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your question or extra context</label><textarea id="ai-q" rows="2" maxlength="1500" placeholder="Type a question or context, or just tap Send"></textarea><button type="button" class="btn btn-primary" data-act="own">Send</button><button type="button" class="btn ai-stop" data-act="stop" hidden>Stop</button></div><p class="ai-fine"><button type="button" class="ai-link" data-act="asis">Ask as is (${TK[first][0]})</button> &middot; Answers can be wrong &middot; <button type="button" class="ai-link" data-act="keys">Keys</button><span class="ai-clr"> &middot; <button type="button" class="ai-link" data-act="clearchat">Delete this chat</button></span></p></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-save__row"><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row ai-save__btns"><button type="button" class="btn btn-primary" data-act="below">Add below</button><button type="button" class="btn" data-act="comment">Add as comment</button><button type="button" class="btn btn-primary" data-act="todg" hidden>Add to diagram</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button></div></div></div>`);
+            aiShell(`<div class="ai-out" aria-live="polite"></div><div class="ai-wait" role="status" aria-live="polite"></div><div class="ai-compose"><div class="ai-chips">${Object.keys(TK).map((k) => `<button type="button" class="btn btn-ghost" data-p="${k}">${TK[k][0]}</button>`).join("")}</div><div class="ai-own"><label class="sr-only" for="ai-q">Your question or extra context</label><textarea id="ai-q" rows="2" maxlength="1500" placeholder="Type a question or context, or just tap Send"></textarea><button type="button" class="btn btn-primary" data-act="own">Send</button><button type="button" class="btn ai-stop" data-act="stop" hidden>Stop</button></div><p class="ai-fine"><button type="button" class="ai-link" data-act="asis">Ask as is (${TK[first][0]})</button> &middot; Answers can be wrong &middot; <button type="button" class="ai-link" data-act="keys">Keys</button><span class="ai-clr"> &middot; <button type="button" class="ai-link" data-act="clearchat">Delete this chat</button></span></p></div><div class="ai-save" hidden><p class="ai-hint">Tap the parts you want to keep.</p><div class="ai-save__row"><div class="ai-sw" role="radiogroup" aria-label="Colour">${AI_NAMES.map((n, k) => `<button type="button" class="ai-dot ai-c${k + 1}" role="radio" data-c="${k + 1}" aria-label="${n}" title="${n}"></button>`).join("")}</div><div class="hl-pop__row ai-save__btns"><button type="button" class="btn btn-primary" data-act="below">Add below</button><button type="button" class="btn" data-act="comment">Add as comment</button><button type="button" class="btn btn-primary" data-act="tocm" hidden>Save as comment</button><button type="button" class="btn" data-act="todg" hidden>Add to diagram</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button></div></div></div>`);
             aiDraw();
             reposition();
             const i = ai.querySelector("#ai-q");
@@ -7835,7 +8048,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ai.querySelectorAll("[data-act=below], [data-act=comment]").forEach((x) => { x.hidden = !can; x.disabled = busy; });
             ai.querySelector("[data-act=copy]").disabled = busy;
             const dgBtn = ai.querySelector("[data-act=todg]");
-            if (dgBtn) { dgBtn.hidden = !asking.dg; dgBtn.disabled = busy; }
+            if (dgBtn) { dgBtn.hidden = !asking.dg; dgBtn.disabled = busy; dgBtn.classList.toggle("btn-primary", !asking.part); }
+            const cmBtn = ai.querySelector("[data-act=tocm]");
+            if (cmBtn) { cmBtn.hidden = !(asking.dg && asking.part && asking.dg.comment); cmBtn.disabled = busy; }
             ai.querySelector(".ai-sw").hidden = !can && !asking.dg;
             ai.querySelectorAll("[data-p], [data-act=own], [data-act=asis], [data-act=retry], [data-act=again], [data-act=clearchat]").forEach((x) => { x.disabled = busy; });
             const stop = ai.querySelector("[data-act=stop]"), own = ai.querySelector("[data-act=own]");
@@ -7843,7 +8058,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (own) own.hidden = busy;
             const clr = ai.querySelector(".ai-clr");
             if (clr) clr.hidden = !convOf(asking.cv).length;
-            ai.querySelector(".ai-hint").textContent = busy ? "Wait for the answer to finish." : asking.dg && !can ? (n ? n + (n === 1 ? " part" : " parts") + " picked. Add them to the diagram as a label you can move." : "Tap the parts to put on the diagram (or Select all), pick a colour, then Add to diagram.") : !can ? (asking.hint ? "Hints aren't saved on the page. Tap parts to copy them." : "This part of the page can't hold a note, so you can copy the answer. Tap parts to copy only those.") : n ? n + (n === 1 ? " part" : " parts") + " picked. Add them " + (asking.af ? "as a new note right after your note" : "below the text") + " or as a comment." : "Adds the newest answer. Tap parts, or Select all on an answer, to keep only those.";
+            ai.querySelector(".ai-hint").textContent = busy ? "Wait for the answer to finish." : asking.dg && asking.part && !can ? (n ? n + (n === 1 ? " part" : " parts") + " picked. Save them as a comment on this part, or put them on the diagram as a label." : "Saves the newest answer as a comment on this part. Tap parts, or Select all, to keep only those.") : asking.dg && !can ? (n ? n + (n === 1 ? " part" : " parts") + " picked. Add them to the diagram as a label you can move." : "Tap the parts to put on the diagram (or Select all), pick a colour, then Add to diagram.") : !can ? (asking.hint ? "Hints aren't saved on the page. Tap parts to copy them." : "This part of the page can't hold a note, so you can copy the answer. Tap parts to copy only those.") : n ? n + (n === 1 ? " part" : " parts") + " picked. Add them " + (asking.af ? "as a new note right after your note" : "below the text") + " or as a comment." : "Adds the newest answer. Tap parts, or Select all on an answer, to keep only those.";
         }
         // What will be pasted: the picked parts in order, or the newest answer when none are picked. Code keeps its fences
         function aiNote() {
@@ -7928,10 +8143,15 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             // the page text leaves out code words; what was actually selected is what the AI should see
             const q = (shown || "").replace(/\s+/g, " ").trim().slice(0, 3000) || (sel ? sel.tn.text.slice(sel.s, sel.e) : "");
             asking = { q, sel, el: el || null, rect, cv: aicCv(q), af: o.af && list.some((x) => x.id === o.af && x.ai) ? o.af : "", dg: o.dg || null };
+            asking.part = asking.dg ? partOfQ(q, asking.dg) : "";
+            asking.cx = ctxOf(el || (asking.dg && asking.dg.fig) || o.at || null); // o.at: where a selection in the page text starts, for its section
             asking.canPaste = !asking.dg && !!(sel || asking.af || (el && codeAnchor(el))); // outside the page text there is nowhere to put a note
             ai.hidden = false;
             if (!aiAnyKey()) return aiSetup(aiStale.length ? "Your saved " + aiStale.map((p) => AI_P[p].name).join(" and ") + " key was locked with an older library password, so it can't be read now. Paste it again." : "");
             await openConv(o.seed);
+            // A quick ask picked before the card opened (a part's sheet): sent at once, as if its chip were tapped
+            const TK = tasksNow();
+            if (o.run && TK[o.run] && asking && asking.q === q && !aiRuns[asking.cv]) aiRun(TK[o.run][1], TK[o.run][0], { k: o.run });
         }
         // Shows the card's chat for asking.cv: the input first, then the saved messages once they are read
         async function openConv(seed) {
@@ -7952,11 +8172,11 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (last && convOf(me.cv).length) last.scrollIntoView({ block: "nearest", behavior: "instant" });
         }
         // A practice problem's hints (NeetCode): the card opens on the problem's name with the hint chips ready
-        window.__askHint = async (title, el) => {
+        window.__askHint = async (title, el, prob) => {
             closeAi();
             await aiLoad();
             const q = "Practice problem: " + String(title || "").slice(0, 200);
-            asking = { q, sel: null, el: el || null, rect: el ? el.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 }, hint: 1, cv: aicCv(q), af: "" };
+            asking = { q, sel: null, el: el || null, rect: el ? el.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 }, hint: 1, cv: aicCv(q), af: "", pctx: String(prob || "").slice(0, 5000) };
             asking.canPaste = false;
             ai.hidden = false;
             if (aiAnyKey()) await openConv();
@@ -8132,11 +8352,18 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ai.querySelector(".ai-wait") && (ai.querySelector(".ai-wait").textContent = "");
             if (here()) { aiDraw(); const lv = ai.querySelector(".ai-live"); if (lv) lv.scrollIntoView({ block: "nearest", behavior: "instant" }); }
             const fromNote = me.af || (me.el && me.el.closest && me.el.closest(".hl-ai, .hl-cpop"));
+            const pcx = me.hint && me.pctx ? `\nThe problem, as their page gives it:\n"""\n${me.pctx}\n"""\n` : "";
+            // What they are studying (the interview question, its round, where on the page this is), so the answer fits that question
+            const cxo = me.cx || ctxOf(me.el || (me.dg && me.dg.fig) || null);
+            const cxt = cxo ? `\nWhat they are studying, from their page:\n\"\"\"\n${cxo.text}\n\"\"\"\nAnswer in the context of that interview question${cxo.round ? " and its " + cxo.round + " round" : ""}: what an interviewer there would expect, using the parts and terms of their answer.` : "";
+            const seeing = cxo ? "" : ` They are reading "${pageTitle()}".`;
             const dgd = me.dg ? `\nThey are looking at a diagram on that page. Here it is as text (its boxes with their notes and groups, then its arrows with their labels):\n"""\n${me.dg.desc}\n"""\nKeep to what the diagram shows, and say so plainly when you add something it does not show.` : "";
-            const prompt = me.dg && cq === me.dg.q ? `You are helping someone study. They are reading "${pageTitle()}".${dgd}\n\n`
+            const part = me.dg ? partOfQ(cq, me.dg) : "";
+            const prompt = me.dg && (cq === me.dg.q || part) ? `You are helping someone study.${seeing}${cxt}${dgd}\n\n`
+                + (part ? `They picked one part of the diagram to ask about:\n\"\"\"\n${part}\n\"\"\"\nTalk about that part, in the setting of the whole diagram and the interview question.\n\n` : "")
                 + (hist.length ? `Our conversation about the diagram so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
                 + `\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Write steps as numbered lines like "1. ...". You may use **bold** for a key term and short bullet lists. No headings, no tables, and do not use dashes as punctuation.`
-                : `You are helping someone study. They are reading "${pageTitle()}".${dgd}${me.el && me.el.closest && me.el.closest("pre, code") ? " The selection is from a code block." : ""}${fromNote ? " The selected text is from an AI note they saved earlier." : ""} Selected text:\n"""\n${cq}\n"""\n\n`
+                : `You are helping someone study.${seeing}${cxt}${dgd}${me.el && me.el.closest && me.el.closest("pre, code") ? " The selection is from a code block." : ""}${fromNote ? " The selected text is from an AI note they saved earlier." : ""} Selected text:\n"""\n${cq}\n"""\n${pcx}\n`
                 + (hist.length ? `Our conversation about it so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
                 + `\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. You may use **bold** for a key term, short bullet lists and a small table when they help. No headings, and do not use dashes as punctuation.`;
             const r = await window.__aiStream(prompt, { signal: run.ctl.signal, onPart: (t, by) => { run.text = t; run.by = by; if (here()) liveSoon(); }, onStatus: (s) => { run.wait = s; if (here()) liveSoon(); } });
@@ -8205,8 +8432,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 if (!m) return;
                 // the text it was about, found on the page again, so a note can still be added
                 const tn = textNodes(box), at = tn.text.indexOf(m.cq);
-                const dg = dgOfCv(cv) || (m.cq.indexOf("Diagram: ") === 0 ? null : [...dgs.values()].find((x) => x.has(m.cq)) || null);
+                const dg = dgOfCv(cv) || [...dgs.values()].find((x) => partOfQ(m.cq, x)) || (m.cq.indexOf("Diagram: ") === 0 ? null : [...dgs.values()].find((x) => x.has(m.cq)) || null);
                 asking = { q: m.cq, sel: at >= 0 && !dg ? { s: at, e: at + m.cq.length, tn } : null, el: null, rect: asking.rect, cv, af: "", dg };
+                asking.part = dg ? partOfQ(m.cq, dg) : "";
+                asking.cx = ctxOf(dg ? dg.fig : null);
                 asking.canPaste = !dg && !!asking.sel;
                 aiPick = new Set();
                 openConv();
@@ -8224,6 +8453,16 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (a === "keys") aiSetup();
             else if (a === "back") { if (asking.keysOnly) closeAi(); else if (!aiAnyKey()) aiSetup(); else openConv(); }
             else if (a === "copy") copyText(mdPlain(aiNote()), b);
+            else if (a === "tocm") {
+                if (aiRuns[asking.cv] || !asking.dg || !asking.part || !asking.dg.comment) return;
+                const note = aiNote().replace(/\n{3,}/g, "\n\n").trim();
+                if (!note) return;
+                const by = (aiAns[aiAns.length - 1] && aiAns[aiAns.length - 1].by) || "";
+                let r = false;
+                try { r = asking.dg.comment(asking.part, note, aiColor, "AI" + (by ? " \u00b7 " + by : "")); } catch (x) { r = false; }
+                if (!r) { copyText(mdPlain(note), b); return window.__toast && window.__toast("The diagram is not on this page any more, so the answer was copied."); }
+                if (window.__toast) window.__toast("Saved as a comment on this part. Tap its marker on the diagram to read it.");
+            }
             else if (a === "todg") {
                 if (aiRuns[asking.cv] || !asking.dg) return;
                 const note = mdPlain(aiNote()).replace(/\n{3,}/g, "\n\n").trim();
@@ -8258,7 +8497,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 list.push(h); list.sort((x, y) => x.at - y.at); persist();
                 closeAi();
                 window.getSelection().removeAllRanges();
-                miss = paint(box, list); drawLists();
+                repaint(); drawLists();
                 const blk = box.querySelector('.hl-ai[data-for="' + h.id + '"], .hl-cm[data-for="' + h.id + '"]');
                 if (blk) { blk.scrollIntoView({ block: "nearest", behavior: "smooth" }); blk.classList.add("is-new"); setTimeout(() => blk.classList.remove("is-new"), 1600); }
                 if (window.__toast) window.__toast(a === "comment" ? "Added as a comment. Tap the mark to read it." : par ? "Added as a new note right after your note. The chat is still saved." : "Added below the text. The chat is still saved.");
@@ -8275,14 +8514,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         document.addEventListener("keydown", onAiEsc);
 
         // Clicking a highlight: its note, or remove it
-        function openPop(id) {
+        function openPop(id, draft) {
             const h = list.find((x) => x.id === id);
             const m = document.getElementById("hl-" + id);
             if (!h || (!m && !h.ai)) return;
             closeNote();
             popId = id;
             pop.classList.toggle("hl-pop--ai", !!h.ai);
-            pop.innerHTML = `<p class="hl-pop__q">${esc(clip(h.sq || h.q, 180))}</p><label class="sr-only" for="hl-note">${h.ai ? "AI note" : "Note"}</label><textarea id="hl-note" rows="${h.ai ? 10 : 3}" maxlength="${h.ai ? AI_NOTE_MAX : 2000}" placeholder="${h.ai ? "The note. Markdown works: **bold**, lists, code blocks" : "Add a note (optional)"}">${esc(h.note)}</textarea><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="save">Save</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button><button type="button" class="btn btn-ghost" data-act="pin" title="Keep this note at the top of the screen">${h.pin ? "Unpin" : "Pin"}</button><button type="button" class="btn btn-ghost" data-act="card" title="Turn this into a flashcard">Make card</button><button type="button" class="btn btn-ghost hl-pop__del" data-act="del">Remove</button></div>`;
+            pop.innerHTML = `<p class="hl-pop__q">${esc(clip(h.sq || h.q, 180))}</p><label class="sr-only" for="hl-note">${h.ai ? "AI note" : "Note"}</label><textarea id="hl-note" rows="${h.ai ? 10 : 3}" maxlength="${h.ai ? AI_NOTE_MAX : 2000}" placeholder="${h.ai ? "The note. Markdown works: **bold**, lists, code blocks" : "Add a note (optional)"}">${esc(draft != null ? draft : h.note)}</textarea><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="save">Save</button><button type="button" class="btn btn-ghost" data-act="copy">Copy</button><button type="button" class="btn btn-ghost" data-act="pin" title="Keep this note at the top of the screen">${h.pin ? "Unpin" : "Pin"}</button><button type="button" class="btn btn-ghost" data-act="card" title="Turn this into a flashcard">Make card</button><button type="button" class="btn btn-ghost hl-pop__del" data-act="del">Remove</button></div>`;
             pop.hidden = false;
             const anchor = m || box.querySelector('.hl-ai[data-for="' + id + '"], .hl-cm[data-for="' + id + '"]');
             place(pop, anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 }, true);
@@ -8296,11 +8535,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!h) return closePop();
             if (b.dataset.act === "save") {
                 const v = pop.querySelector("textarea").value.trim();
+                const before = h.ai ? blockTexts(h) : null;
                 if (h.ai && !v) { if (!window.confirm("The note is empty. Delete this AI note?")) return; list = list.filter((x) => x.id !== h.id); }
                 else h.note = v.slice(0, h.ai ? AI_NOTE_MAX : 2000);
-                persist(); miss = paint(box, list); drawLists(); pop.hidden = true;
+                persist(); repaint(); drawLists(); pop.hidden = true;
+                if (before && list.includes(h)) remapInk(h.id, before, blockTexts(h));
             }
-            else if (b.dataset.act === "del") { if (h.ai && !window.confirm("Delete this AI note?")) return; list = list.filter((x) => x.id !== h.id); persist(); miss = paint(box, list); drawLists(); pop.hidden = true; }
+            else if (b.dataset.act === "del") { if (h.ai && !window.confirm("Delete this AI note?")) return; list = list.filter((x) => x.id !== h.id); persist(); repaint(); drawLists(); pop.hidden = true; }
             else if (b.dataset.act === "pin") { h.pin = h.pin ? 0 : 1; persist(); drawPins(); pop.hidden = true; if (window.__toast) window.__toast(h.pin ? "Pinned to the top." : "Unpinned."); }
             else if (b.dataset.act === "copy") copyText(h.q + (h.note ? "\n\nNote: " + h.note : ""), b);
             else if (b.dataset.act === "card") {
@@ -8317,6 +8558,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const cm = e.target.closest(".hl-cm");
             if (cm && box.contains(cm)) { e.preventDefault(); e.stopPropagation(); openNote(cm.dataset.for, cm); return; }
             const ba = e.target.closest(".hl-ai");
+            if (ba && box.contains(ba) && ba.classList.contains("is-editing")) { edClick(e); return; }
             if (ba && box.contains(ba)) { const nb = e.target.closest("[data-n]"); if (nb) { e.preventDefault(); noteAct(nb, ba.dataset.for); } return; } // the note's text can be selected and read; only its buttons act
             const m = e.target.closest("mark.hl");
             if (!m || !box.contains(m) || m.classList.contains("hl--ai") || m.closest("a[href], summary")) return; // a link or a question opens as usual; an AI note opens from the note
@@ -8336,6 +8578,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         function openNote(id, from) {
             const h = list.find((x) => x.id === id);
             if (!h || !h.ai) return;
+            if (ed && ed.pop) ed = null; // another comment opens in the pop-up: an unsaved edit there ends
             pop.hidden = true;
             cpopId = id; cpopFrom = from || null;
             cpop.className = "hl-cpop" + (h.c ? " hl-ai--c" + h.c : "");
@@ -8343,13 +8586,17 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             aiNoteFill(cpop.querySelector(".hl-cpop__in"), h, true);
             if (miss.includes(id)) { const w = document.createElement("p"); w.className = "hl-cpop__miss"; w.textContent = "The text this note was on has changed, so it isn't shown on the page. You can still copy, edit or delete it."; cpop.querySelector(".hl-cpop__in").prepend(w); }
             cpop.hidden = false;
-            const r = from && from.isConnected ? from.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 };
-            if (coarse() && innerWidth < 720) { cpop.classList.add("is-sheet"); cpop.style.left = ""; cpop.style.top = ""; } else place(cpop, r, true);
+            placeNote();
             if (from) from.setAttribute("aria-expanded", "true");
             box.querySelectorAll('mark.hl[data-hl="' + id + '"]').forEach((x) => { x.classList.remove("is-flash"); void x.offsetWidth; x.classList.add("is-flash"); }); // which sentence it is about
             cpop.querySelector(".hl-cpop__x").focus({ preventScroll: true });
         }
+        function placeNote() {
+            const from = cpopFrom, r = from && from.isConnected ? from.getBoundingClientRect() : { left: innerWidth / 2, width: 0, top: 80, bottom: 80 };
+            if (coarse() && innerWidth < 720) { cpop.classList.add("is-sheet"); cpop.style.left = ""; cpop.style.top = ""; } else { cpop.classList.remove("is-sheet"); place(cpop, r, true); }
+        }
         function closeNote(back) {
+            if (ed && ed.pop) ed = null; // an edit in the pop-up ends with it, unsaved
             if (cpop.hidden) return;
             cpop.hidden = true;
             if (cpopFrom) { cpopFrom.setAttribute("aria-expanded", "false"); if (back && cpopFrom.isConnected) cpopFrom.focus({ preventScroll: true }); }
@@ -8368,9 +8615,22 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 return;
             }
             if (!h) return closeNote();
+            if (n === "rm") { // Read more / Show less on a long note
+                const host = btn.closest(".hl-ai");
+                if (!host) return;
+                const open = btn.getAttribute("aria-expanded") !== "true";
+                host.querySelectorAll(".hl-ai__part--more").forEach((x) => { x.hidden = !open; });
+                host.classList.toggle("is-folded", !open);
+                btn.setAttribute("aria-expanded", open ? "true" : "false");
+                const k = +btn.dataset.more || 0;
+                btn.textContent = open ? "Show less" : "Read more (" + k + (k === 1 ? " more part)" : " more parts)");
+                aiOpenSet(id, open);
+                if (!open && host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+                return;
+            }
             if (n === "cp") { const t = aiPartCopy(btn); if (t) copyIcon(t, btn); }
             else if (n === "all") copyText(aiAllCopy(h), btn);
-            else if (n === "edit") { closeNote(); openPop(id); }
+            else if (n === "edit") edStart(id, btn.closest(".hl-ai, .hl-cpop__in"));
             else if (n === "chat") { // the chat about this note's text, started from the note itself if there is none yet
                 const from = box.querySelector('.hl-ai[data-for="' + id + '"], .hl-cm[data-for="' + id + '"]');
                 closeNote();
@@ -8379,39 +8639,265 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             }
             else if (n === "swap") {
                 h.v = h.v === "c" ? "b" : "c";
-                persist(); closeNote(); miss = paint(box, list); drawLists();
+                persist(); closeNote(); repaint(); drawLists();
                 const el = box.querySelector('.hl-ai[data-for="' + id + '"], .hl-cm[data-for="' + id + '"]');
                 if (el) { el.scrollIntoView({ block: "nearest", behavior: "smooth" }); el.classList.add("is-new"); setTimeout(() => el.classList.remove("is-new"), 1600); }
                 if (window.__toast) window.__toast(h.v === "c" ? "Now a comment. Tap the mark to read it." : "Now shown below the text.");
             }
             else if (n === "del") {
                 if (!window.confirm("Delete this AI note?")) return;
-                list = list.filter((x) => x.id !== id); persist(); closeNote(); miss = paint(box, list); drawLists();
+                list = list.filter((x) => x.id !== id); persist(); closeNote(); repaint(); drawLists();
                 if (window.__toast) window.__toast("Note deleted.");
             }
+        }
+        // ── Edit: take out the parts of an AI note you don't want ──
+        // Edit turns the note into its parts: each paragraph, list item, table row and line of code. Tap one to take it out
+        // (it is struck through and can be tapped again to keep it), then Save. A list item takes its sub-items with it, a
+        // table's header row takes the whole table, and a code block's "Take out all" takes all its lines. Nothing changes
+        // until Save, Cancel leaves the note as it was, Save offers Undo, and taking out every part asks before deleting the
+        // note. "Edit as text" opens the Markdown with the parts already taken out. One note is edited at a time. If the page
+        // is drawn again meanwhile (a change from another tab or device), the edit carries on while the note is unchanged.
+        const NOTE_BLK = "p, li, pre, blockquote, table, figure"; // the blocks the pen anchors writing to (BLOCK in __ink)
+        const blockTexts = (h) => { const el = document.createElement("aside"); aiNoteFill(el, h); return [...el.querySelectorAll(NOTE_BLK)].map((b) => b.textContent); };
+        // Writing on a note is kept beside its blocks by their place in the note; after a change, tell the pen where each block went
+        function remapInk(id, before, after) {
+            const n = before.length, m = after.length;
+            if (n * m > 250000) return;
+            const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+            for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = before[i] === after[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+            const map = new Array(n).fill(-1);
+            for (let i = 0, j = 0; i < n && j < m;) { if (before[i] === after[j]) map[i++] = j++; else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+            if (n === m && map.every((v, k) => v === k)) return;
+            document.dispatchEvent(new CustomEvent("hl-note-moved", { detail: { id, map } }));
+        }
+        const edHost = () => ed && (ed.pop ? (!cpop.hidden && cpopId === ed.id ? cpop.querySelector(".hl-cpop__in") : null) : box.querySelector('.hl-ai[data-for="' + ed.id + '"], .hl-ai[data-ed="' + ed.id + '"]'));
+        function edStart(id, host) {
+            const h = list.find((x) => x.id === id);
+            if (!h || !h.ai || !host) return;
+            if (ed && ed.id === id) return;
+            if (ed) edEnd();
+            const units = mdUnits(h.note), kids = new Map();
+            units.forEach((u, i) => {
+                if (u.k !== "li") return;
+                const c = [];
+                for (let j = i + 1; j < units.length; j++) { const v = units[j]; if (v.k === "gap") continue; if (v.k === "li" && v.depth > u.depth) c.push(j); else break; }
+                if (c.length) kids.set(i, c);
+            });
+            ed = { id, note: h.note, units, kids, gone: new Set(), pop: !!host.closest(".hl-cpop") };
+            edDraw();
+            const first = edHost() && edHost().querySelector("[data-i]");
+            if (first) first.focus({ preventScroll: true });
+            const el = edHost();
+            if (el && !ed.pop) el.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+        }
+        function edDraw() {
+            const h = ed && list.find((x) => x.id === ed.id), host = edHost();
+            if (!h || !host) { ed = null; return; }
+            if (!ed.pop) { host.removeAttribute("data-for"); host.dataset.ed = ed.id; } // the pen leaves writing on this note where it is while it is edited
+            host.classList.add("is-editing");
+            host.classList.remove("is-open", "is-folded");
+            host.textContent = "";
+            const head = document.createElement("p");
+            head.className = "hl-ai__h";
+            head.textContent = clip((h.sq || h.q).replace(/\s+/g, " ").trim(), 280);
+            host.appendChild(head);
+            const w = document.createElement("div");
+            w.className = "hl-ed";
+            w.setAttribute("role", "group");
+            w.setAttribute("aria-label", "Take out parts of this note");
+            const tip = document.createElement("p");
+            tip.className = "hl-ed__tip";
+            tip.textContent = "Tap a part to take it out. Tap it again to keep it.";
+            w.appendChild(tip);
+            const lst = document.createElement("div");
+            lst.className = "hl-ed__list";
+            const unit = (tag, i) => { const el = document.createElement(tag); el.className = "hl-ed__u"; el.dataset.i = i; el.tabIndex = 0; el.setAttribute("role", "button"); return el; };
+            const mark = () => { const x = document.createElement("span"); x.className = "hl-ed__x"; x.setAttribute("aria-hidden", "true"); return x; };
+            let code = null, tbl = null;
+            ed.units.forEach((u, i) => {
+                if (u.k === "fence") {
+                    if (code && code.g === u.grp) { code = null; return; }
+                    const box2 = document.createElement("div");
+                    box2.className = "hl-ed__code";
+                    const ch = document.createElement("div");
+                    ch.className = "hl-ed__ch";
+                    const nm = document.createElement("span");
+                    nm.textContent = u.lang ? "Code (" + u.lang.slice(0, 20) + ")" : "Code";
+                    const all = document.createElement("button");
+                    all.type = "button";
+                    all.className = "hl-ed__all";
+                    all.dataset.g = u.grp;
+                    all.textContent = "Take out all";
+                    ch.append(nm, all);
+                    const lines = document.createElement("div");
+                    lines.className = "hl-ed__lines";
+                    box2.append(ch, lines);
+                    lst.appendChild(box2);
+                    code = { g: u.grp, lines, all };
+                    return;
+                }
+                if (u.k === "cl") {
+                    if (!code) return;
+                    if (u.fixed) { const sp = document.createElement("div"); sp.className = "hl-ed__blank"; code.lines.appendChild(sp); return; }
+                    const el = unit("div", i);
+                    el.classList.add("hl-ed__cl");
+                    const c = document.createElement("code");
+                    c.textContent = u.raw.replace(/\t/g, "    ");
+                    el.append(c, mark());
+                    code.lines.appendChild(el);
+                    return;
+                }
+                if (u.k === "th" || u.k === "tr") {
+                    if (u.k === "th") {
+                        const wr = document.createElement("div");
+                        wr.className = "md-tw hl-ed__tbl";
+                        tbl = document.createElement("table");
+                        wr.appendChild(tbl);
+                        lst.appendChild(wr);
+                    }
+                    if (!tbl) return;
+                    const tr = unit("tr", i);
+                    mdCells(u.raw).forEach((cell) => tr.appendChild(mdInline(document.createElement(u.k === "th" ? "th" : "td"), cell)));
+                    const x = document.createElement(u.k === "th" ? "th" : "td");
+                    x.className = "hl-ed__xc";
+                    x.appendChild(mark());
+                    tr.appendChild(x);
+                    if (u.k === "th") tr.title = "Takes out the whole table";
+                    tbl.appendChild(tr);
+                    return;
+                }
+                if (u.fixed) return;
+                tbl = null;
+                const el = unit("div", i);
+                const c = document.createElement("div");
+                c.className = "hl-ed__c";
+                mdRender(c, u.raw);
+                el.append(c, mark());
+                if (u.k === "li" && u.depth) el.style.marginLeft = (u.depth * 1.2) + "em";
+                lst.appendChild(el);
+            });
+            w.appendChild(lst);
+            const bar = document.createElement("div");
+            bar.className = "hl-ed__bar";
+            bar.innerHTML = '<span class="hl-ed__n" aria-live="polite"></span><span class="hl-ed__btns"><button type="button" class="btn btn-ghost" data-e="text">Edit as text</button><button type="button" class="btn btn-ghost" data-e="cancel">Cancel</button><button type="button" class="btn btn-primary" data-e="save">Save</button></span>';
+            w.appendChild(bar);
+            host.appendChild(w);
+            edMark();
+        }
+        // Show what is taken out, and how many
+        function edMark() {
+            const host = edHost();
+            if (!host) return;
+            host.querySelectorAll("[data-i]").forEach((el) => { const g = ed.gone.has(+el.dataset.i); el.classList.toggle("is-gone", g); el.setAttribute("aria-pressed", g ? "true" : "false"); el.setAttribute("aria-label", (g ? "Taken out: " : "") + el.textContent.trim().slice(0, 120) + (g ? ". Tap to keep it." : ". Tap to take it out.")); });
+            host.querySelectorAll("[data-g]").forEach((b) => { const ix = ed.units.map((u, i) => (u.grp === +b.dataset.g && u.k === "cl" && !u.fixed ? i : -1)).filter((i) => i >= 0); const all = ix.length && ix.every((i) => ed.gone.has(i)); b.textContent = all ? "Keep all" : "Take out all"; b.closest(".hl-ed__code").classList.toggle("is-gone", !!all); });
+            const n = ed.gone.size, left = mdKeep(ed.units, ed.gone);
+            const t = host.querySelector(".hl-ed__n");
+            if (t) t.textContent = !n ? "Nothing taken out yet" : !left ? "Every part taken out. Save deletes the note." : n + (n === 1 ? " part" : " parts") + " taken out";
+            host.classList.toggle("is-empty", !!n && !left);
+        }
+        function edToggle(i) {
+            const u = ed.units[i];
+            if (!u || u.fixed) return;
+            const on = !ed.gone.has(i), ix = [i].concat(ed.kids.get(i) || []);
+            if (u.k === "th") ed.units.forEach((v, j) => { if (v.grp === u.grp && !v.fixed) ix.push(j); });
+            ix.forEach((j) => (on ? ed.gone.add(j) : ed.gone.delete(j)));
+            if (!on && u.k === "tr") ed.units.forEach((v, j) => { if (v.grp === u.grp && v.k === "th") ed.gone.delete(j); }); // a row kept brings its table back
+            edMark();
+        }
+        function edClick(e) {
+            const t = e.target.closest("[data-e], [data-g], [data-i]");
+            if (!ed || !t) return;
+            const host = edHost();
+            if (!host || !host.contains(t)) return;
+            e.preventDefault();
+            if (t.dataset.e === "save") return edSave();
+            if (t.dataset.e === "cancel") return edEnd(true);
+            if (t.dataset.e === "text") { const id = ed.id, draft = mdKeep(ed.units, ed.gone); edEnd(); openPop(id, draft); return; }
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && host.contains(sel.anchorNode)) return; // selecting words to copy, not a tap
+            if (t.dataset.g) { const g = +t.dataset.g, ix = ed.units.map((u, i) => (u.grp === g && u.k === "cl" && !u.fixed ? i : -1)).filter((i) => i >= 0), all = ix.every((i) => ed.gone.has(i)); ix.forEach((i) => (all ? ed.gone.delete(i) : ed.gone.add(i))); edMark(); return; }
+            edToggle(+t.dataset.i);
+        }
+        // Keys while editing: Enter or Space takes a part out or keeps it, Ctrl+Enter saves, Escape cancels
+        function edKey(e) {
+            if (!ed || !e.target.closest || !e.target.closest(".is-editing")) return false;
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); edEnd(true); return true; }
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); edSave(); return true; }
+            const u = e.target.closest("[data-i]");
+            if (u && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); edToggle(+u.dataset.i); return true; }
+            return false;
+        }
+        // Leave edit mode; back: the note is drawn as it was (Cancel)
+        function edEnd(back) {
+            if (!ed) return;
+            const host = edHost(), h = list.find((x) => x.id === ed.id), id = ed.id, wasPop = ed.pop;
+            ed = null;
+            if (!host || !h) return;
+            host.classList.remove("is-editing", "is-empty");
+            if (!wasPop) { delete host.dataset.ed; host.dataset.for = id; }
+            aiNoteFill(host, h, wasPop);
+            if (wasPop && miss.includes(id)) { const m = document.createElement("p"); m.className = "hl-cpop__miss"; m.textContent = "The text this note was on has changed, so it isn't shown on the page. You can still copy, edit or delete it."; host.prepend(m); }
+            if (back) { const more = host.querySelector(".hl-ai__more"); if (more) more.focus({ preventScroll: true }); }
+        }
+        function edSave() {
+            if (!ed) return;
+            const h = list.find((x) => x.id === ed.id);
+            if (!h) { ed = null; return; }
+            const left = mdKeep(ed.units, ed.gone), n = ed.gone.size, id = ed.id, wasPop = ed.pop;
+            if (!n || left === h.note.trim()) return edEnd(true);
+            if (!left) {
+                if (!window.confirm("You took out every part. Delete this AI note?")) return;
+                ed = null;
+                list = list.filter((x) => x !== h); persist();
+                if (wasPop) closeNote();
+                repaint(); drawLists();
+                if (window.__toast) window.__toast("Note deleted.", "Undo", () => { if (list.some((x) => x.id === h.id)) return; list.push(h); list.sort((a, c) => a.at - c.at); persist(); repaint(); drawLists(); });
+                return;
+            }
+            const before = blockTexts(h), old = h.note;
+            h.note = left.slice(0, AI_NOTE_MAX);
+            ed = null;
+            persist(); repaint(); drawLists();
+            if (wasPop && cpopId === id) { const at = cpopFrom; aiNoteFill(cpop.querySelector(".hl-cpop__in"), h, true); cpopFrom = at; }
+            remapInk(id, before, blockTexts(h));
+            if (window.__toast) window.__toast("Took out " + n + (n === 1 ? " part." : " parts."), "Undo", () => {
+                const x = list.find((y) => y.id === id);
+                if (!x || x.note !== h.note) return;
+                const b = blockTexts(x);
+                x.note = old; persist(); repaint(); drawLists();
+                if (!cpop.hidden && cpopId === id) aiNoteFill(cpop.querySelector(".hl-cpop__in"), x, true);
+                remapInk(id, b, blockTexts(x));
+            });
+        }
+        // After the page is drawn again: carry on editing the same note, or stop if it changed or went
+        function reEdit() {
+            if (!ed || ed.pop) return;
+            const h = list.find((x) => x.id === ed.id);
+            if (!h || h.note !== ed.note) { const had = ed.gone.size; ed = null; if (had && window.__toast) window.__toast(h ? "This note changed in another tab or on another device, so your edit was stopped." : "This note was deleted, so your edit was stopped."); return; }
+            edDraw();
         }
         // A copy button that shows a tick for a moment (it has an icon, not a word)
         const copyIcon = (text, btn) => {
             if (!navigator.clipboard || !window.isSecureContext) return;
             navigator.clipboard.writeText(text).then(() => { btn.classList.add("is-copied"); btn.setAttribute("aria-label", "Copied"); setTimeout(() => { btn.classList.remove("is-copied"); btn.setAttribute("aria-label", "Copy this part"); }, 1200); }, () => {});
         };
-        cpop.addEventListener("click", (e) => { const nb = e.target.closest("[data-n]"); if (nb && cpopId) noteAct(nb, cpopId); });
-        cpop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeNote(true); } });
-        box.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("hl-cm")) { e.preventDefault(); e.target.click(); } });
+        cpop.addEventListener("click", (e) => { if (ed && ed.pop && e.target.closest(".is-editing")) return edClick(e); const nb = e.target.closest("[data-n]"); if (nb && cpopId) noteAct(nb, cpopId); });
+        cpop.addEventListener("keydown", (e) => { if (edKey(e)) return; if (e.key === "Escape") { e.stopPropagation(); closeNote(true); } });
+        box.addEventListener("keydown", (e) => { if (edKey(e)) return; if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("hl-cm")) { e.preventDefault(); e.target.click(); } });
         const onDown = (e) => {
             if (!pop.hidden && !pop.contains(e.target) && !e.target.closest("mark.hl")) pop.hidden = true;
-            if (!cpop.hidden && !cpop.contains(e.target) && !e.target.closest(".hl-cm")) closeNote();
+            if (!cpop.hidden && !cpop.contains(e.target) && !e.target.closest(".hl-cm, .st-toast") && !(ed && ed.pop)) closeNote(); // a note being edited stays open until Save or Cancel
         };
         document.addEventListener("mousedown", onDown);
-        const onResize = () => { hideTool(); pop.hidden = true; closeNote(); if (!ai.hidden) reposition(); };
-        const onNoteEsc = (e) => { if (e.key === "Escape" && !cpop.hidden && !e.defaultPrevented) { e.preventDefault(); closeNote(true); } };
+        const onResize = () => { hideTool(); pop.hidden = true; if (ed && ed.pop && !cpop.hidden) placeNote(); else closeNote(); if (!ai.hidden) reposition(); }; // turning the tablet keeps an edit going
+        const onNoteEsc = (e) => { if (e.key === "Escape" && !cpop.hidden && !e.defaultPrevented && !(ed && ed.pop)) { e.preventDefault(); closeNote(true); } };
         document.addEventListener("keydown", onNoteEsc);
         window.addEventListener("resize", onResize);
         // Highlighting in another tab: pick it up, so neither tab overwrites the other
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
             if (e.key !== hlKey(path)) return;
-            hlRead(path).then((l) => { if (!box.isConnected) return; list = l; miss = paint(box, list); drawLists(); });
+            hlRead(path).then((l) => { if (!box.isConnected) return; list = l; repaint(); drawLists(); });
         };
         window.addEventListener("storage", onStore);
         // Also run when the library is locked: the decrypted API keys leave memory, and a later unlock starts with fresh listeners
@@ -8437,7 +8923,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         hlRead(path).then((l) => {
             if (!box.isConnected) return;
             list = l;
-            miss = paint(box, list);
+            repaint();
             drawLists();
             const m = location.hash.match(/^#hl-([a-z0-9]{4,16})$/);
             if (m) setTimeout(() => go(m[1]), 50);
@@ -8463,9 +8949,18 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             let q = "Diagram: " + title;
             const taken = new Set([...dgs.entries()].filter(([f]) => f !== fig).map(([, x]) => x.q));
             for (let k = 2; taken.has(q); k++) q = "Diagram: " + title + " (" + k + ")"; // two diagrams with one title keep their own chats
-            const d = { q, cv: aicCv(q), desc: String(info.desc).slice(0, 3000), title, add: (t, c) => (fig.isConnected ? info.add(t, c) : false), has: (t) => t && fig.textContent.indexOf(t.slice(0, 40)) >= 0 };
+            const d = { q, cv: aicCv(q), fig, desc: String(info.desc).slice(0, 3000), title, add: (t, c) => (fig.isConnected ? info.add(t, c) : false), has: (t) => t && fig.textContent.indexOf(t.slice(0, 40)) >= 0 };
+            // info.comment(part, text, colour, by): keeps words as a comment on one part; says whether it could
+            if (typeof info.comment === "function") d.comment = (p, t, c, by) => (fig.isConnected ? info.comment(p, t, c, by) : false);
             dgs.set(fig, d);
-            return { open: () => askAi(null, fig.getBoundingClientRect(), q, fig, { dg: d }) };
+            const lens = () => { const c = ctxOf(fig); return lensOf(c ? c.round : ""); };
+            return {
+                open: () => askAi(null, fig.getBoundingClientRect(), q, fig, { dg: d }),
+                // One part (its line, like "Box: Cache (Redis)" or "Arrow: API -> Cache: read"): its own chat, the whole
+                // diagram and the question still sent. run: a quick ask from partTasks() to send at once
+                part: (line, rect, run) => { const p = String(line || "").replace(/\s+/g, " ").trim().slice(0, 300); if (!p) return; askAi(null, rect || fig.getBoundingClientRect(), q + PART_SEP + p, fig, { dg: d, run: run || "" }); },
+                partTasks: () => { const T = dgpTasks(lens()); return Object.keys(T).map((k) => [k, T[k][0]]); },
+            };
         };
         return { count: () => list.length, go, cleanup, ask, diagram };
     };

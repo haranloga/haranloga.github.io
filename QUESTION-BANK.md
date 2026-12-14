@@ -19,6 +19,7 @@ The owner asked for all of this in a chat on Dec 14, 2026, and asked that it be 
 11. **Ask AI about a diagram, and put the answer on it.** Every diagram has an Ask AI button that sends the diagram as text (its boxes, groups, arrows and notes), so the AI explains what the diagram really shows. Picked sentences of the answer go onto the diagram as a note ("Add to diagram"), which can be moved anywhere with the Move tool, rubbed out, undone, and is saved, encrypted and synced like any drawing.
 12. **Never trade accuracy for tokens or speed.** Saving tokens means reusing icons, templates and scripts, never skipping a check. See "Quality safeguards".
 13. **Answered questions first, every control works.** In every round, questions with a full answer come first, starred ones next, then the rest in the chosen sort order (see "The round list"). The status filters include **Answered**, and answered cards carry a clear "✓ Answered" badge. The Sort menu offers only orders that change the list in that round.
+14. **Every model writes to the same bar.** Sonnet 5.5 and any lighter or faster model follow ANSWER-GUIDE.md "The strict process for every model" (outline, a primary source for every fact, the round's edge cases, `audit`, the 20 out of 20 score sheet), so their answers match a careful Opus answer; when they can't, they stop and ask for an Opus review instead of pushing.
 
 ## Start here
 
@@ -43,7 +44,7 @@ The owner asked for all of this in a chat on Dec 14, 2026, and asked that it be 
 | The Pen, Paper tab or swipe on the bank's pages | "How an answer page looks and works" (Pen, Paper and swipe on the whole page) |
 | "Put it live" | "Changing the answer page, step by step", "Putting a change live" |
 
-**Writing an answer?** Read [ANSWER-GUIDE.md](ANSWER-GUIDE.md) as well: what each section must hold, a good and a weak example of each, and a checklist.
+**Writing an answer?** Read [ANSWER-GUIDE.md](ANSWER-GUIDE.md) as well: what each section must hold, a good and a weak example of each, and a checklist. Any model other than Opus (Sonnet 5.5, Haiku, a faster model) follows its "The strict process for every model" step by step, with the edge-case checklist for the round, `audit`, and the score sheet; every model runs `audit` and the score sheet before a push.
 
 **The rules that matter most**
 
@@ -93,7 +94,7 @@ Some rules here save time and tokens. None of them may cost accuracy. These are 
 | The template's diagram kept because it is quicker | The diagram must show this answer's design. Start from the template's layout, but every box, arrow and label comes from the answer; drop what the design does not have. |
 | "That is all" to read, read as "no sources" | The short reading list is about this repository's files. Checking facts against official docs, RFCs and papers (ANSWER-GUIDE.md "Accuracy and coverage review") is always part of the work. |
 | A source can't be fetched (paywall, blocked, offline) | Try another reliable source. If no source can be read, don't fill the gap from memory: drop the claim or write it as an estimate with its arithmetic, and list it in the report as unchecked. |
-| A smaller or faster model, or a session short on context | Same checks, same bar. Finish fewer answers fully rather than more answers partly. If a check can't be done, say so and don't push that answer. |
+| A smaller or faster model (Sonnet 5.5, Haiku or another), or a session short on context | Same checks, same bar. Follow ANSWER-GUIDE.md "The strict process for every model" step by step: outline first, a primary source for every fact, the round's edge-case checklist, `audit` with no FAIL, and the score sheet at 20 out of 20. Finish fewer answers fully rather than more answers partly. When a step can't be done, stop and tell the owner the answer needs an Opus review ("When to stop and ask for an Opus review"); don't push it. |
 | Several answers in one request | Each gets its own fact check, coverage review, diagram look and preview. Report per answer. A batch is never a reason to shorten one. |
 | `--more` or the monthly update used to fill a count | Every new question meets the quality bar in "Monthly update". A round may stay short; a dropped question is not replaced. |
 | `same` (no repeats) loses the better wording | In `same A B`, B is the one shown: make B the clearer, more complete wording, or the one that has an answer. If A asks something B doesn't, they are not the same question: keep both. |
@@ -204,7 +205,7 @@ The owner points at a question by its link (`/locked/questions/#q=<id>`, or the 
 
 1. `node scripts/question-bank.cjs find <id>` (or the whole link) gives the round and full wording; `find "<words from the question>"` gives the id when only the words are known. In a fresh clone, run `node scripts/question-bank.cjs fetch` first.
 2. Read `question-bank/answers.json`. **An id already listed there has an answer: change it only when the owner asks for that question by id or link.** Never rewrite an answer as part of another task or a monthly update.
-3. Write or edit `question-bank-answers/<id>.md` in meganotes (on the branch the session may push to), then `node scripts/question-bank.cjs answers --from <that folder>` checks every file and records it in `answers.json`.
+3. Write or edit `question-bank-answers/<id>.md` in meganotes (on the branch the session may push to), following ANSWER-GUIDE.md "The strict process for every model" step by step (required for Sonnet 5.5 and any lighter or faster model). `node scripts/question-bank.cjs answers --from <that folder>` checks every file and records it in `answers.json`; `node scripts/question-bank.cjs audit <id> --from <that folder>` must show no FAIL, and the score sheet ("Score before you push") must be 20 out of 20.
 4. Push meganotes, then commit `question-bank/answers.json` here and push it to `main`. That push starts the "Lock question bank" workflow, which fetches the answers and locks them in (see "Locking on GitHub"). Give the owner no commands to run.
 
 After the push, check the Lock question bank run (`gh api "repos/haranloga/haranloga.github.io/actions/workflows/lock-question-bank.yml/runs?per_page=1"`). Its log says how many full answers the page holds. Then tell the owner the answer is live (a reload shows it).
@@ -469,6 +470,7 @@ Run from the repository root.
 ❯ node scripts/question-bank.cjs move main:fa14d91e13 "CI/CD & IaC"
 ❯ node scripts/question-bank.cjs drop main:0123456789 --reason "not an interview question"
 ❯ node scripts/question-bank.cjs answers --from ../meganotes/question-bank-answers
+❯ node scripts/question-bank.cjs audit 88926597d5 --from ../meganotes/question-bank-answers
 ❯ node scripts/question-bank.cjs build --password-file private/courses.password.txt
 ❯ node scripts/question-bank.cjs preview 88926597d5 --site html
 ❯ node scripts/qb-preview.cjs private/question-bank/answers/88926597d5.md
@@ -480,6 +482,7 @@ Run from the repository root.
 - `fetch` takes the newest daily backup of meganotes (the `app-backups` release of `haranloga/meganotes`, read with `gh`) and writes `private/question-bank/bank.json`. Use `--url http://localhost:3000` instead when meganotes runs on this computer, or `--zip <file>` for a backup you downloaded. It also downloads the full answers from meganotes (see "Full answers").
 - `fetch --snapshot` reads the bank from `question-bank-data/bank.json.gz` in meganotes instead of the backups release (the workflow does this). `snapshot --to <meganotes folder>` writes that file from the current `bank.json`; commit and push it in meganotes after every `update`.
 - `answers --from <folder>` checks answer files and records their ids in `question-bank/answers.json`.
+- `audit <id | file> [...] [--from <folder>]` is the strict review of an answer (`scripts/qb-audit.cjs`): the page's checks plus the sections each round needs, the counts per section, the bank's exact wording for the question and every related question (when `bank.json` is fetched), em-dashes, code fence languages, diagram style, self-check questions that only test memory, filler words and template text left in. It exits 1 on a FAIL, then lists every line that states a fact (to source, one by one), the round's edge-case checklist and the pointer to the score sheet. ANSWER-GUIDE.md "The strict process for every model" says how to use it. It prints answer text to the terminal only.
 - `update` ranks everything again and writes the ledger: new questions that rank inside a round's top 100 come in (at most 25 a round a month), and new role picks fill roles that have fewer than 30. Run it with `--dry-run` first to see the counts.
 - `update --more N [--round "<round>"]` adds up to N more questions to every round (or one): the next best not yet on the page. See "Adding more questions to every round".
 - `review` writes `private/question-bank/review.md`: every question on the page by round, with its id. Read it to find repeats and misfiled questions.

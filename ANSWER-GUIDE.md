@@ -14,6 +14,144 @@ The owner studies from these answers before real interviews. An answer is a comp
 4. **Readable on a phone.** Short paragraphs, tables for comparisons, numbered steps for processes, bold for the one phrase per paragraph that matters. No walls of text.
 5. **Plain English, no em-dashes.** Write the way a strong senior engineer talks to a colleague. Use a colon or a new sentence where you would reach for a dash.
 
+## The strict process for every model
+
+This is the required way to write or improve an answer for **Claude Sonnet 5.5, Haiku, and any lighter, faster or smaller model**, and the recommended way for every model, Opus included. Its aim is an answer as accurate and complete as a careful Opus 5.5 answer. Follow the steps in order, and don't skip or merge steps to save time or tokens: a shorter, correct answer is better than a longer one with a wrong fact. Each step ends with something you can show.
+
+**Step 0. Read, don't skim.** Read "The owner's requirements" in QUESTION-BANK.md, "The standard" above, and this section to the end. Then read **one finished answer of the same kind**, start to end, in meganotes' `question-bank-answers/` (read it for shape and depth only; never copy its text or facts):
+
+| Round kind (`audit` prints it) | Rounds | Read this answer |
+| --- | --- | --- |
+| design | System Design, ML System Design, Security Design, LLD, Decomposition, OOP, Take-home | `88926597d5` |
+| threat | Threat Modeling | `1e2ec17e1e` |
+| ops | Incident Response, Troubleshooting | `2a6a399641` |
+| concept | CS Fundamentals, Linux & Networking, Cloud, Kubernetes, Observability, CI/CD & IaC, Security, AI / LLM, AI Security, Secure Code Review, Learning, Other | `511366566f` |
+| coding | Coding | `c05e10100b` |
+| people | Behavioral, HR, Customer Scenario | `046169357d` |
+
+**Step 1. Pin the question.** `node scripts/question-bank.cjs find <id>` gives the exact wording and round. Copy the wording into the front matter character for character. If the id is in `question-bank/answers.json`, only the owner naming it lets you change it.
+
+**Step 2. Outline before prose.** Write a short outline in your working notes (never in this repository), with these five headings, before you write any section:
+
+1. *What a strong candidate must cover*: the coverage list for this round kind from "Accuracy and coverage review", and every item of the round's edge-case list below.
+2. *Numbers*: every number the answer will need (scale, limits, defaults, versions, complexity), each marked "to check".
+3. *Components or steps*: the boxes of the diagram, or the steps of the process, or the parts of the algorithm.
+4. *Trade-offs*: at least two real choices, what each gives and what it costs.
+5. *Traps*: the wrong answers people give, which become "Mistakes to avoid saying" and self-check options.
+
+**Step 3. Check every fact before it goes in.** For each item marked "to check", open the primary source: the official documentation (kubernetes.io, docs.aws.amazon.com, learn.microsoft.com, the vendor's own docs), the RFC, the standard (NIST, OWASP, PCI DSS, MITRE ATT&CK), or the original paper. Search results and snippets are leads, not sources: read the page itself. Write the source link next to the fact in your notes. Then:
+
+- Confirmed: it goes in, with the version when it changes between releases ("stable since v1.25").
+- Can't open any reliable source: it does not go in. Reword it as an estimate with the arithmetic shown, or drop it.
+- Two sources disagree: use the vendor's own current docs, and say "as of" with the version.
+- Never fill a gap from memory, never invent a benchmark, a quote, an incident, a CVE number or an ATT&CK id.
+
+**Step 4. Write the sections in order**, from `templates/question-bank-answer.md`, keeping to "The sections, in order" below and its counts. Write The answer first in full, then build the other sections from it so they agree: the spoken answer says what The answer says, the follow-ups go one level deeper, the takeaways summarise it, the self-check tests applying it.
+
+**Step 5. Cover the edge cases.** Go through the round's list below, one line at a time. For each, either point to where the answer covers it, or add it to the section it belongs in (usually a row in a table, a follow-up or a `> [!warn]`). A design answer that never says what happens when the database is down is not finished.
+
+**Step 6. Diagrams.** Only for the parts that need a picture (see "Diagrams in an answer"). Render with `node scripts/qb-preview.cjs <file>`, convert the SVG to PNG if you can't view SVG, and **look at the picture**. Fix any label that touches a line, a group border or another label, then render and look again. Don't claim a diagram is clean without having looked at it.
+
+**Step 7. Run the audit.** `node scripts/question-bank.cjs audit <id> --from <answers folder>`. It:
+
+- runs the page's own checks and the scripted checks (sections for the round, counts, the bank's exact wording for the question and every related question, em-dashes, code fence languages, diagram style, self-check questions that only test memory, filler words, template text left in), and exits 1 on any FAIL;
+- lists every line that states a fact (a number, a version, a default, a limit, a standard), so you confirm each one has a source from step 3;
+- prints the round's edge-case list for step 5.
+
+Fix every FAIL. Fix each warning, or say in your report why it stays. Passing the audit is necessary but never enough: it can't tell a true fact from a false one.
+
+**Step 8. Score it** with the sheet in "Score before you push", honestly, as a strict reviewer would. Push only at 20 out of 20.
+
+**Step 9. Publish and report** as QUESTION-BANK.md "Writing or changing the answer to one question" says. In the report to the owner, give the title, what you checked and against which sources, and anything you dropped or left as unchecked.
+
+### Edge-case checklists by round kind
+
+The same lists are printed by `audit`. Cover every line, or say in your report why it does not apply.
+
+**Design** (System Design, ML System Design, Security Design, LLD, Decomposition, OOP, Take-home)
+
+- Requirements split into functional and non-functional, with the numbers asked for: users, requests a second, data size, latency target, availability.
+- Estimates with the arithmetic shown: average and peak, read to write ratio, storage per day and per year.
+- The data model and API, and which store holds what, with the reason.
+- Failure of every stateful part: what the user sees, what is lost, how it recovers (retries with backoff, idempotency keys, dead-letter queue).
+- Consistency: where strong, where eventual, the race or double count that results, and how ordering and duplicates are handled.
+- Hot keys and skew: a celebrity, a big tenant, a hot partition, and the fix.
+- Multi-region or not, and why: latency, data residency, failover, how much data a failover can lose and how long it takes.
+- Security and abuse: authentication, authorization, rate limits, input validation, secrets, and what a malicious user tries.
+- Cost: the biggest line item and one way to cut it.
+- Observability: the two or three metrics and alerts that prove it works.
+- Trade-offs named with what was given up, and what to build first versus later.
+- ML System Design also: data and labels, offline and online metrics, training and serving skew, drift, feedback loops, rollback of a model, evaluation before launch.
+
+**Threat Modeling**
+
+- Scope, assets and attacker profiles: outside attacker, malicious user, insider, compromised supplier.
+- A data-flow diagram with every trust boundary drawn and labelled.
+- STRIDE (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege) for each component and boundary, not only the obvious ones.
+- Insider threat and admin access: who can read or change what, break-glass access, two-person rules.
+- Supply chain: dependencies, build pipeline, images, third-party APIs and SDKs.
+- Secrets and keys: where they live, rotation, what one leaked key exposes.
+- Logging and detection: what each attack leaves behind, which alert fires, who responds.
+- Mitigations ranked by likelihood, impact and effort, each with an owner.
+- Residual risk: what is accepted and why, and when the model is reviewed again.
+- Abuse of legitimate features (business logic), not only technical attacks.
+
+**Ops** (Incident Response, Troubleshooting)
+
+- Triage order: impact and scope first; stop the bleeding (roll back, fail over, rate limit) before the root cause.
+- Signals at each layer (client, DNS, load balancer, app, database, network, host), with the exact command or metric.
+- The likely causes, and one check that tells each apart.
+- Recent changes (deploys, config, certificates, quotas) checked early.
+- Communication: who is told, how often, what the status page says.
+- For a security incident, evidence kept (logs, disk, memory) before anything is wiped.
+- The fix, then prevention: an alert that would have caught it, a test, a runbook, a blameless review.
+- What you check next when the first guess is wrong.
+
+**Concept** (CS Fundamentals, Linux & Networking, Cloud, Kubernetes, Observability, CI/CD & IaC, Security, AI / LLM, AI Security, Secure Code Review, Learning, Other)
+
+- What it is in one sentence, then how it works underneath.
+- Defaults and limits with their source and version.
+- When to use it and when not, with the alternative named.
+- What breaks at scale, under failure, with misconfiguration and with an attacker.
+- The common misconceptions, each with the correct version.
+- The security angle: what an attacker does with it or against it, and the control.
+- A concrete example (config, command or code) that can be run, with a language on every fence.
+- How to verify it works: a command, a metric or a test.
+
+**Coding**
+
+- Inputs at the limits: empty, one element, two elements, all the same, already sorted, reverse sorted.
+- Duplicates, negative numbers, zero, and the largest and smallest values the constraints allow.
+- Overflow past 32 or 64 bits, and the language's integer behaviour.
+- Invalid input: what the constraints allow, and what the code does with it.
+- Every code path traced by hand on the examples and on one edge case, with the output stated.
+- Time and space complexity proven (what each loop does and why it ends), and the brute force for contrast.
+- The code runs as written in the stated language: names, imports, the ends of every range.
+- A short "How to explain it" subsection in The answer, in place of The spoken answer.
+
+**People** (Behavioral, HR, Customer Scenario)
+
+- STAR shape (situation, task, action, result), with the result measured.
+- Your own actions, said with "I", not only the team's.
+- The conflict, mistake or trade-off told honestly, with what you learned and changed.
+- A second example ready, and a version for a failure.
+- No confidential names, numbers or blame.
+- The company's values or the role's needs tied in, briefly.
+
+### When to stop and ask for an Opus review
+
+Stop, don't push, and tell the owner the answer "needs an Opus review", saying why, when any of these is true:
+
+1. A fact the answer depends on can't be confirmed from a primary source, and the answer would be wrong or thin without it.
+2. Two primary sources disagree and you can't tell which is current.
+3. The topic changed in the last year (a new release, a deprecation, a new standard) and you aren't sure your sources are the latest.
+4. The question is ambiguous enough that two strong answers would differ, and the bank's wording doesn't settle it.
+5. After two rounds of fixes, the score is still below 20 out of 20, or `audit` still has a FAIL you don't understand.
+6. A diagram still has overlaps after two layout attempts.
+7. You are short on context or time and would have to cut a step.
+
+Push the answer file to meganotes only when it passes; an answer that needs a review stays in your working notes, never on the answers branch, because the lock workflow publishes whatever is there.
+
 ## Before you write
 
 Start from `templates/question-bank-answer.md` in this repository: it has every section in the right format and a ready system diagram to adapt. `node scripts/qb-preview.cjs --list` prints the icon and logo names. QUESTION-BANK.md, "Reuse, don't rebuild", lists what else already exists, so nothing is made twice.
@@ -270,10 +408,27 @@ The owner wants every answer accurate, clearly explained and covering all or mos
 | CS Fundamentals, Linux & Networking, Cloud, Kubernetes, Observability, CI/CD & IaC, Security, AI / LLM | All except Try it yourself when the question is a short definition |
 | Behavioral, HR, Customer Scenario | Ask, Try it yourself, Approach, Answer, Spoken answer, Follow-ups, Mistakes, Key takeaways (no diagram, no self-check unless it tests judgement) |
 
+## Score before you push
+
+Every model fills this in before every push, after `audit` passes. Score each line 0 (missing or wrong), 1 (there but thin) or 2 (complete and checked). **Push only at 20 out of 20.** Anything below goes back to the step named, then the whole sheet is scored again.
+
+| # | Check | Back to |
+| --- | --- | --- |
+| 1 | Every number, default, limit, version and named behaviour has a primary source you opened (`audit` lists them) | Step 3 |
+| 2 | Nothing is from memory alone: no invented benchmark, quote, incident, CVE or ATT&CK id | Step 3 |
+| 3 | The answer covers the coverage list for its round ("Accuracy and coverage review") | Step 2 |
+| 4 | Every line of the round's edge-case list is covered or explained | Step 5 |
+| 5 | Each section does its own job, opens with its point, and agrees with the others (spoken answer, takeaways, self-check, follow-ups) | Step 4 |
+| 6 | Specific to this question: no sentence would fit any other question; no filler | Step 4 |
+| 7 | At least two real trade-offs, each with what it gives and costs | Step 2 |
+| 8 | Self-check questions test applying, edge cases or trade-offs; each has one right option and plausible wrong ones with a Why | Step 4 |
+| 9 | Diagrams (where the round needs them) rendered, looked at, no overlaps, every edge labelled | Step 6 |
+| 10 | Readable on a phone, plain English, no em-dashes, the bank's exact wording for the question and related questions (`audit` passes) | Step 7 |
+
 ## Before you push
 
-1. `node scripts/question-bank.cjs answers --from <folder>` passes (it checks ids, sections, follow-ups, self-check format and diagrams).
+1. `node scripts/question-bank.cjs answers --from <folder>` passes (it checks ids, sections, follow-ups, self-check format and diagrams), and `node scripts/question-bank.cjs audit <id> --from <folder>` has no FAIL, with every warning fixed or explained.
 2. `node scripts/qb-preview.cjs <answer.md>` renders every diagram without overlaps.
 3. `node scripts/question-bank.cjs preview <id> --site html` (after a site build) writes a page you can open in a browser to see the answer exactly as the site draws it, in light and dark.
 4. Read the whole answer once more for: invented numbers, generic sentences, em-dashes, wrong related-question wording, a self-check question that only tests memory.
-5. The accuracy and coverage review above is done, and any claim you could not check is dropped or listed as unchecked. Never skip it to save tokens or time, whatever model you are; QUESTION-BANK.md "Quality safeguards" lists the shortcuts that are not allowed.
+5. The score sheet above is 20 out of 20, and the accuracy and coverage review above is done, and any claim you could not check is dropped or listed as unchecked. Never skip it to save tokens or time, whatever model you are; QUESTION-BANK.md "Quality safeguards" lists the shortcuts that are not allowed.

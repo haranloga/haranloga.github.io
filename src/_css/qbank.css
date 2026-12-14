@@ -57,8 +57,11 @@
 .qb-sort select { height: 34px; padding: 0 0.7rem; font: inherit; font-size: var(--fs-sm); color: var(--fg); background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius-pill); cursor: pointer; }
 
 .qb-chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elev); font-size: var(--fs-xs); color: var(--fg-muted); white-space: nowrap; }
-button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
-.qb-chip[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+/* Hover only where a real pointer hovers: a touch screen keeps :hover on the last tapped chip. */
+@media (hover: hover) { button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); } }
+/* The selected chip must out-rank the hover rule (button.qb-chip:hover is more specific than
+   .qb-chip[aria-pressed]), or a hovered or just-tapped selected chip turns white text on white. */
+.qb-chip[aria-pressed="true"], button.qb-chip[aria-pressed="true"]:hover, button.qb-chip[aria-pressed="true"]:focus { color: var(--bg); background: var(--fg); border-color: var(--fg); }
 .qb-chip--filter { padding: 0.3rem 0.75rem; font-size: var(--fs-sm); }
 .qb-chip__n { font-size: var(--fs-2xs); opacity: 0.7; font-variant-numeric: tabular-nums; }
 .qb-chip--co { background: var(--bg); }

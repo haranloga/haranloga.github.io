@@ -256,7 +256,35 @@ The illustrated icons live in `scripts/qb-icons.cjs`; `graph`, `vector`, `functi
 
 **Adding a logo.** Install the `simple-icons` npm package in a scratch folder outside the repository, then `node scripts/qb-logos.cjs <that folder>/node_modules/simple-icons kafka=siApachekafka redis=siRedis flink=siApacheflink <name>=<siExport>` rewrites `scripts/qb-logos.json` with the old and new logos (list every logo you want to keep). Check the brand's own guidelines link in the file first.
 
-**Cloud provider icons.** None are in the repository, because the generic icons cover every answer so far. If one is ever needed, these allow use in architecture diagrams: AWS Architecture Icons ("We allow customers and partners to use these toolkits and assets to create architecture diagrams"), Azure architecture icons (allowed in diagrams, training and documentation, but not cropped, flipped, rotated or distorted, and not for your own product) and Google Cloud's official icons (offered for architecture diagrams). Download them from the provider's own page, keep their notice beside them, and never redraw a provider's icon as if it were ours.
+**A cloud service that is not in the list** (a new AWS, Azure or Google Cloud product, or any other). Decide in this order, and stop at the first that works:
+
+1. **A generic icon, with the product's name as the label.** Almost every cloud service is one kind of thing the icons already show. Write `node q 2,1 "SQS" icon=queue sub="order events"`, not a new icon.
+
+   | The service is | Use | For example |
+   | --- | --- | --- |
+   | Functions, serverless | `function` | Lambda, Azure Functions, Cloud Run functions |
+   | Object storage | `storage` | S3, Blob Storage, Cloud Storage |
+   | Queue | `queue` | SQS, Service Bus, Cloud Tasks |
+   | Event stream, pub/sub | `stream` | Kinesis, Event Hubs, Pub/Sub |
+   | Database | `db` | DynamoDB, RDS, Cosmos DB, Spanner, Firestore |
+   | Cache | `cache` | ElastiCache, Azure Cache for Redis, Memorystore |
+   | CDN, edge | `cdn` | CloudFront, Front Door, Cloud CDN |
+   | API gateway | `gateway` | API Gateway, API Management, Apigee |
+   | Load balancer | `lb` | ALB, NLB, Azure Load Balancer, Cloud Load Balancing |
+   | Containers, Kubernetes | `container` | EKS, ECS, AKS, GKE |
+   | Virtual machines | `server` or `servers` | EC2, Azure VMs, Compute Engine |
+   | ML training or serving | `model`, `lab` | SageMaker, Azure ML, Vertex AI |
+   | LLM or agent service | `agent` | Bedrock, Azure OpenAI, Vertex AI agents |
+   | Keys, secrets, identity | `key`, `lock` | KMS, Key Vault, Secret Manager, IAM, Entra ID |
+   | Firewall, WAF | `firewall`, `shield` | AWS WAF, Azure Firewall, Cloud Armor |
+   | Monitoring, logs | `dashboard`, `log`, `alert` | CloudWatch, Azure Monitor, Cloud Logging |
+   | Data warehouse | `layers` or `db` | Redshift, Synapse, BigQuery |
+   | DNS | `dns` | Route 53, Azure DNS, Cloud DNS |
+
+2. **A new generic icon**, when the service is a kind of thing no icon shows yet (for example a quantum computer, or a satellite link). Draw it in `scripts/qb-icons.cjs` in the same style ("Adding an icon"), name it after the kind of thing, not the product, and add it to the tables above.
+3. **The provider's own official icon**, only when the answer is about that cloud and the reader should recognise its icons (a Cloud round, or an "on AWS" design). Take the SVG unchanged from the provider's official architecture icon pack: AWS Architecture Icons ("We allow customers and partners to use these toolkits and assets to create architecture diagrams"), Azure architecture icons (allowed in diagrams, training and documentation, but not cropped, flipped, rotated or distorted, and not for your own product) or Google Cloud's official icons (offered for architecture diagrams). Record each one in the logos file with its source link and the provider's terms, and draw it as a logo (`logo=`), never recoloured. The diagram renderer takes Simple Icons paths today, so the first official icon also needs `scripts/qb-diagram.cjs` to draw a whole SVG as given (keep its colours; strip any script or link). None are in the repository yet.
+
+Never draw a provider's icon ourselves or alter one to fit: either use a generic icon or the official one as it is.
 
 A mistake in a diagram stops `answers` and `build` with the file and line, and an unknown icon or logo lists the known names. To look at the diagrams before pushing, run `node scripts/qb-preview.cjs <answer.md>`: it writes one SVG per diagram and an HTML page showing them to `private/question-bank/preview/` (git-ignored). Turn an SVG into a PNG with `cairosvg` (`pip install cairosvg`) to look at it without a browser. Fix overlapping labels and crossing lines by moving nodes (decimal rows and columns help), shortening `sub=` text, moving a group's label, or dropping an edge in favour of a `note`.
 

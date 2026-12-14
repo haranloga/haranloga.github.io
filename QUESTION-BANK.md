@@ -18,6 +18,7 @@ The owner asked for all of this in a chat on Dec 14, 2026, and asked that it be 
 10. **Going live.** The owner looked at a preview before the first redesign went live, then asked to put it live. Changes go live by pushing to `main` once the checks pass (see "Putting a change live"); the owner never runs commands.
 11. **Ask AI about a diagram, and put the answer on it.** Every diagram has an Ask AI button that sends the diagram as text (its boxes, groups, arrows and notes), so the AI explains what the diagram really shows. Picked sentences of the answer go onto the diagram as a note ("Add to diagram"), which can be moved anywhere with the Move tool, rubbed out, undone, and is saved, encrypted and synced like any drawing.
 12. **Never trade accuracy for tokens or speed.** Saving tokens means reusing icons, templates and scripts, never skipping a check. See "Quality safeguards".
+13. **Answered questions first, every control works.** In every round, questions with a full answer come first, starred ones next, then the rest in the chosen sort order (see "The round list"). The status filters include **Answered**, and answered cards carry a clear "✓ Answered" badge. The Sort menu offers only orders that change the list in that round.
 
 ## Start here
 
@@ -156,6 +157,18 @@ Score (higher first), in `analyse`:
 - a bonus when the wording fits the round (`TOPIC`), and for knowledge rounds a small bonus for explain/what/why questions and a penalty for build tasks filed there (`CONCEPT_ROUNDS`).
 
 In the AI engineer section, and in the ML System Design and AI / LLM rounds, AI questions come first. Behavioural-sounding questions in technical rounds are moved to Behavioral (`BEHAV_RE`).
+
+## The round list
+
+`drawRound` in `src/qbank.js` draws one round: role chips, status filters, Sort, search and the cards.
+
+- **Order:** a question with a full answer first, then starred ones, then the Sort choice (`SORT_BY`: Best first, To do first, Most companies, Asked most recently, Hardest first). Starring a card does not move it until the list is drawn again, so it does not jump under your finger.
+- **Sort menu:** an order that would not change this round (for example no question has a date or a difficulty, as in most security rounds) is left out, so every choice does something. Best first and To do first are always there. A saved choice the round lacks shows Best first and is kept for the next round (`qb-prefs`).
+- **Status filters:** All, To do, Practised, Nailed, Starred and Answered. Starred and Answered show how many there are for the role on screen.
+- **Numbers:** `#n` is the rank in the round's top list, or in the role's list when a role is picked, so it stays the same when answered or starred questions move up.
+- **Answered cards:** a "✓ Answered" badge right after the number, a green edge (practised and nailed colours win), and a Read answer button.
+
+Test without a browser by giving the jsdom harness the whole bank (the preview page holds only one question): QUESTION-BANK.md's recipes plus a page built from `pageData`, then switch every Sort option, status filter and role chip and check the order.
 
 ## Practising coding questions
 

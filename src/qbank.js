@@ -33,8 +33,8 @@
     };
     const STATE_KEY = "qb:state";
     const PREF_KEY = "qb-prefs";
-    const SORTS = [["best", "Best first"], ["companies", "Most companies"], ["recent", "Asked most recently"], ["hard", "Hardest first"]];
-    const STATUS = [["all", "All"], ["todo", "To do"], ["practised", "Practised"], ["nailed", "Nailed"], ["starred", "Starred"]];
+    const SORTS = [["best", "Best first"], ["todo", "To do first"], ["companies", "Most companies"], ["recent", "Asked most recently"], ["hard", "Hardest first"]];
+    const STATUS = [["all", "All"], ["todo", "To do"], ["practised", "Practised"], ["nailed", "Nailed"], ["starred", "Starred"], ["answered", "Answered"]];
     const DIFF = { Easy: 1, Medium: 2, Hard: 3 };
     const PROMPT = "Update the interview question bank on haranloga.github.io by following QUESTION-BANK.md";
 
@@ -163,6 +163,14 @@
             return (e && +e[0]) || 0;
         }
         const starred = (id) => !!(state.p[id] && state.p[id][2]);
+        // Orders for the Sort menu of a round. To do first: not marked, then practised, then nailed.
+        const SORT_BY = {
+            best: (a, b) => a.pos - b.pos,
+            todo: (a, b) => statusOf(a) - statusOf(b) || a.pos - b.pos,
+            companies: (a, b) => b.n - a.n || a.pos - b.pos,
+            recent: (a, b) => String(b.asked).localeCompare(String(a.asked)) || a.pos - b.pos,
+            hard: (a, b) => (DIFF[b.diff] || 0) - (DIFF[a.diff] || 0) || a.pos - b.pos,
+        };
         function setStatus(q, s, star) {
             const cur = state.p[q.pid] || [0, 0, 0], now = Date.now();
             state.p[q.pid] = [s == null ? +cur[0] || 0 : s, now, star == null ? (cur[2] ? 1 : 0) : (star ? 1 : 0), s == null ? markedAt(cur) : now];
@@ -344,13 +352,13 @@
             const kind = KIND[q.kind];
             const top = h("div", { class: "qb-q__top" },
                 num ? h("span", { class: "qb-rank", title: view.role ? "Rank among " + view.role + " questions in " + q.round : "Rank in " + q.round, text: "#" + num }) : null,
+                q.ans ? h("span", { class: "qb-badge qb-badge--ans", title: "Has a full answer: approach, answer, what to say, follow-ups" + (q.ans.d ? " and diagrams" : ""), text: "✓ Answered" }) : null,
                 q.pick ? h("span", { class: "qb-badge qb-badge--pick", title: "Not in the round's top list, picked as one of the best for these roles", text: "Role pick" }) : null,
                 showRound ? h("a", { class: "qb-badge qb-badge--round", href: "#r=" + q.sec + "/" + slug(q.round), text: q.round }) : null,
                 h("span", { class: "qb-badge qb-badge--" + q.kind, title: kind[1], text: kind[0] }),
                 q.diff ? h("span", { class: "qb-badge qb-diff--" + q.diff.toLowerCase(), text: q.diff }) : null,
                 q.ai && q.sec === "main" ? h("span", { class: "qb-badge qb-badge--ai", title: "About AI, LLMs or ML", text: "AI" }) : null,
-                isNew(q) ? h("span", { class: "qb-badge qb-badge--new", text: "New" }) : null,
-                q.ans ? h("span", { class: "qb-badge qb-badge--ans", title: "Has a full answer: approach, answer, what to say, follow-ups" + (q.ans.d ? " and diagrams" : ""), text: "Full answer" }) : null);
+                isNew(q) ? h("span", { class: "qb-badge qb-badge--new", text: "New" }) : null);
 
             const coBox = h("div", { class: "qb-co", hidden: true });
             const meta = h("div", { class: "qb-q__meta" });
@@ -391,7 +399,7 @@
             const read = q.ans ? h("a", { class: "qb-act qb-act--ans", href: qHref(q), title: "Read the full answer" }, "Read answer") : null;
             const src = q.url ? h("a", { class: "qb-act qb-act--src", href: q.url, target: "_blank", rel: "noopener noreferrer", title: "Open where this question came from" }, "Source") : null;
 
-            return h("li", { class: "qb-q" + (s === 2 ? " is-nailed" : s === 1 ? " is-practised" : ""), "data-id": q.id },
+            return h("li", { class: "qb-q" + (s === 2 ? " is-nailed" : s === 1 ? " is-practised" : "") + (q.ans ? " is-answered" : ""), "data-id": q.id },
                 top,
                 h("p", { class: "qb-q__t" }, h("a", { href: qHref(q), title: q.ans ? "Open the full answer" : "Open this question on its own page, with Ask AI and notes", text: q.title })),
                 meta, coBox, roles,
@@ -403,6 +411,8 @@
             li.replaceWith(next);
             const tally = wrap.querySelector("[data-tally]");
             if (tally && tally.__update) tally.__update();
+            const seg = wrap.querySelector(".qb-seg--status");
+            if (seg && seg.__update) seg.__update();
         }
 
         // ── Practise a coding question ─────────────────────────────────────
@@ -1672,12 +1682,17 @@
             }
 
             // Status, new, sort, search
-            const statuses = all.some((q) => q.ans) ? STATUS.concat([["answered", "Has answer"]]) : STATUS;
-            if (view.status === "answered" && statuses === STATUS) view.status = "all";
+            // Sorts that would not change the order here (no dates, no difficulty, every question at as many companies)
+            // are left out, so every choice in the menu does something. A saved choice that this round lacks shows Best first
+            // here and is kept for the next round.
+            const bestOrder = all.slice().sort(SORT_BY.best).map((q) => q.id).join();
+            const sorts = SORTS.filter(([v]) => v === "best" || v === "todo" || all.slice().sort(SORT_BY[v]).map((q) => q.id).join() !== bestOrder);
+            const sortNow = () => (sorts.some((x) => x[0] === view.sort) ? view.sort : "best");
             const seg = h("div", { class: "qb-seg qb-seg--status", role: "group", "aria-label": "Status" },
-                statuses.map(([v, l]) => h("button", { type: "button", "data-st": v, "aria-pressed": String(view.status === v), onclick: () => { view.status = v; seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.st === v))); list(); } }, l)));
+                STATUS.map(([v, l]) => h("button", { type: "button", "data-st": v, "aria-pressed": String(view.status === v), onclick: () => { view.status = v; seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.st === v))); list(); } }, l,
+                    v === "answered" || v === "starred" ? h("span", { class: "qb-seg__n", "data-n": v }) : null)));
             const sort = h("select", { "aria-label": "Sort", onchange: (e) => { view.sort = e.target.value; savePref(); list(); } },
-                SORTS.map(([v, l]) => h("option", { value: v, selected: view.sort === v }, l)));
+                sorts.map(([v, l]) => h("option", { value: v, selected: sortNow() === v }, l)));
             const newBtn = newOn ? h("button", { type: "button", class: "qb-chip qb-chip--filter", "aria-pressed": String(view.onlyNew), onclick: (e) => { view.onlyNew = !view.onlyNew; e.currentTarget.setAttribute("aria-pressed", String(view.onlyNew)); list(); } }, "New this month") : null;
             wrap.appendChild(h("div", { class: "qb-toolbar" }, seg, h("div", { class: "qb-toolbar__r" }, newBtn, h("label", { class: "qb-sort" }, h("span", { class: "sr-only", text: "Sort" }), sort))));
             wrap.appendChild(searchBox("Search this round", view.rq, (v) => { view.rq = v; list(); }));
@@ -1690,31 +1705,34 @@
 
             function list() {
                 const words = wordsOf(view.rq);
-                let shown = all.filter((q) => (view.role ? q.roles.includes(view.role) : !q.pick) && (!view.onlyNew || isNew(q)) && matches(q, words) && (
+                const inView = all.filter((q) => (view.role ? q.roles.includes(view.role) : !q.pick));
+                let shown = inView.filter((q) => (!view.onlyNew || isNew(q)) && matches(q, words) && (
                     view.status === "all" ||
                     (view.status === "todo" && !statusOf(q)) ||
                     (view.status === "practised" && statusOf(q) === 1) ||
                     (view.status === "nailed" && statusOf(q) === 2) ||
                     (view.status === "starred" && starred(q.pid)) ||
                     (view.status === "answered" && !!q.ans)));
-                const by = {
-                    best: (a, b) => a.pos - b.pos,
-                    companies: (a, b) => b.n - a.n || a.pos - b.pos,
-                    recent: (a, b) => String(b.asked).localeCompare(String(a.asked)) || a.pos - b.pos,
-                    hard: (a, b) => (DIFF[b.diff] || 0) - (DIFF[a.diff] || 0) || a.pos - b.pos,
-                }[view.sort] || ((a, b) => a.pos - b.pos);
-                shown = shown.slice().sort(by);
+                // Questions with a full answer first, starred ones next, then the chosen order
+                const by = SORT_BY[sortNow()] || SORT_BY.best;
+                shown = shown.slice().sort((a, b) => (!!b.ans - !!a.ans) || (starred(b.pid) - starred(a.pid)) || by(a, b));
                 ol.textContent = "";
                 // Numbered by the ranking: the round's own, or the role's when a role is picked
-                const byRole = view.role && view.sort === "best" && view.status === "all" && !view.onlyNew && !words.length;
-                add(ol, shown.map((q, i) => card(q, false, byRole ? i + 1 : q.rank)));
+                const roleRank = new Map();
+                if (view.role) inView.slice().sort(SORT_BY.best).forEach((q, i) => roleRank.set(q.id, i + 1));
+                add(ol, shown.map((q) => card(q, false, view.role ? roleRank.get(q.id) : q.rank)));
+                seg.__update = () => seg.querySelectorAll("[data-n]").forEach((el) => {
+                    const n = inView.filter((q) => (el.dataset.n === "answered" ? !!q.ans : starred(q.pid))).length;
+                    el.textContent = n ? fmt(n) : "";
+                });
+                seg.__update();
                 const base = view.role ? all.filter((q) => q.roles.includes(view.role)).length : top.length;
                 const filtered = shown.length !== base;
                 count.textContent = view.role ? (filtered ? "Showing " + fmt(shown.length) + " of the " : "The ") + fmt(base) + " best " + view.role + " questions in this round" : filtered ? "Showing " + fmt(shown.length) + " of " + fmt(base) : "";
                 count.hidden = !count.textContent;
                 empty.textContent = "";
                 empty.hidden = !!shown.length;
-                if (!shown.length) add(empty, [h("p", { text: "No question in this round matches these filters." }), h("button", { type: "button", class: "btn btn-ghost", onclick: () => { view.role = ""; view.status = "all"; view.onlyNew = false; view.rq = ""; draw(); } }, "Show every question")]);
+                if (!shown.length) add(empty, [h("p", { text: view.status === "answered" && !words.length && !view.onlyNew ? "No question in this round has a full answer yet. Copy a question's link and ask Claude to write one." : "No question in this round matches these filters." }), h("button", { type: "button", class: "btn btn-ghost", onclick: () => { view.role = ""; view.status = "all"; view.onlyNew = false; view.rq = ""; draw(); } }, "Show every question")]);
             }
             list();
         }

@@ -13,6 +13,8 @@
 .qb-seg { display: inline-flex; flex-wrap: wrap; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elev); }
 .qb-seg button { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 32px; padding: 0 0.85rem; border: 0; border-radius: var(--radius-pill); background: none; font-size: var(--fs-sm); color: var(--fg-muted); white-space: nowrap; }
 .qb-seg button:hover { color: var(--fg); }
+.qb-seg__n { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.qb-seg__n:empty { display: none; }
 .qb-seg button[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border-strong); }
 .qb-seg__n { font-size: var(--fs-2xs); color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
 
@@ -142,7 +144,9 @@ button.qb-chip:hover { color: var(--fg); border-color: var(--border-strong); }
 @media (prefers-reduced-motion: reduce) { .qb-round { transition: none; } .qb-round:hover { transform: none; } }
 
 /* ── Full answers (#a=<section>/<id>) ───────────────────────────────────────── */
-.qb-badge--ans { background: color-mix(in oklab, var(--success) 15%, transparent); color: var(--success); }
+.qb-badge--ans { background: var(--success); color: var(--bg); font-weight: 700; }
+.qb-q.is-answered { border-color: color-mix(in oklab, var(--success) 40%, var(--border)); }
+.qb-q.is-answered:not(.is-practised):not(.is-nailed) { border-left-color: var(--success); }
 .qb-act--ans { color: var(--success) !important; border-color: color-mix(in oklab, var(--success) 45%, var(--border)); font-weight: 600; }
 .qb-act--ans:hover { background: color-mix(in oklab, var(--success) 10%, var(--bg)); }
 .qb-q__t a { color: inherit; }

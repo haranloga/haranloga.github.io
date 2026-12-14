@@ -1,0 +1,107 @@
+name: Lock question bank
+
+# Locks /locked/questions/ on GitHub, so nobody has to run fetch and build by hand.
+# It reads the question bank and the full answers from the private meganotes repo,
+# locks the page with the library password, commits src/locked/questions to main
+# when it changed, and starts the deploy. QUESTION-BANK.md "Locking on GitHub"
+# says which two secrets it needs.
+#
+# Runs when the ledger, the answers list or the scripts change on main, and from
+# the Actions tab (Run workflow). Never on pull requests: the secrets stay out of
+# code that isn't on main.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "question-bank/**"
+      - "scripts/question-bank.cjs"
+      - "scripts/qb-answers.cjs"
+      - "scripts/qb-diagram.cjs"
+      - ".github/workflows/lock-question-bank.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: lock-question-bank
+  cancel-in-progress: false
+
+permissions:
+  contents: write # commit the locked page
+  actions: write # start the deploy (a push made with this token starts no workflow)
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      # Without the secrets a push only warns (the page stays as it is); Run workflow fails, so it's noticed
+      - name: Check the secrets are set
+        id: secrets
+        env:
+          QB_PASSWORD: ${{ secrets.QB_PASSWORD }}
+          MEGANOTES_TOKEN: ${{ secrets.MEGANOTES_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$QB_PASSWORD" ] || missing="$missing QB_PASSWORD"
+          [ -n "$MEGANOTES_TOKEN" ] || missing="$missing MEGANOTES_TOKEN"
+          if [ -z "$missing" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          msg="Add the repository secret(s)$missing in Settings > Secrets and variables > Actions. QUESTION-BANK.md 'Locking on GitHub' has the steps."
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then echo "::error::$msg"; exit 1; fi
+          echo "::warning::Question bank not locked. $msg"
+
+      # The same blargh as the deploy (its Markdown parser renders the answers)
+      - name: Install blargh
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          pkg=$(grep -o '@mariozechner/blargh@[0-9][0-9.]*' .github/workflows/deploy.yml | head -n 1)
+          npm install -g "$pkg"
+
+      - name: Fetch the bank and the answers from meganotes
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.MEGANOTES_TOKEN }}
+        run: node scripts/question-bank.cjs fetch
+
+      - name: Lock the page
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          QB_PASSWORD: ${{ secrets.QB_PASSWORD }}
+        run: |
+          umask 077
+          pw="$RUNNER_TEMP/qb-password"
+          trap 'rm -f "$pw"' EXIT
+          printf '%s' "$QB_PASSWORD" > "$pw"
+          node scripts/question-bank.cjs build --password-file "$pw" --skip-unchanged
+
+      - name: Commit and deploy
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- src/locked/questions)" ]; then
+            echo "The locked page is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/locked/questions
+          git commit -m "Question bank: lock the page (automatic)"
+          pushed=""
+          for i in 1 2 3 4; do
+            if git pull --rebase origin main && git push origin HEAD:main; then pushed=1; break; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 5))
+          done
+          [ -n "$pushed" ] || { echo "::error::Could not push the locked page to main."; exit 1; }
+          gh workflow run deploy.yml --ref main

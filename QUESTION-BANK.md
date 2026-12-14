@@ -101,7 +101,7 @@ The owner points at a question by its link (`/locked/questions/#q=<id>`, or the 
 1. `node scripts/question-bank.cjs find "<words from the question>"` gives the id, round and full wording if only the words are known.
 2. Read `question-bank/answers.json`. **An id already listed there has an answer: change it only when the owner asks for that question by id or link.** Never rewrite an answer as part of another task or a monthly update.
 3. Write or edit `question-bank-answers/<id>.md` in meganotes (on the branch the session may push to), then `node scripts/question-bank.cjs answers --from <that folder>` checks every file and records it in `answers.json`.
-4. Push meganotes, commit `question-bank/answers.json` here, and give the owner the lock steps from "Monthly update" (`fetch` brings the answers down, `build` locks them in).
+4. Push meganotes, then commit `question-bank/answers.json` here and push it to `main`. That push starts the "Lock question bank" workflow, which fetches the answers and locks them in (see "Locking on GitHub"). Give the owner no commands to run.
 
 A question for a custom role, added later from a real interview, gets an id the same way once it is in the bank (`update`), and its answer is written as above.
 
@@ -181,7 +181,7 @@ Run from the repository root.
 - `update` ranks everything again and writes the ledger: new questions that rank inside a round's top 100 come in (at most 25 a round a month), and new role picks fill roles that have fewer than 30. Run it with `--dry-run` first to see the counts.
 - `review` writes `private/question-bank/review.md`: every question on the page by round, with its id. Read it to find repeats and misfiled questions.
 - `same A B` records that A is another wording of B, `move` files a question under another round, `drop` takes one off the page. Each is saved in `question-bank/review.json` and holds every month after. Run `update` after `same` so the ledger records it.
-- `build` writes the encrypted page. It needs the library password file, which exists only on the owner's computer, and refuses any password that does not open the library.
+- `build` writes the encrypted page. It needs the library password file, and refuses any password that does not open the library. `--skip-unchanged` leaves the page alone when its questions and answers are the same as last time (the build date and the backup's name don't count), so the workflow makes no empty commits.
 
 ## Monthly update
 
@@ -194,8 +194,25 @@ The owner updates the question banks in meganotes, then asks: "Update the interv
    **Quality bar for new questions.** Every question that comes in must be worth knowing for a real interview: one that companies actually ask (or a clear, well-known variant of one), specific enough to answer, and not already on the page in other words, in any round or section. `drop` anything that is a fragment, a heading, a quiz or trivia item, a vague prompt ("tell me about Kubernetes"), a company-internal detail, or a near copy of an existing question; merge near copies with `same` so they share one mark. Fewer good questions beat a full round: leave a round short rather than pad it.
 
    Never change or replace a question that already has a full answer (`question-bank/answers.json`) during an update.
-4. Commit `question-bank/` and push. This holds only ids, so it is safe anywhere.
-5. The page itself has to be locked with the library password. In a cloud session that has no `private/courses.password.txt`, stop here and tell the owner to run the steps below on their computer. Do not ask them for the password.
+4. Commit `question-bank/` and push to `main`. This holds only ids, so it is safe anywhere.
+5. The push starts the "Lock question bank" workflow, which locks the page and deploys it (see "Locking on GitHub"). Check that the run succeeded. Never ask the owner for the password, and don't give them commands to run unless the workflow can't run.
+
+## Locking on GitHub
+
+`.github/workflows/lock-question-bank.yml` does the locking, so nobody runs `fetch` and `build` by hand. It runs on every push to `main` that changes `question-bank/` or the question bank scripts, and from the Actions tab (**Lock question bank**, **Run workflow**). It fetches the bank and the answers from meganotes, runs `build --skip-unchanged`, commits `src/locked/questions` to `main` when it changed and starts the deploy. It never runs for pull requests, and it commits nothing else.
+
+It needs two repository secrets, which only the owner adds (Settings, Secrets and variables, Actions, New repository secret). Never ask for either in a chat, and never print them.
+
+| Secret | What it is |
+| --- | --- |
+| `QB_PASSWORD` | The library password, exactly as in `private/courses.password.txt` |
+| `MEGANOTES_TOKEN` | A fine-grained personal access token: owner `haranloga`, only the repository `meganotes`, Repository permissions, Contents: Read-only. It reads the backups release and the answers. |
+
+The password is written to a file in the runner's temporary folder with owner-only permissions and deleted at the end of the step; GitHub also hides secret values in the logs. When a run fails with "That password does not open the library", the secret is out of date (after a password rotation, for instance). When `fetch` fails, the token has expired or lost access to meganotes: make a new one and replace the secret.
+
+The workflow only locks the question bank. Notebooks and books (`protect.cjs`) are still locked on the owner's computer, because their sources live only in `private/`.
+
+### By hand, if the workflow can't run
 
 On the owner's computer, in the repository:
 
@@ -217,5 +234,5 @@ One command per line, so the steps work in Windows PowerShell 5 too (it does not
 - **Fields in the bank change** (meganotes renames `tag`, `askedBy` and so on): adapt `stateFromBackup`, `kindOf`, `askedLabel` and `analyse` in the script. The ids come from the question text, so the ledger stays valid.
 - **A new round appears**: add it to `ROUND_ORDER` (and `AI_ROUND_ORDER`) where the owner wants it. A round not listed is still shown, after the listed ones.
 - **The key function changes**: every id changes, so the ledger no longer matches. Don't change `keyOf` or `normText`; if you must, map old ids to new ones in the same commit.
-- **The library password is rotated**: `scripts/rotate-password.cjs` re-encrypts this page with the others.
+- **The library password is rotated**: `scripts/rotate-password.cjs` re-encrypts this page with the others. Update the `QB_PASSWORD` secret too, or the workflow stops with "That password does not open the library".
 - **Progress** (practised, nailed, starred) is kept in the reader's browser under `qb:state`, by id, and goes with backup and sync like other notes. It survives updates because ids don't change, and it is shared across sections and rounds by the progress id.

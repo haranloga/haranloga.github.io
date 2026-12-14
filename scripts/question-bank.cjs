@@ -15,6 +15,7 @@
 //   node scripts/question-bank.cjs status                counts per round, from the ledger
 //   node scripts/question-bank.cjs answers [--from <dir>]   check full answer files, record their ids in question-bank/answers.json
 //   node scripts/question-bank.cjs build --password-file private/courses.password.txt   lock the page (with the full answers)
+//        add --skip-unchanged to leave the page alone when its questions and answers are the same (the GitHub workflow does)
 //
 // Nothing readable goes into git: the ledger (question-bank/ledger.json) holds
 // only ids (a hash of each question's normalised text), rounds, months and
@@ -834,6 +835,17 @@ function pageAnswers() {
     return out;
 }
 
+// Does the locked page at file already hold data (apart from the build date and the backup's name)?
+function sameAsPage(file, data, key) {
+    try {
+        const m = fs.readFileSync(file, "utf8").match(/data-locked-payload>([^<]*)</);
+        const html = decrypt(JSON.parse(m[1]), key);
+        const a = html.indexOf("data-qbank>"), b = html.indexOf("</script>", a);
+        const old = JSON.parse(html.slice(a + "data-qbank>".length, b));
+        const strip = (o) => JSON.stringify(Object.assign({}, o, { built: 0, source: 0 }));
+        return strip(old) === strip(data);
+    } catch (e) { return false; }
+}
 async function buildCmd() {
     const bank = loadBank(), led = loadLedger();
     if (!led.runs.length) die("The ledger is empty. Run update first.");
@@ -847,6 +859,13 @@ async function buildCmd() {
     data.answers = pageAnswers();
     const html = `<script type="application/json" data-qbank>${jsonTag(data)}</script>\n<p data-library-fallback>Loading the question bank...</p>`;
     const outDir = opt("out") ? path.resolve(opt("out")) : PAGE_DIR;
+    // --skip-unchanged (used by the GitHub workflow): leave the page alone when it already holds the same
+    // questions and answers. Each lock uses a fresh iv, so without this every run would make a new commit.
+    // The build date and the backup's name change every day and are not compared.
+    if (flag("skip-unchanged") && sameAsPage(path.join(outDir, "index.html"), data, key)) {
+        console.log("Question bank: the locked page already holds these questions and answers. Nothing written.");
+        return;
+    }
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(path.join(outDir, "meta.json"), JSON.stringify({ title: "Question bank - Araharan Loganayagam", description: "A password-protected page." }, null, 4) + "\n");
     fs.writeFileSync(path.join(outDir, "index.html"), pageHtml(encrypt(html, key, salt)));

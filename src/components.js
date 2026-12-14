@@ -1528,6 +1528,9 @@ const LS = (() => {
                     const was = cache.get(k);
                     cache.set(k, v == null ? null : v); stamp.set(k, e.t);
                     if (loud && (was === undefined ? null : was) !== (v == null ? null : v)) fire(k, v == null ? null : v);
+                    // Other open pages (a library left open in another tab or the app) hear about it too: without this
+                    // a tick saved while the database was changing hands reached the database but never their screen
+                    if (mode === "sqlite") announce(k, v == null ? null : v, e.t);
                     dirty.set(k, { k, v: v == null ? null : v, t: e.t, after: () => { if (e.l && raw.get(k) === v) raw.del(k); } });
                 } else done.push(() => { if (e.l && raw.get(k) === v) raw.del(k); jclear(k, e.t); });
             } else if (DATA.test(name)) {
@@ -1601,6 +1604,13 @@ const LS = (() => {
     }
     document.addEventListener("prerenderingchange", () => { refresh(); });
     addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
+    // Shown again after being in the background: a tab or the installed app can miss messages from other pages there
+    let shownAt = 0;
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible" || document.prerendering || mode !== "sqlite" || Date.now() - shownAt < 3000) return;
+        shownAt = Date.now();
+        refresh();
+    });
     // Shown again after a while in the background (a phone or tablet can pause a tab or the installed app without
     // telling it): read the database again, so progress made in another tab shows here too
     let hiddenAt = 0;

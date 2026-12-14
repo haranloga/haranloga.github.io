@@ -19,6 +19,8 @@ on:
       - "scripts/question-bank.cjs"
       - "scripts/qb-answers.cjs"
       - "scripts/qb-diagram.cjs"
+      - "scripts/qb-icons.cjs"
+      - "scripts/qb-logos.json"
       - ".github/workflows/lock-question-bank.yml"
   workflow_dispatch:
 

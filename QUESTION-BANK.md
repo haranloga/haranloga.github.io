@@ -390,7 +390,7 @@ Only when the owner has said to (for example "Put it live"). On the work branch:
 
 1. Run `node scripts/check-code-blocks.cjs` and recipe 1, then commit and push the branch. The **Check** workflow builds the site the same way the deploy does; wait for it to pass (`gh api "repos/haranloga/haranloga.github.io/actions/runs?per_page=5" --jq '.workflow_runs[] | [.name,.head_sha[0:7],.status,.conclusion] | @tsv'`).
 2. `git fetch origin main` and merge it if it moved (another session may be working on the site), push again, and wait for Check again.
-3. Fast-forward main: `git push origin <branch>:main`. **Build and Deploy** publishes the site. When the push touches `question-bank/` or the question bank scripts (`qb-*.cjs`, `question-bank.cjs`), **Lock question bank** also runs: it fetches the answers, rebuilds and encrypts the page, commits `src/locked/questions`, and that commit deploys again. Its log says how many full answers it built ("9 full answers").
+3. Fast-forward main: `git push origin <branch>:main`. **Build and Deploy** publishes the site. When the push touches `question-bank/`, `scripts/question-bank.cjs`, `qb-answers.cjs`, `qb-diagram.cjs`, `qb-icons.cjs`, `qb-logos.json` or the workflow itself, **Lock question bank** also runs: it fetches the answers, rebuilds and encrypts the page, commits `src/locked/questions`, and that commit deploys again. Its log says how many full answers it built ("9 full answers").
 4. No cache step is needed: `qbank.js` and the CSS are loaded with a version hash, and open pages offer Reload.
 
 An answer file change goes to meganotes first (branch `claude/project-thread-wjtjm2`, see "Where answers live"), then `answers --from` records it here, then the steps above.

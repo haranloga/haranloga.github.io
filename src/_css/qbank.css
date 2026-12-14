@@ -181,7 +181,7 @@
 .qa-tool--test[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
 
 /* The parts of an answer: each has its own colour, icon and look, in light and dark */
-.qa-body { display: grid; gap: 1.05rem; margin-top: 0.9rem; }
+.qa-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.05rem; margin-top: 0.9rem; } /* minmax(0): a section with overflow: clip would otherwise grow to its widest diagram and widen the phone page */
 .qa-sec--ask, .qa-toc__a--ask { --qa-c: #2563eb; }
 .qa-sec--try, .qa-toc__a--try { --qa-c: #db2777; }
 .qa-sec--approach, .qa-toc__a--approach { --qa-c: #7c3aed; }
@@ -208,7 +208,7 @@
 [data-theme="dark"] .qa-sec--more, [data-theme="dark"] .qa-toc__a--more { --qa-c: #94a3b8; }
 .qa-toc__a::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--qa-c, var(--fg-subtle)); }
 
-.qa-sec { --qa-c: var(--fg-subtle); --qa-tint: color-mix(in oklab, var(--qa-c) 9%, var(--bg)); border: 1px solid color-mix(in oklab, var(--qa-c) 30%, var(--border)); border-radius: var(--radius); background: color-mix(in oklab, var(--qa-c) 2.5%, var(--bg)); scroll-margin-top: calc(var(--qa-top) + 64px); overflow: hidden; overflow: clip; } /* clip, not hidden: a sticky bar inside (an AI note being edited) sticks to the screen */
+.qa-sec { --qa-c: var(--fg-subtle); --qa-tint: color-mix(in oklab, var(--qa-c) 9%, var(--bg)); border: 1px solid color-mix(in oklab, var(--qa-c) 30%, var(--border)); border-radius: var(--radius); background: color-mix(in oklab, var(--qa-c) 2.5%, var(--bg)); scroll-margin-top: calc(var(--qa-top) + 64px); min-width: 0; overflow: hidden; overflow: clip; } /* clip, not hidden: a sticky bar inside (an AI note being edited) sticks to the screen */
 [data-theme="dark"] .qa-sec { --qa-tint: color-mix(in oklab, var(--qa-c) 14%, var(--bg)); background: color-mix(in oklab, var(--qa-c) 4%, var(--bg)); }
 .qa-sec__h { display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1.1rem; cursor: pointer; list-style: none; background: var(--qa-tint); }
 .qa-sec__h::-webkit-details-marker { display: none; }

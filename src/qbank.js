@@ -14,6 +14,14 @@
 // opens a practice view here (#c=<section>/<id>) with the same code editor,
 // AI help and approach notes, from components.js (window.__nc.chapter with the
 // book name "questions"), saved under the question's progress id.
+//
+// Questions with a full answer (scripts/qb-answers.cjs, QUESTION-BANK.md "Full answers")
+// open it at #a=<section>/<id>: how the interviewer asks it, the approach, the answer
+// with its diagrams (full screen with pinch zoom), the spoken answer, follow-ups,
+// related questions, points that score extra and mistakes to avoid. The answer's
+// HTML is made by the build from answer files in the private meganotes repository
+// and locked inside this page, so it is put in as HTML. Highlights, notes and Ask AI
+// work on it, kept per answer (components.js window.__highlights with its own path).
 (function () {
     "use strict";
 
@@ -115,6 +123,10 @@
             const present = new Set(qs[sec].map((q) => q.round));
             rounds[sec] = order.filter((r) => present.has(r)).concat([...present].filter((r) => !order.includes(r)));
         }
+        // Full answers, by progress id (an older id also finds its answer)
+        const ANS = data.answers && typeof data.answers === "object" ? data.answers : {};
+        const okAns = (a) => a && typeof a === "object" && Array.isArray(a.s) && a.s.length ? a : null;
+        for (const sec of Object.keys(qs)) for (const q of qs[sec]) q.ans = okAns(ANS[q.pid]) || okAns(ANS[q.id]) || q.old.map((x) => okAns(ANS[x])).find(Boolean) || null;
         const month = String(data.month || "");
         const runs = Array.isArray(data.runs) ? data.runs : [];
         // On the first run every question is new, so "new" means something only from the second month on
@@ -174,8 +186,16 @@
         };
         const savePref = () => writePref({ sec: view.sec, sort: view.sort });
 
-        // Routes: #s=<sec> (rounds), #t=<sec> (tracking), #r=<sec>/<round slug>, #c=<sec>/<id> (practise a coding question)
+        // Routes: #s=<sec> (rounds), #t=<sec> (tracking), #r=<sec>/<round slug>, #c=<sec>/<id> (practise a coding question),
+        // #a=<sec>/<id> (a full answer; #a=<id> finds it in either section)
         function route() {
+            const a = /^#a=(?:(main|ai)\/)?([0-9a-f]{10})$/.exec(location.hash);
+            if (a) {
+                for (const sec of a[1] ? [a[1]] : [view.sec, view.sec === "main" ? "ai" : "main"]) {
+                    const q = qs[sec].find((x) => x.ans && (x.id === a[2] || x.pid === a[2]));
+                    if (q) return { page: "answer", sec, q };
+                }
+            }
             const c = /^#c=(main|ai)\/([0-9a-f]{10})$/.exec(location.hash);
             if (c) {
                 const q = qs[c[1]].find((x) => x.id === c[2]) || qs[c[1]].find((x) => x.pid === c[2]);
@@ -198,9 +218,12 @@
             ncCache.clear(); // a NeetCode page may have recorded a solve since
             if (rt.page === "practice" && rt.q.nc) { location.replace(rt.q.nc); return; } // the NeetCode page is its home
             if (rt.page === "practice" && practice && practice.q === rt.q && wrap.contains(practice.el)) { practice.marks(); return; }
+            if (rt.page === "answer" && answer && answer.q === rt.q && wrap.contains(answer.el)) { answer.marks(); return; }
             leavePractice();
+            leaveAnswer();
             wrap.textContent = "";
             if (rt.page === "practice") { drawPractice(rt.q); return; }
+            if (rt.page === "answer") { drawAnswer(rt.q); return; }
             if (rt.page === "round") { if (view.at !== rt.round) { view.at = rt.round; view.rq = ""; } drawRound(rt.round); }
             else { drawHome(rt.page); }
         }
@@ -255,7 +278,8 @@
                 h("span", { class: "qb-badge qb-badge--" + q.kind, title: kind[1], text: kind[0] }),
                 q.diff ? h("span", { class: "qb-badge qb-diff--" + q.diff.toLowerCase(), text: q.diff }) : null,
                 q.ai && q.sec === "main" ? h("span", { class: "qb-badge qb-badge--ai", title: "About AI, LLMs or ML", text: "AI" }) : null,
-                isNew(q) ? h("span", { class: "qb-badge qb-badge--new", text: "New" }) : null);
+                isNew(q) ? h("span", { class: "qb-badge qb-badge--new", text: "New" }) : null,
+                q.ans ? h("span", { class: "qb-badge qb-badge--ans", title: "Has a full answer: approach, answer, what to say, follow-ups" + (q.ans.d ? " and diagrams" : ""), text: "Full answer" }) : null);
 
             const coBox = h("div", { class: "qb-co", hidden: true });
             const meta = h("div", { class: "qb-q__meta" });
@@ -293,13 +317,14 @@
                 onclick: () => { if (navigator.clipboard) navigator.clipboard.writeText(q.title).then(() => toast("Question copied"), () => toast("Copy did not work here")); },
             }, "Copy");
             const code = q.code ? practiseLink(q) : null;
+            const read = q.ans ? h("a", { class: "qb-act qb-act--ans", href: "#a=" + q.sec + "/" + q.id, title: "Read the full answer" }, "Read answer") : null;
             const src = q.url ? h("a", { class: "qb-act qb-act--src", href: q.url, target: "_blank", rel: "noopener noreferrer", title: "Open where this question came from" }, "Source") : null;
 
             return h("li", { class: "qb-q" + (s === 2 ? " is-nailed" : s === 1 ? " is-practised" : ""), "data-id": q.id },
                 top,
-                h("p", { class: "qb-q__t", text: q.title }),
+                q.ans ? h("p", { class: "qb-q__t" }, h("a", { href: "#a=" + q.sec + "/" + q.id, text: q.title })) : h("p", { class: "qb-q__t", text: q.title }),
                 meta, coBox, roles,
-                h("div", { class: "qb-q__act" }, code, mark(1, "Practised"), mark(2, "Nailed"), star, copy, src));
+                h("div", { class: "qb-q__act" }, read, code, mark(1, "Practised"), mark(2, "Nailed"), star, copy, src));
         }
         function refreshCard(li, q, showRound, num) {
             if (!li) return;
@@ -370,6 +395,323 @@
             if (k.ce && k.ce.open) k.ce.open(true);
         }
 
+        // ── A full answer ──────────────────────────────────────────────────
+        // Sections fold, the contents bar follows you down the page, follow-ups open one at a time so you can try
+        // them first, and "Test yourself" folds the answers away. Diagrams open full screen with pinch zoom.
+        const SEC_NAME = { ask: "The question", approach: "Approach", answer: "Answer", spoken: "Say it", follow: "Follow-ups", related: "Related", extra: "Extra points", mistakes: "Mistakes" };
+        let answer = null;
+        function leaveAnswer() {
+            if (viewer) viewer.close();
+            try { if (window.speechSynthesis && window.speechSynthesis.speaking) window.speechSynthesis.cancel(); } catch (e) { /* none */ }
+            if (!answer) return;
+            const a = answer;
+            answer = null;
+            a.stop();
+        }
+        const normT = (t) => String(t || "").toLowerCase().replace(/&/g, " and ").replace(/['’]/g, "").replace(/[^a-z0-9+#]+/g, " ").trim();
+        function drawAnswer(q) {
+            const A = q.ans;
+            const stops = [];
+            const sameSec = qs[q.sec].filter((x) => x.ans && !x.pick);
+            const order = (x) => rounds[q.sec].indexOf(x.round) * 10000 + x.pos;
+            sameSec.sort((a, b) => order(a) - order(b));
+            const at = sameSec.indexOf(q), prevA = sameSec[at - 1], nextA = sameSec[at + 1];
+
+            wrap.appendChild(h("nav", { class: "qb-crumbs", "aria-label": "Question bank" },
+                h("a", { href: "#r=" + q.sec + "/" + slug(q.round), text: "← " + q.round }),
+                h("span", { class: "qb-crumbs__pn" },
+                    prevA ? h("a", { href: "#a=" + q.sec + "/" + prevA.id, title: prevA.title, text: "‹ Previous answer" }) : null,
+                    nextA ? h("a", { href: "#a=" + q.sec + "/" + nextA.id, title: nextA.title, text: "Next answer ›" }) : null)));
+
+            const el = h("article", { class: "qa" });
+            // Header: the round, the question, what it takes, your marks
+            const facts = [
+                q.n ? "Asked at " + plural(q.n, "company", "companies") : "",
+                A.tm ? String(A.tm) : "",
+                A.lv ? String(A.lv) : "",
+                q.diff ? q.diff : "",
+            ].filter(Boolean);
+            const marks = h("div", { class: "qa-marks", role: "group", "aria-label": "Your progress" });
+            const fillMarks = () => {
+                const s = statusOf(q);
+                marks.textContent = "";
+                const mark = (val, label) => h("button", { type: "button", class: "qb-act qb-act--" + label.toLowerCase(), "aria-pressed": String(s === val), onclick: () => { setStatus(q, statusOf(q) === val ? 0 : val); fillMarks(); } }, label);
+                add(marks, [mark(1, "Practised"), mark(2, "Nailed"), h("button", {
+                    type: "button", class: "qb-act qb-act--star", "aria-pressed": String(starred(q.pid)), "aria-label": starred(q.pid) ? "Unstar" : "Star", title: starred(q.pid) ? "Unstar" : "Star to come back to it",
+                    onclick: () => { setStatus(q, null, !starred(q.pid)); fillMarks(); },
+                }, "★"), q.code ? practiseLink(q) : null,
+                q.url ? h("a", { class: "qb-act qb-act--src", href: q.url, target: "_blank", rel: "noopener noreferrer", title: "Open where this question came from" }, "Source") : null]);
+                const end = el.querySelector(".qa-end__marks");
+                if (end && end !== marks) end.__fill();
+            };
+            el.appendChild(h("header", { class: "qa-head" },
+                h("p", { class: "qb-kicker" }, h("a", { href: "#r=" + q.sec + "/" + slug(q.round), text: q.round }), " · Full answer"),
+                h("h1", { class: "qa-title", text: A.q || q.title }),
+                facts.length ? h("p", { class: "qa-facts" }, facts.map((f) => h("span", { text: f }))) : null,
+                marks));
+            fillMarks();
+
+            // Contents and study tools, held at the top while you read
+            const secs = A.s.filter((x) => x && typeof x.h === "string");
+            const toc = h("nav", { class: "qa-toc", "aria-label": "Parts of this answer" });
+            const tocList = h("div", { class: "qa-toc__list" });
+            const allBtn = h("button", { type: "button", class: "qa-tool", title: "Open or fold every part" });
+            const testBtn = h("button", { type: "button", class: "qa-tool qa-tool--test", "aria-pressed": "false", title: "Fold the answers away, try them out loud, then open each part to check" }, "Test yourself");
+            toc.appendChild(tocList);
+            toc.appendChild(h("div", { class: "qa-toc__tools" }, testBtn, allBtn));
+            el.appendChild(toc);
+
+            const body = h("div", { class: "qa-body" });
+            const parts = [];
+            secs.forEach((x, i) => {
+                const k = SEC_NAME[x.k] ? x.k : "more";
+                const id = "qa-" + (k === "more" ? "more-" + i : k);
+                const det = h("details", { class: "qa-sec qa-sec--" + k, id, open: true });
+                const sum = h("summary", { class: "qa-sec__h" },
+                    h("h2", { text: x.t }),
+                    x.c ? h("span", { class: "qa-sec__n", text: String(x.c) }) : null,
+                    k === "spoken" && A.sp ? h("span", { class: "qa-sec__meta", text: "about " + A.sp + " min out loud" }) : null,
+                    h("span", { class: "qa-sec__chev", "aria-hidden": "true" }));
+                const box = h("div", { class: "qa-sec__b prose" });
+                box.innerHTML = x.h; // made by the build from the answer file, locked inside this page
+                det.appendChild(sum);
+                det.appendChild(box);
+                body.appendChild(det);
+                parts.push({ k, id, det, label: SEC_NAME[k] || x.t, count: x.c });
+                if (k === "related") drawRelated(box, A.rel, q);
+                if (k === "spoken") spokenTools(box, sum);
+                if (k === "follow") followTools(box);
+            });
+            el.appendChild(body);
+
+            // Contents chips: jump, opening the part if it is folded
+            parts.forEach((p) => {
+                tocList.appendChild(h("a", { href: "#" + p.id, class: "qa-toc__a qa-toc__a--" + p.k, "data-for": p.id,
+                    onclick: (e) => { e.preventDefault(); p.det.open = true; p.det.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); },
+                }, p.label, p.count && p.k === "follow" ? h("span", { class: "qa-toc__n", text: String(p.count) }) : null));
+            });
+            const dets = () => [...body.querySelectorAll("details")];
+            const allLabel = () => { allBtn.textContent = dets().every((d) => d.open) ? "Fold all" : "Open all"; };
+            allBtn.addEventListener("click", () => { const open = !dets().every((d) => d.open); dets().forEach((d) => { d.open = open; }); allLabel(); });
+            body.addEventListener("toggle", allLabel, true);
+            allLabel();
+            testBtn.addEventListener("click", () => {
+                const on = testBtn.getAttribute("aria-pressed") !== "true";
+                testBtn.setAttribute("aria-pressed", String(on));
+                el.classList.toggle("is-test", on);
+                parts.forEach((p) => { p.det.open = !on || p.k === "ask"; });
+                body.querySelectorAll(".qa-fu").forEach((d) => { d.open = false; });
+                allLabel();
+                if (on) { toast("Answer out loud first, then open each part to check yourself"); if (parts[0].det.scrollIntoView) parts[0].det.scrollIntoView({ block: "start" }); }
+            });
+
+            // The part on screen is lit in the contents bar
+            const tocLinks = [...tocList.querySelectorAll("a")];
+            let io = null;
+            if ("IntersectionObserver" in window) {
+                const seen = new Map();
+                io = new IntersectionObserver((ents) => {
+                    ents.forEach((en) => seen.set(en.target.id, en.isIntersecting ? en.boundingClientRect.top : null));
+                    const vis = [...seen.entries()].filter((e) => e[1] !== null).sort((a, b) => a[1] - b[1])[0];
+                    if (!vis) return;
+                    tocLinks.forEach((a) => {
+                        const on = a.dataset.for === vis[0];
+                        if (on && a.getAttribute("aria-current") !== "true") { a.setAttribute("aria-current", "true"); const l = tocList; if (l.scrollWidth > l.clientWidth) l.scrollTo({ left: a.offsetLeft - 16, behavior: "smooth" }); }
+                        else if (!on) a.removeAttribute("aria-current");
+                    });
+                }, { rootMargin: "-25% 0px -60% 0px" });
+                parts.forEach((p) => io.observe(p.det));
+                stops.push(() => io.disconnect());
+            }
+            // The bar sits under the site header, whatever its height
+            const setTop = () => { const sh = document.querySelector(".site-header"); el.style.setProperty("--qa-top", (sh && getComputedStyle(sh).position === "sticky" ? sh.offsetHeight : 0) + "px"); };
+            setTop();
+            window.addEventListener("resize", setTop);
+            stops.push(() => window.removeEventListener("resize", setTop));
+
+            // End of the answer: mark it, and go on
+            const endMarks = h("div", { class: "qa-end__marks" });
+            endMarks.__fill = () => {
+                const s = statusOf(q);
+                endMarks.textContent = "";
+                const mark = (val, label) => h("button", { type: "button", class: "qb-act qb-act--" + label.toLowerCase(), "aria-pressed": String(s === val), onclick: () => { setStatus(q, statusOf(q) === val ? 0 : val); fillMarks(); endMarks.__fill(); } }, label);
+                add(endMarks, [mark(1, "Practised"), mark(2, "Nailed")]);
+            };
+            endMarks.__fill();
+            el.appendChild(h("footer", { class: "qa-end" },
+                h("p", { class: "qa-end__t", text: "Could you give this answer without looking?" }),
+                endMarks,
+                nextA ? h("a", { class: "qa-next", href: "#a=" + q.sec + "/" + nextA.id }, h("span", { class: "qa-next__k", text: "Next answer · " + nextA.round }), h("span", { class: "qa-next__t", text: nextA.title })) : null,
+                h("p", { class: "qb-note", text: "Select any text to highlight it, add a note or ask the AI about it. Your notes stay with this answer." + (A.u ? " Answer written " + dayName(A.u) + "." : "") })));
+
+            wrap.appendChild(el);
+            // Diagrams: tap for full screen
+            el.querySelectorAll("[data-qd]").forEach((fig) => {
+                const open = () => openDiagram(fig);
+                const btn = fig.querySelector("[data-qd-full]");
+                if (btn) btn.addEventListener("click", open);
+                const svg = fig.querySelector("svg");
+                if (svg) { svg.setAttribute("tabindex", "0"); svg.addEventListener("click", open); svg.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }); }
+            });
+            // Copy buttons on code, term pop-ups, as on the other pages
+            if (window.__enhanceProse) { try { window.__enhanceProse(body); } catch (e) { /* the page still reads */ } }
+            // Highlights, notes and Ask AI, kept per answer
+            let hl = null;
+            if (window.__highlights) { try { hl = window.__highlights(body, { path: "/locked/questions/a/" + q.pid + "/" }); } catch (e) { hl = null; } }
+            stops.push(() => { if (hl && hl.cleanup) { try { hl.cleanup(); } catch (e) { /* gone */ } } });
+            answer = { q, el, marks: () => { fillMarks(); }, stop: () => stops.forEach((f) => f()) };
+        }
+        function drawRelated(box, rel, q) {
+            if (!Array.isArray(rel) || !rel.length) return;
+            const byText = new Map();
+            for (const sec of [q.sec, q.sec === "main" ? "ai" : "main"]) qs[sec].forEach((x) => { const k = normT(x.title); if (!byText.has(k)) byText.set(k, x); });
+            const ul = h("ul", { class: "qa-rel" });
+            rel.forEach((t) => {
+                const x = byText.get(normT(t));
+                if (x && x.pid === q.pid) return;
+                ul.appendChild(h("li", null,
+                    x && x.ans ? h("a", { href: "#a=" + x.sec + "/" + x.id }, h("span", { text: t }), h("span", { class: "qb-badge qb-badge--ans", text: "Full answer" }))
+                        : x ? h("a", { href: "#r=" + x.sec + "/" + slug(x.round), onclick: (e) => { e.preventDefault(); view.rq = t; go("#r=" + x.sec + "/" + slug(x.round)); } }, h("span", { text: t }), h("span", { class: "qa-rel__r", text: x.round }))
+                            : h("span", { text: t })));
+            });
+            box.prepend(ul);
+        }
+        function spokenTools(box, sum) {
+            const text = () => box.innerText.replace(/\s+\n/g, "\n").trim();
+            const tools = h("div", { class: "qa-say" });
+            tools.appendChild(h("button", { type: "button", class: "qb-act", onclick: () => { if (navigator.clipboard) navigator.clipboard.writeText(text()).then(() => toast("Copied"), () => toast("Copy did not work here")); } }, "Copy"));
+            if ("speechSynthesis" in window && window.SpeechSynthesisUtterance) {
+                const btn = h("button", { type: "button", class: "qb-act", "aria-pressed": "false" }, "Read aloud");
+                btn.addEventListener("click", () => {
+                    const ss = window.speechSynthesis;
+                    if (ss.speaking) { ss.cancel(); btn.setAttribute("aria-pressed", "false"); btn.textContent = "Read aloud"; return; }
+                    const u = new SpeechSynthesisUtterance(text());
+                    u.rate = 1;
+                    u.onend = u.onerror = () => { btn.setAttribute("aria-pressed", "false"); btn.textContent = "Read aloud"; };
+                    ss.speak(u);
+                    btn.setAttribute("aria-pressed", "true");
+                    btn.textContent = "Stop";
+                });
+                tools.appendChild(btn);
+            }
+            box.prepend(tools);
+            sum.addEventListener("click", (e) => { if (e.target.closest(".qa-say")) e.preventDefault(); });
+        }
+        function followTools(box) {
+            const n = box.querySelectorAll(".qa-fu").length;
+            if (n < 2) return;
+            box.prepend(h("p", { class: "qa-fu__hint", text: "Try each one out loud before you open it." }));
+        }
+
+        // Full screen diagram: pinch or wheel to zoom, drag to move, double tap to zoom in or back to fit.
+        // The Back button closes it too.
+        let viewer = null;
+        function openDiagram(fig) {
+            const svg = fig.querySelector("svg");
+            if (!svg || viewer) return;
+            const vb = (svg.getAttribute("viewBox") || "0 0 100 100").split(/\s+/).map(Number);
+            const W = vb[2] || 100, H = vb[3] || 100;
+            const cap = fig.querySelector(".qd-cap span");
+            const stage = h("div", { class: "qd-stage" });
+            const copy = svg.cloneNode(true);
+            copy.removeAttribute("tabindex");
+            copy.setAttribute("width", W);
+            copy.setAttribute("height", H);
+            stage.appendChild(copy);
+            const zoomLbl = h("span", { class: "qd-zoom", "aria-live": "polite" });
+            const box = h("div", { class: "qd-view", role: "dialog", "aria-modal": "true", "aria-label": (cap && cap.textContent) || "Diagram" },
+                h("div", { class: "qd-view__bar" },
+                    h("span", { class: "qd-view__t", text: (cap && cap.textContent) || "Diagram" }),
+                    h("button", { type: "button", class: "qd-btn", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.4) }, "−"),
+                    zoomLbl,
+                    h("button", { type: "button", class: "qd-btn", "aria-label": "Zoom in", onclick: () => zoomBy(1.4) }, "+"),
+                    h("button", { type: "button", class: "qd-btn qd-btn--w", onclick: () => fit() }, "Fit"),
+                    h("button", { type: "button", class: "qd-btn qd-btn--x", "aria-label": "Close", onclick: () => close() }, "×")),
+                h("div", { class: "qd-view__area" }, stage),
+                h("p", { class: "qd-view__hint", text: "Pinch or scroll to zoom, drag to move, double tap to zoom in." }));
+            const area = box.querySelector(".qd-view__area");
+            document.body.appendChild(box);
+            document.documentElement.classList.add("qd-open");
+            let sc = 1, tx = 0, ty = 0, minSc = 0.2;
+            const apply = () => { stage.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + sc + ")"; zoomLbl.textContent = Math.round(sc * 100) + "%"; };
+            const clampPan = () => {
+                const r = area.getBoundingClientRect(), w = W * sc, hh = H * sc, m = 60;
+                tx = w <= r.width ? (r.width - w) / 2 : Math.min(m, Math.max(r.width - w - m, tx));
+                ty = hh <= r.height ? (r.height - hh) / 2 : Math.min(m, Math.max(r.height - hh - m, ty));
+            };
+            function fit() {
+                const r = area.getBoundingClientRect();
+                sc = Math.min(r.width / W, r.height / H) * 0.96;
+                minSc = sc * 0.5;
+                tx = (r.width - W * sc) / 2; ty = (r.height - H * sc) / 2;
+                apply();
+            }
+            function zoomAt(f, cx, cy) {
+                const ns = Math.max(minSc, Math.min(6, sc * f));
+                tx = cx - (cx - tx) * (ns / sc); ty = cy - (cy - ty) * (ns / sc); sc = ns;
+                clampPan(); apply();
+            }
+            function zoomBy(f) { const r = area.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2); }
+            const pts = new Map();
+            let last = null, lastTap = 0;
+            const local = (e) => { const r = area.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+            area.addEventListener("pointerdown", (e) => {
+                area.setPointerCapture(e.pointerId);
+                pts.set(e.pointerId, local(e));
+                if (pts.size === 1) {
+                    const now = Date.now();
+                    if (now - lastTap < 300) { const [x, y] = local(e); const fitSc = Math.min(area.clientWidth / W, area.clientHeight / H) * 0.96; if (sc > fitSc * 1.3) fit(); else zoomAt(2.2, x, y); lastTap = 0; }
+                    else lastTap = now;
+                }
+                last = null;
+            });
+            area.addEventListener("pointermove", (e) => {
+                if (!pts.has(e.pointerId)) return;
+                const p = local(e);
+                if (pts.size === 1) {
+                    const [ox, oy] = pts.get(e.pointerId);
+                    tx += p[0] - ox; ty += p[1] - oy; clampPan(); apply();
+                } else if (pts.size === 2) {
+                    const others = [...pts.entries()].filter(([id]) => id !== e.pointerId).map((x) => x[1])[0];
+                    const d = Math.hypot(p[0] - others[0], p[1] - others[1]), mid = [(p[0] + others[0]) / 2, (p[1] + others[1]) / 2];
+                    if (last) { tx += mid[0] - last.mid[0]; ty += mid[1] - last.mid[1]; zoomAt(d / last.d, mid[0], mid[1]); }
+                    last = { d, mid };
+                }
+                pts.set(e.pointerId, p);
+            });
+            const up = (e) => { pts.delete(e.pointerId); last = null; };
+            area.addEventListener("pointerup", up);
+            area.addEventListener("pointercancel", up);
+            area.addEventListener("wheel", (e) => { e.preventDefault(); const [x, y] = local(e); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022)), x, y); }, { passive: false });
+            const onKey = (e) => {
+                if (e.key === "Escape") { e.preventDefault(); close(); }
+                else if (e.key === "+" || e.key === "=") zoomBy(1.25);
+                else if (e.key === "-") zoomBy(0.8);
+                else if (e.key === "0") fit();
+            };
+            document.addEventListener("keydown", onKey, true);
+            const onPop = () => close(true);
+            let pushed = false;
+            try { history.pushState({ qd: 1 }, ""); pushed = true; window.addEventListener("popstate", onPop); } catch (e) { pushed = false; }
+            const onResize = () => fit();
+            window.addEventListener("resize", onResize);
+            const back = document.activeElement;
+            function close(fromPop) {
+                if (!viewer) return;
+                viewer = null;
+                document.removeEventListener("keydown", onKey, true);
+                window.removeEventListener("popstate", onPop);
+                window.removeEventListener("resize", onResize);
+                box.remove();
+                document.documentElement.classList.remove("qd-open");
+                if (pushed && !fromPop) { try { history.back(); } catch (e) { /* fine */ } }
+                if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (e) { /* gone */ } }
+            }
+            viewer = { close };
+            fit();
+            box.querySelector(".qd-btn--x").focus();
+        }
+
         // ── Home: rounds or tracking ───────────────────────────────────────
         function drawHome(page) {
             const list = qs[view.sec];
@@ -386,6 +728,8 @@
                 const tile = (n, l) => h("div", { class: "qb-stat" }, h("span", { class: "qb-stat__n", text: fmt(n) }), h("span", { class: "qb-stat__l", text: l }));
                 add(stats, [tile(k.total, "Questions"), tile(rounds[view.sec].length, "Rounds"), tile(k.p, "Practised"), tile(k.n, "Nailed")]);
                 if (newOn) stats.appendChild(tile(nNew, "New this month"));
+                const nAns = qs[view.sec].filter((q) => q.ans).length;
+                if (nAns) stats.appendChild(tile(nAns, "Full answers"));
             };
             stats.__update();
             hero.appendChild(stats);
@@ -427,7 +771,8 @@
                         fmt(k.p) + " practised · " + fmt(k.n) + " nailed",
                         fresh ? h("span", { class: "qb-badge qb-badge--new", text: fresh + " new" }) : null,
                         aiN && aiN < topN ? h("span", { class: "qb-round__ai", text: aiN + " AI" }) : null,
-                        picks ? h("span", { text: "+" + fmt(picks) + " by role" }) : null)));
+                        picks ? h("span", { text: "+" + fmt(picks) + " by role" }) : null,
+                        inR.some((q) => q.ans) ? h("span", { class: "qb-round__ans", text: plural(inR.filter((q) => q.ans).length, "answer") }) : null)));
             });
             if (view.q) search();
         }
@@ -475,8 +820,10 @@
             }
 
             // Status, new, sort, search
+            const statuses = all.some((q) => q.ans) ? STATUS.concat([["answered", "Has answer"]]) : STATUS;
+            if (view.status === "answered" && statuses === STATUS) view.status = "all";
             const seg = h("div", { class: "qb-seg qb-seg--status", role: "group", "aria-label": "Status" },
-                STATUS.map(([v, l]) => h("button", { type: "button", "data-st": v, "aria-pressed": String(view.status === v), onclick: () => { view.status = v; seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.st === v))); list(); } }, l)));
+                statuses.map(([v, l]) => h("button", { type: "button", "data-st": v, "aria-pressed": String(view.status === v), onclick: () => { view.status = v; seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.st === v))); list(); } }, l)));
             const sort = h("select", { "aria-label": "Sort", onchange: (e) => { view.sort = e.target.value; savePref(); list(); } },
                 SORTS.map(([v, l]) => h("option", { value: v, selected: view.sort === v }, l)));
             const newBtn = newOn ? h("button", { type: "button", class: "qb-chip qb-chip--filter", "aria-pressed": String(view.onlyNew), onclick: (e) => { view.onlyNew = !view.onlyNew; e.currentTarget.setAttribute("aria-pressed", String(view.onlyNew)); list(); } }, "New this month") : null;
@@ -496,7 +843,8 @@
                     (view.status === "todo" && !statusOf(q)) ||
                     (view.status === "practised" && statusOf(q) === 1) ||
                     (view.status === "nailed" && statusOf(q) === 2) ||
-                    (view.status === "starred" && starred(q.pid))));
+                    (view.status === "starred" && starred(q.pid)) ||
+                    (view.status === "answered" && !!q.ans)));
                 const by = {
                     best: (a, b) => a.pos - b.pos,
                     companies: (a, b) => b.n - a.n || a.pos - b.pos,
@@ -576,8 +924,8 @@
         }
 
         const onHash = () => {
-            if (!wrap.isConnected) { window.removeEventListener("hashchange", onHash); leavePractice(); return; }
-            if (/^#(s|t|r|c)=|^$/.test(location.hash)) { draw(); window.scrollTo(0, 0); }
+            if (!wrap.isConnected) { window.removeEventListener("hashchange", onHash); leavePractice(); leaveAnswer(); return; }
+            if (/^#(s|t|r|c|a)=|^$/.test(location.hash)) { draw(); window.scrollTo(0, 0); }
         };
         window.addEventListener("hashchange", onHash);
         // Progress changed in another tab or by sync: redraw the numbers and cards

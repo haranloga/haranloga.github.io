@@ -1,0 +1,10 @@
+{
+  "note": "Questions that have a full answer, by progress id: [round, date the answer was last changed, hash of its file]. The answers themselves are in the private meganotes repository (question-bank-answers/<id>.md), never here. Read by build: an answer listed here must be there.",
+  "answers": {
+    "88926597d5": [
+      "System Design",
+      "2026-12-14",
+      "a0484f70b1b7"
+    ]
+  }
+}

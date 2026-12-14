@@ -13,7 +13,8 @@
 //   node scripts/question-bank.cjs same <section>:<id> <section>:<id>   the first is another wording of the second (merged)
 //   node scripts/question-bank.cjs move <section>:<id> "<round>"   file a question under another round
 //   node scripts/question-bank.cjs status                counts per round, from the ledger
-//   node scripts/question-bank.cjs build --password-file private/courses.password.txt   lock the page
+//   node scripts/question-bank.cjs answers [--from <dir>]   check full answer files, record their ids in question-bank/answers.json
+//   node scripts/question-bank.cjs build --password-file private/courses.password.txt   lock the page (with the full answers)
 //
 // Nothing readable goes into git: the ledger (question-bank/ledger.json) holds
 // only ids (a hash of each question's normalised text), rounds, months and
@@ -34,6 +35,15 @@ const REVIEW_FILE = path.join(root, "question-bank", "review.json");
 const lockedDir = path.join(root, "src", "locked");
 const PAGE_DIR = path.join(lockedDir, "questions");
 const ROUNDS = 1000000; // PBKDF2 rounds, the same as protect.cjs
+// Full answers: one Markdown file per question, <progress id>.md, kept in the private meganotes repository
+// (never in this public one). fetch copies them to private/question-bank/answers/, build puts them inside the
+// locked page, and question-bank/answers.json records which questions have one (ids only). QUESTION-BANK.md
+// "Full answers" says how to write one.
+const ANSWERS_REPO = "haranloga/meganotes";
+const ANSWERS_PATH = "question-bank-answers";
+const ANSWERS_REF = "claude/project-thread-wjtjm2"; // the branch that holds them; main is tried when it is gone
+const ANS_DIR = path.join(privDir, "answers");
+const ANSWERS_FILE = path.join(root, "question-bank", "answers.json");
 
 const die = (msg) => { console.error(msg); process.exit(1); };
 const args = process.argv.slice(2);
@@ -196,6 +206,30 @@ async function fetchCmd() {
     const out = { fetched: today(), from, company: { lists: company.lists, items: company.items }, ai: { lists: ai.lists, items: ai.items } };
     fs.writeFileSync(BANK_FILE, JSON.stringify(out));
     console.log(`Saved ${company.items.length} company-bank and ${ai.items.length} AI-bank questions from ${from} -> private/question-bank/bank.json (git-ignored).`);
+    if (!flag("no-answers")) fetchAnswers();
+}
+
+// The full answers, from meganotes (needs gh with access to it). The copy in private/question-bank/answers/
+// is replaced only once every file has downloaded, so a failed fetch leaves the last copy as it was.
+function fetchAnswers() {
+    const refs = [opt("answers-ref") || ANSWERS_REF].concat(opt("answers-ref") ? [] : ["main"]);
+    let list = null, ref = "";
+    for (const r of refs) {
+        try { list = JSON.parse(execSync(`gh api "repos/${ANSWERS_REPO}/contents/${ANSWERS_PATH}?ref=${encodeURIComponent(r)}"`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 })); ref = r; break; }
+        catch (e) { list = null; }
+    }
+    if (!Array.isArray(list)) { console.warn(`Note: no answers found in ${ANSWERS_REPO}/${ANSWERS_PATH} (${refs.join(" or ")}); the copy in private/question-bank/answers/ is kept as it was.`); return; }
+    const files = list.filter((f) => f.type === "file" && /^[0-9a-f]{10}\.md$/.test(f.name));
+    const tmp = ANS_DIR + ".new";
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    for (const f of files) {
+        const text = execSync(`gh api -H "Accept: application/vnd.github.raw" "repos/${ANSWERS_REPO}/contents/${ANSWERS_PATH}/${f.name}?ref=${encodeURIComponent(ref)}"`, { encoding: "utf8", maxBuffer: 64 << 20 });
+        fs.writeFileSync(path.join(tmp, f.name), text);
+    }
+    fs.rmSync(ANS_DIR, { recursive: true, force: true });
+    fs.renameSync(tmp, ANS_DIR);
+    console.log(`Saved ${files.length} full answer(s) from ${ANSWERS_REPO} (${ref}) -> private/question-bank/answers/ (git-ignored).`);
 }
 
 // ── The analysis: merge repeats, score, sort ───────────────────────────────
@@ -754,6 +788,52 @@ function pageData(bank, led) {
     }
     return data;
 }
+// ── Full answers ────────────────────────────────────────────────────────────
+const loadAnswerLog = () => Object.assign({ note: "Questions that have a full answer, by progress id: [round, date the answer was last changed, hash of its file]. The answers themselves are in the private meganotes repository (" + ANSWERS_PATH + "/<id>.md), never here. Read by build: an answer listed here must be there.", answers: {} }, readJson(ANSWERS_FILE, {}));
+const fileHash = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex").slice(0, 12);
+const answerFiles = (dir) => { try { return fs.readdirSync(dir).filter((f) => /^[0-9a-f]{10}\.md$/.test(f)).sort().map((f) => path.join(dir, f)); } catch (e) { return []; } };
+// Every progress id the ledger knows, so an answer is filed under a question that exists
+function knownIds(led) {
+    const ids = new Set();
+    for (const sec of Object.values(led.sections || {})) for (const [id, e] of Object.entries(sec)) { if (e[0] === "added") { ids.add(id); if (e[5]) ids.add(e[5]); } }
+    return ids;
+}
+function answersCmd() {
+    const dir = path.resolve(opt("from") || ANS_DIR);
+    const files = answerFiles(dir);
+    if (!files.length) die("No answer files (<id>.md) in " + dir);
+    const { renderFile } = require("./qb-answers.cjs");
+    const log = loadAnswerLog(), known = knownIds(loadLedger());
+    let n = 0;
+    for (const f of files) {
+        const a = renderFile(f, root); // throws with the file name when something is wrong
+        if (!known.has(a.id)) die(path.basename(f) + ": no question in the ledger has this id. Use the progress id from `find`.");
+        const h = fileHash(f), was = log.answers[a.id];
+        if (!was || was[2] !== h) { log.answers[a.id] = [a.r, a.u || today(), h]; n++; }
+        console.log(`${a.id}  ${was ? (was[2] === h ? "same " : "changed") : "new  "}  ${a.r}: ${a.s.length} sections, ${a.d || 0} diagram(s)`);
+    }
+    fs.mkdirSync(path.dirname(ANSWERS_FILE), { recursive: true });
+    fs.writeFileSync(ANSWERS_FILE, JSON.stringify(log, null, 2) + "\n");
+    console.log(`${files.length} answer file(s) checked, ${n} new or changed -> question-bank/answers.json (${Object.keys(log.answers).length} in all).`);
+}
+// The answers for the page. An answer the record lists but this computer does not have stops the build,
+// so a page is never locked without answers it had before.
+function pageAnswers() {
+    const dir = path.resolve(opt("answers") || ANS_DIR);
+    const log = loadAnswerLog(), files = answerFiles(dir), have = new Set(files.map((f) => path.basename(f, ".md")));
+    const missing = Object.keys(log.answers).filter((id) => !have.has(id));
+    if (missing.length) die(`${missing.length} full answer(s) listed in question-bank/answers.json are not in ${path.relative(root, dir) || dir}. Run: node scripts/question-bank.cjs fetch`);
+    if (!files.length) return {};
+    const { renderFile } = require("./qb-answers.cjs");
+    const out = {};
+    for (const f of files) {
+        const a = renderFile(f, root);
+        if (!log.answers[a.id]) console.warn(`Note: ${path.basename(f)} is not in question-bank/answers.json yet (run: node scripts/question-bank.cjs answers).`);
+        out[a.id] = a;
+    }
+    return out;
+}
+
 async function buildCmd() {
     const bank = loadBank(), led = loadLedger();
     if (!led.runs.length) die("The ledger is empty. Run update first.");
@@ -764,19 +844,20 @@ async function buildCmd() {
     const { key, salt } = libraryKey(password);
     password = null;
     const data = pageData(bank, led);
+    data.answers = pageAnswers();
     const html = `<script type="application/json" data-qbank>${jsonTag(data)}</script>\n<p data-library-fallback>Loading the question bank...</p>`;
     const outDir = opt("out") ? path.resolve(opt("out")) : PAGE_DIR;
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(path.join(outDir, "meta.json"), JSON.stringify({ title: "Question bank - Araharan Loganayagam", description: "A password-protected page." }, null, 4) + "\n");
     fs.writeFileSync(path.join(outDir, "index.html"), pageHtml(encrypt(html, key, salt)));
     const n = (s) => data.sections[s].length;
-    console.log(`Question bank: ${n("main")} questions in All rounds, ${n("ai")} in AI engineer, ${(html.length / 1048576).toFixed(1)} MB -> /locked/questions/`);
+    console.log(`Question bank: ${n("main")} questions in All rounds, ${n("ai")} in AI engineer, ${Object.keys(data.answers).length} full answers, ${(html.length / 1048576).toFixed(1)} MB -> /locked/questions/`);
     console.log("Next, one command per line (Windows PowerShell does not accept &&):");
     console.log("  git add src/locked/questions question-bank");
     console.log('  git commit -m "Question bank: lock this month\'s page"');
     console.log("  git push");
 }
 
-const CMDS = { fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, build: buildCmd };
+const CMDS = { fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, answers: answersCmd, build: buildCmd };
 if (!CMDS[cmd]) die("Usage: node scripts/question-bank.cjs <fetch|update|review|find|drop|status|build> ...   (see QUESTION-BANK.md)");
 Promise.resolve(CMDS[cmd]()).catch((e) => die(e && e.stack ? e.stack : String(e)));

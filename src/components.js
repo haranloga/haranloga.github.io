@@ -4141,6 +4141,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const ncPractice = (b) => NC_BOOK.test(String(b || "")) || b === QB_BOOK;
     // Where a problem's own page is: a NeetCode chapter, or the question bank's practice view
     const ncPage = (book, slug) => (book === QB_BOOK ? "/locked/" + QB_BOOK + "/#c=" + slug : "/locked/" + book + "/" + slug + "/");
+    // Notes kept for one question bank answer live under /locked/questions/a/<id>/; the answer itself opens at #a=<id>
+    const pageOf = (p) => { const m = /^\/locked\/questions\/a\/([0-9a-f]{10})\/$/.exec(String(p || "")); return m ? "/locked/" + QB_BOOK + "/#a=" + m[1] : p; };
     const ncKey = (b) => "nc:" + b, ncNoteKey = (b) => "ncnote:" + b;
     const NC_RES = { 1: "Not yet", 2: "With hints", 3: "Solved", 4: "Easy" };
     function ncRead(book) {
@@ -6136,7 +6138,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const lib = await libData().catch(() => null);
         const names = new Map();
         if (lib) lib.notebooks.forEach((n) => { if (!n || !okSlug(n.slug)) return; names.set("/locked/" + n.slug + "/", String(n.title || n.slug)); (Array.isArray(n.chapters) ? n.chapters : []).forEach((c) => { if (c && okSlug(c.slug)) names.set("/locked/" + n.slug + "/" + c.slug + "/", String(n.title || n.slug) + " \u203a " + String(c.title || c.slug)); }); });
-        const nameOf = (p) => names.get(p) || (p.startsWith("/locked/" + QB_BOOK + "/#") ? "Question bank" : "") || p.replace(/^\/locked\//, "").replace(/\/$/, "").replace(/\//g, " \u203a ");
+        const nameOf = (p) => names.get(p) || (p.startsWith("/locked/" + QB_BOOK + "/") ? "Question bank" : "") || p.replace(/^\/locked\//, "").replace(/\/$/, "").replace(/\//g, " \u203a ");
         const sheetOf = new Map();
         for (const k of LS.keys()) {
             if (!k.startsWith("rough:")) continue;
@@ -6146,7 +6148,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         for (const k of LS.keys()) {
             if (k.startsWith("hl:")) {
                 const p = k.slice(3);
-                (await hlRead(p)).forEach((h) => out.push({ kind: h.ai ? (h.v === "c" ? "AI comment" : "AI note") : "Highlight", text: h.sq || h.q, note: h.ai ? mdPlain(h.note) : h.note, page: nameOf(p), href: p + "#hl-" + h.id }));
+                (await hlRead(p)).forEach((h) => out.push({ kind: h.ai ? (h.v === "c" ? "AI comment" : "AI note") : "Highlight", text: h.sq || h.q, note: h.ai ? mdPlain(h.note) : h.note, page: nameOf(p), href: pageOf(p) + (pageOf(p) === p ? "#hl-" + h.id : "") }));
             } else if (k.startsWith("ccards:")) {
                 const doc = await encSafe(k);
                 ccClean(doc).forEach((c) => out.push({ kind: "Card", text: c.qt, note: c.at, page: c.where || "My cards", href: c.href || "" }));
@@ -6165,7 +6167,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 }
             } else if (k.startsWith("aichat:")) {
                 const p = k.slice(7), doc = await encSafe(k);
-                if (doc) aicClean(doc).m.forEach((q) => { if (!q.del && q.r === "a") out.push({ kind: "AI chat", text: mdPlain(q.t), note: clip(q.cq, 140), page: nameOf(p), href: p }); });
+                if (doc) aicClean(doc).m.forEach((q) => { if (!q.del && q.r === "a") out.push({ kind: "AI chat", text: mdPlain(q.t), note: clip(q.cq, 140), page: nameOf(p), href: pageOf(p) }); });
             } else if (k.startsWith("ink:")) {
                 const p = k.slice(4), doc = await encSafe(k);
                 const ro = p.startsWith("/locked/rough/"), ri = ro ? sheetOf.get(p.split("/")[3]) : null;
@@ -7239,7 +7241,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // Sets up selecting, marking, notes and the lists in opt.slots
     window.__highlights = function (box, opt) {
         opt = opt || {};
-        const path = hlPath();
+        // opt.path: notes kept under another page than the address bar's, e.g. one question bank answer (/locked/questions/a/<id>/)
+        const path = opt.path && /^\/locked\/[a-z0-9/-]+$/.test(String(opt.path).replace(/\/?$/, "/")) ? hlPath(opt.path) : hlPath();
         let list = [], miss = [], writing = Promise.resolve();
         (window.__saving = window.__saving || []).push(() => writing); // the update banner waits for it
         const persist = () => { const snap = list.slice(); writing = writing.then(() => hlWrite(path, snap)).catch(() => {}); };
@@ -8025,7 +8028,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (b.dataset.act === "card") {
                 const note = pop.querySelector("textarea").value.trim();
                 pop.hidden = true;
-                window.__cardEditor({ book: bookHere(), qt: note, at: h.q, ib: "a", where: pageTitle(), href: hlPath() + "#hl-" + h.id });
+                window.__cardEditor({ book: bookHere(), qt: note, at: h.q, ib: "a", where: pageTitle(), href: pageOf(path) + (pageOf(path) === path ? "#hl-" + h.id : "") });
             }
         });
         pop.addEventListener("keydown", (e) => {
@@ -8136,6 +8139,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         // Also run when the library is locked: the decrypted API keys leave memory, and a later unlock starts with fresh listeners
         function cleanup() {
             lockHooks.delete(cleanup);
+            pins.remove();
             document.removeEventListener("selectionchange", onSel);
             document.removeEventListener("mousedown", onDown);
             document.removeEventListener("keydown", onAiEsc);

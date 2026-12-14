@@ -75,6 +75,85 @@ Every coding question (the Coding round, or any question with a LeetCode link) h
 
 The question text for the practice view is only the question's own title and facts from the encrypted page. Nothing about a question is committed outside it.
 
+## Full answers
+
+A question can have a full answer: tap it (Read answer, or the title) and it opens as a study page at `#a=<section>/<id>`, or just `#a=<id>`. The page has the interviewer's own wording first, then how to approach it, the answer with diagrams where they help, the spoken answer, follow-ups with answers, related questions, points that score extra and mistakes to avoid. Each part is a section that folds, with a sticky row of chips to jump between them, Test yourself (folds everything but the question), Ask AI and notes on any sentence (kept per answer under `/locked/questions/a/<id>/`), and the same Practised, Nailed and Star marks as the list.
+
+### Where answers live
+
+| What | Where | In git? |
+| --- | --- | --- |
+| The answers (source) | `question-bank-answers/<id>.md` in the private repo `haranloga/meganotes` | Only there (private) |
+| A local copy for the build | `private/question-bank/answers/` | No: `private/` is git-ignored |
+| The record of which ids have answers | `question-bank/answers.json` | Yes: ids, round, date and a short file hash only |
+| The renderer | `scripts/qb-answers.cjs` (Markdown) and `scripts/qb-diagram.cjs` (diagrams) | Yes |
+
+Answer text reaches this repository only inside the encrypted page. `fetch` downloads the answer files with `gh` (from the branch in `ANSWERS_REF`, then `main`; `--answers-ref <branch>` for another one, `--no-answers` to skip) and replaces the local copy only when every file came down. `build` refuses to run when `answers.json` lists an id whose file is missing, so a page is never locked without answers it had before.
+
+### Writing or changing the answer to one question
+
+The owner points at a question by its link (`/locked/questions/#a=<id>`, `#a=main/<id>`, or a round page with the question in view) or by its 10-character id. That id is the progress id: the same in every round and section the question appears in.
+
+1. `node scripts/question-bank.cjs find "<words from the question>"` gives the id, round and full wording if only the words are known.
+2. Read `question-bank/answers.json`. **An id already listed there has an answer: change it only when the owner asks for that question by id or link.** Never rewrite an answer as part of another task or a monthly update.
+3. Write or edit `question-bank-answers/<id>.md` in meganotes (on the branch the session may push to), then `node scripts/question-bank.cjs answers --from <that folder>` checks every file and records it in `answers.json`.
+4. Push meganotes, commit `question-bank/answers.json` here, and give the owner the lock steps from "Monthly update" (`fetch` brings the answers down, `build` locks them in).
+
+A question for a custom role, added later from a real interview, gets an id the same way once it is in the bank (`update`), and its answer is written as above.
+
+### The answer file
+
+```markdown
+---
+id: 88926597d5
+round: System Design
+question: Design a system for detecting fraudulent transactions.
+level: Mid to senior backend, ML or platform engineer
+time: 45 to 60 minutes
+updated: 2026-12-14
+---
+
+## How the interviewer asks it
+## How to approach it
+## The answer
+## The spoken answer
+## Follow-up questions
+### First follow-up question
+Its answer.
+## Related questions
+- One related question per line
+## Cross-cutting points that score extra
+## Mistakes to avoid saying
+```
+
+Only "How the interviewer asks it" and "The answer" are required; leave out a section that does not fit the round (a coding question has no spoken answer, an HR question no diagram). Rules the check enforces: the id matches the file name and is a known question, nothing comes before the first `##`, no section twice, every follow-up has an answer, no `<script>` or other active HTML.
+
+- **How the interviewer asks it**: the full question as said in the room, in a quote, with the numbers and constraints they give, then other phrasings and what they are checking. Never only a title like "Two Sum".
+- **Callouts**: a quote starting `[!tip]`, `[!note]`, `[!warn]`, `[!key]` or `[!say]` becomes a coloured box.
+- **Code**: fenced blocks with a language, as in posts. They get colours and a Copy button.
+- **Related questions**: written as they appear in the bank, so the page can link each one to its answer or round.
+- Write in plain English, no em-dashes. Flashcard-style questions inside an answer follow the "always advanced" rule in CLAUDE.md.
+
+### Diagrams
+
+A fenced block with the language `diagram` is drawn at build time as an SVG that follows light and dark mode and opens full screen with pinch zoom, drag and the + and − buttons. Put each one in the section where it helps, not all at the end.
+
+```text
+title The whole system: what this diagram shows
+grid 255 135                         (column width and row height, px)
+node pay 1,1 "Payment API" icon=card color=blue sub="authorization" w=1
+group purple "Decision path" fraud fs
+edge pay <-> fraud "score" via=h bend=0.5 ao=0 bo=0 color=red
+note 0,3 "A short note"
+```
+
+- `node id col,row "Label"` with optional `sub=`, `icon=`, `color=` and `w=` (columns wide). Columns and rows may be decimals.
+- Edges: `->`, `<->`, `~>` (dashed, async) and `<~>`. `via=h` or `via=v` picks the first leg, `ao`/`bo` shift where it leaves or meets a box (px), `bend` moves the elbow.
+- Colours: blue, green, orange, purple, red, teal, gray, pink, amber, indigo.
+- Icons: users user attacker analyst globe dns lb server app api gateway db cache queue stream worker storage cloud cdn lock shield key chart alert model graph vector function container doc log phone card rules search mail firewall dashboard clock flag layers bank lab code terminal network bug eye agent tool check x.
+
+A mistake in a diagram stops `answers` and `build` with the file and line.
+
 ## Commands
 
 Run from the repository root.
@@ -89,10 +168,12 @@ Run from the repository root.
 ❯ node scripts/question-bank.cjs same main:1d4e7cf44d main:5c96cf61b1
 ❯ node scripts/question-bank.cjs move main:fa14d91e13 "CI/CD & IaC"
 ❯ node scripts/question-bank.cjs drop main:0123456789 --reason "not an interview question"
+❯ node scripts/question-bank.cjs answers --from ../meganotes/question-bank-answers
 ❯ node scripts/question-bank.cjs build --password-file private/courses.password.txt
 ```
 
-- `fetch` takes the newest daily backup of meganotes (the `app-backups` release of `haranloga/meganotes`, read with `gh`) and writes `private/question-bank/bank.json`. Use `--url http://localhost:3000` instead when meganotes runs on this computer, or `--zip <file>` for a backup you downloaded.
+- `fetch` takes the newest daily backup of meganotes (the `app-backups` release of `haranloga/meganotes`, read with `gh`) and writes `private/question-bank/bank.json`. Use `--url http://localhost:3000` instead when meganotes runs on this computer, or `--zip <file>` for a backup you downloaded. It also downloads the full answers from meganotes (see "Full answers").
+- `answers --from <folder>` checks answer files and records their ids in `question-bank/answers.json`.
 - `update` ranks everything again and writes the ledger: new questions that rank inside a round's top 100 come in (at most 25 a round a month), and new role picks fill roles that have fewer than 30. Run it with `--dry-run` first to see the counts.
 - `review` writes `private/question-bank/review.md`: every question on the page by round, with its id. Read it to find repeats and misfiled questions.
 - `same A B` records that A is another wording of B, `move` files a question under another round, `drop` takes one off the page. Each is saved in `question-bank/review.json` and holds every month after. Run `update` after `same` so the ledger records it.
@@ -105,6 +186,10 @@ The owner updates the question banks in meganotes, then asks: "Update the interv
 1. `git pull`, then `node scripts/question-bank.cjs fetch`. Check that the date of the backup it names is after the owner's update; if not, ask them to run a backup in meganotes or use `--url`.
 2. `node scripts/question-bank.cjs update --dry-run`, then `update`.
 3. `node scripts/question-bank.cjs review` and read the new questions (they have this month's date in the ledger). Merge repeats with `same` (also across rounds and sections: then they share one mark), fix rounds with `move`, remove junk with `drop`, then `update` again.
+
+   **Quality bar for new questions.** Every question that comes in must be worth knowing for a real interview: one that companies actually ask (or a clear, well-known variant of one), specific enough to answer, and not already on the page in other words, in any round or section. `drop` anything that is a fragment, a heading, a quiz or trivia item, a vague prompt ("tell me about Kubernetes"), a company-internal detail, or a near copy of an existing question; merge near copies with `same` so they share one mark. Fewer good questions beat a full round: leave a round short rather than pad it.
+
+   Never change or replace a question that already has a full answer (`question-bank/answers.json`) during an update.
 4. Commit `question-bank/` and push. This holds only ids, so it is safe anywhere.
 5. The page itself has to be locked with the library password. In a cloud session that has no `private/courses.password.txt`, stop here and tell the owner to run the steps below on their computer. Do not ask them for the password.
 

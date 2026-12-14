@@ -1604,13 +1604,6 @@ const LS = (() => {
     }
     document.addEventListener("prerenderingchange", () => { refresh(); });
     addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
-    // Shown again after being in the background: a tab or the installed app can miss messages from other pages there
-    let shownAt = 0;
-    document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState !== "visible" || document.prerendering || mode !== "sqlite" || Date.now() - shownAt < 3000) return;
-        shownAt = Date.now();
-        refresh();
-    });
     // Shown again after a while in the background (a phone or tablet can pause a tab or the installed app without
     // telling it): read the database again, so progress made in another tab shows here too
     let hiddenAt = 0;

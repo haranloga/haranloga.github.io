@@ -34,6 +34,8 @@
     const STATE_KEY = "qb:state";
     const PREF_KEY = "qb-prefs";
     const SORTS = [["best", "Best first"], ["todo", "To do first"], ["companies", "Most companies"], ["recent", "Asked most recently"], ["hard", "Hardest first"]];
+    // Filters for your own marks and for answers: under All roles they also look at the round's role picks
+    const MARKS = new Set(["practised", "nailed", "starred", "answered"]);
     const STATUS = [["all", "All"], ["todo", "To do"], ["practised", "Practised"], ["nailed", "Nailed"], ["starred", "Starred"], ["answered", "Answered"]];
     const DIFF = { Easy: 1, Medium: 2, Hard: 3 };
     const PROMPT = "Update the interview question bank on haranloga.github.io by following QUESTION-BANK.md";
@@ -526,7 +528,7 @@
         function drawAnswer(q) {
             const A = q.ans;
             const stops = [];
-            const sameSec = qs[q.sec].filter((x) => x.ans && !x.pick);
+            const sameSec = qs[q.sec].filter((x) => x.ans);
             const order = (x) => rounds[q.sec].indexOf(x.round) * 10000 + x.pos;
             sameSec.sort((a, b) => order(a) - order(b));
             const at = sameSec.indexOf(q), prevA = sameSec[at - 1], nextA = sameSec[at + 1];
@@ -1716,7 +1718,11 @@
 
             function list() {
                 const words = wordsOf(view.rq);
-                const inView = all.filter((q) => (view.role ? q.roles.includes(view.role) : !q.pick));
+                // All roles lists the round's top questions. Role picks show there too under the filters for your own
+                // marks and for answers (Practised, Nailed, Starred, Answered), so a question you marked or one with a full
+                // answer is never hidden only because it is a role pick.
+                const roleQs = view.role ? all.filter((q) => q.roles.includes(view.role)) : all;
+                const inView = view.role || MARKS.has(view.status) ? roleQs : top;
                 let shown = inView.filter((q) => (!view.onlyNew || isNew(q)) && matches(q, words) && (
                     view.status === "all" ||
                     (view.status === "todo" && !statusOf(q)) ||
@@ -1733,13 +1739,13 @@
                 if (view.role) inView.slice().sort(SORT_BY.best).forEach((q, i) => roleRank.set(q.id, i + 1));
                 add(ol, shown.map((q) => card(q, false, view.role ? roleRank.get(q.id) : q.rank)));
                 seg.__update = () => seg.querySelectorAll("[data-n]").forEach((el) => {
-                    const n = inView.filter((q) => (el.dataset.n === "answered" ? !!q.ans : starred(q.pid))).length;
+                    const n = roleQs.filter((q) => (el.dataset.n === "answered" ? !!q.ans : starred(q.pid))).length;
                     el.textContent = n ? fmt(n) : "";
                 });
                 seg.__update();
-                const base = view.role ? all.filter((q) => q.roles.includes(view.role)).length : top.length;
+                const base = inView.length;
                 const filtered = shown.length !== base;
-                count.textContent = view.role ? (filtered ? "Showing " + fmt(shown.length) + " of the " : "The ") + fmt(base) + " best " + view.role + " questions in this round" : filtered ? "Showing " + fmt(shown.length) + " of " + fmt(base) : "";
+                count.textContent = view.role ? (filtered ? "Showing " + fmt(shown.length) + " of the " : "The ") + fmt(base) + " best " + view.role + " questions in this round" : filtered ? "Showing " + fmt(shown.length) + " of " + fmt(base) + (base > top.length ? " (the top " + fmt(top.length) + " and " + fmt(base - top.length) + " role picks)" : "") : "";
                 count.hidden = !count.textContent;
                 empty.textContent = "";
                 empty.hidden = !!shown.length;

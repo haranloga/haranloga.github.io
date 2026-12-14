@@ -1,7 +1,7 @@
 name: Lock question bank
 
 # Locks /locked/questions/ on GitHub, so nobody has to run fetch and build by hand.
-# It reads the question bank and the full answers from the private meganotes repo,
+# It reads the bank snapshot and the full answers from the private meganotes repo,
 # locks the page with the library password, commits src/locked/questions to main
 # when it changed, and starts the deploy. QUESTION-BANK.md "Locking on GitHub"
 # says which two secrets it needs.
@@ -75,7 +75,8 @@ jobs:
           # A token has no spaces or line breaks: drop any that came with pasting it into the secret
           GH_TOKEN=$(printf '%s' "$MEGANOTES_TOKEN" | tr -d '[:space:]')
           export GH_TOKEN
-          node scripts/question-bank.cjs fetch
+          # --snapshot: the bank saved in meganotes at the last update (a read-only token can't see the backups release)
+          node scripts/question-bank.cjs fetch --snapshot
 
       - name: Lock the page
         if: steps.secrets.outputs.ready == 'true'

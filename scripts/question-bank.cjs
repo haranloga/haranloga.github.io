@@ -6,6 +6,8 @@
 //   node scripts/question-bank.cjs fetch                 latest meganotes backup -> private/question-bank/bank.json
 //   node scripts/question-bank.cjs fetch --zip <file>    a backup zip you downloaded
 //   node scripts/question-bank.cjs fetch --url http://localhost:3000   meganotes running on this computer
+//   node scripts/question-bank.cjs fetch --snapshot      the bank saved in meganotes by snapshot (the GitHub workflow uses this)
+//   node scripts/question-bank.cjs snapshot --to <meganotes folder>   save the bank there after an update, for the workflow
 //   node scripts/question-bank.cjs update [--dry-run]    pick this month's new questions, record every decision in the ledger
 //   node scripts/question-bank.cjs review                write private/question-bank/review.md (every added question, with ids)
 //   node scripts/question-bank.cjs find "<words>"        what the ledger says about a question
@@ -44,6 +46,7 @@ const ANSWERS_REPO = "haranloga/meganotes";
 const ANSWERS_PATH = "question-bank-answers";
 const ANSWERS_REF = "claude/project-thread-wjtjm2"; // the branch that holds them; main is tried when it is gone
 const ANS_DIR = path.join(privDir, "answers");
+const BANK_SNAPSHOT = "question-bank-data/bank.json.gz"; // in meganotes, written by snapshot, read by fetch --snapshot
 const ANSWERS_FILE = path.join(root, "question-bank", "answers.json");
 
 const die = (msg) => { console.error(msg); process.exit(1); };
@@ -162,6 +165,17 @@ async function fetchCmd() {
     ensurePrivate();
     let company, ai, from;
     const url = opt("url");
+    if (flag("snapshot")) {
+        // The copy of the bank that the last update saved in meganotes (snapshot --to). The GitHub workflow uses it:
+        // its read-only token can't see the backups release (a draft), and the page should match the ledger's bank.
+        const gz = ghFile(BANK_SNAPSHOT, true);
+        if (!gz) die(`No ${BANK_SNAPSHOT} in ${ANSWERS_REPO} (${ANSWERS_REF} or main) that this gh account can read.`);
+        fs.writeFileSync(BANK_FILE, zlib.gunzipSync(gz.data));
+        const b = JSON.parse(fs.readFileSync(BANK_FILE, "utf8"));
+        console.log(`Saved the bank snapshot from ${ANSWERS_REPO} (${gz.ref}, taken from ${b.from}) -> private/question-bank/bank.json (git-ignored).`);
+        if (!flag("no-answers")) fetchAnswers();
+        return;
+    }
     if (url) {
         if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(url)) die("--url is for meganotes on this computer, e.g. http://localhost:3000");
         const get = async (k) => { const r = await fetch(url.replace(/\/$/, "") + "/api/attack-tree/" + encodeURIComponent(k), { cache: "no-store" }); if (!r.ok) die(`meganotes answered ${r.status} for ${k}.`); return r.json(); };
@@ -208,6 +222,25 @@ async function fetchCmd() {
     fs.writeFileSync(BANK_FILE, JSON.stringify(out));
     console.log(`Saved ${company.items.length} company-bank and ${ai.items.length} AI-bank questions from ${from} -> private/question-bank/bank.json (git-ignored).`);
     if (!flag("no-answers")) fetchAnswers();
+}
+
+// One file from meganotes (ANSWERS_REF, then main): { data, ref }, or null
+function ghFile(file, binary) {
+    for (const r of [ANSWERS_REF, "main"]) {
+        try { return { data: execSync(`gh api -H "Accept: application/vnd.github.raw" "repos/${ANSWERS_REPO}/contents/${file}?ref=${encodeURIComponent(r)}"`, { encoding: binary ? "buffer" : "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 30 }), ref: r }; }
+        catch (e) { /* try the next ref */ }
+    }
+    return null;
+}
+// snapshot --to <meganotes folder>: save this bank there (gzipped), for the workflow's fetch --snapshot
+function snapshotCmd() {
+    const to = opt("to");
+    if (!to) die("Usage: snapshot --to <your meganotes folder>   (then commit and push it there)");
+    if (!fs.existsSync(BANK_FILE)) die("No private/question-bank/bank.json yet. Run: node scripts/question-bank.cjs fetch");
+    const out = path.join(path.resolve(to), BANK_SNAPSHOT);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, zlib.gzipSync(fs.readFileSync(BANK_FILE), { level: 9 }));
+    console.log(`Wrote ${out}. Commit and push it in meganotes (branch ${ANSWERS_REF}), then push the ledger here.`);
 }
 
 // The full answers, from meganotes (needs gh with access to it). The copy in private/question-bank/answers/
@@ -881,6 +914,6 @@ async function buildCmd() {
     console.log("  git push");
 }
 
-const CMDS = { fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, answers: answersCmd, build: buildCmd };
+const CMDS = { fetch: fetchCmd, update: updateCmd, review: reviewCmd, find: findCmd, drop: dropCmd, same: sameCmd, move: moveCmd, status: statusCmd, answers: answersCmd, snapshot: snapshotCmd, build: buildCmd };
 if (!CMDS[cmd]) die("Usage: node scripts/question-bank.cjs <fetch|update|review|find|drop|status|build> ...   (see QUESTION-BANK.md)");
 Promise.resolve(CMDS[cmd]()).catch((e) => die(e && e.stack ? e.stack : String(e)));

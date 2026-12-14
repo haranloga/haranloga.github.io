@@ -177,6 +177,7 @@ Run from the repository root.
 ```
 
 - `fetch` takes the newest daily backup of meganotes (the `app-backups` release of `haranloga/meganotes`, read with `gh`) and writes `private/question-bank/bank.json`. Use `--url http://localhost:3000` instead when meganotes runs on this computer, or `--zip <file>` for a backup you downloaded. It also downloads the full answers from meganotes (see "Full answers").
+- `fetch --snapshot` reads the bank from `question-bank-data/bank.json.gz` in meganotes instead of the backups release (the workflow does this). `snapshot --to <meganotes folder>` writes that file from the current `bank.json`; commit and push it in meganotes after every `update`.
 - `answers --from <folder>` checks answer files and records their ids in `question-bank/answers.json`.
 - `update` ranks everything again and writes the ledger: new questions that rank inside a round's top 100 come in (at most 25 a round a month), and new role picks fill roles that have fewer than 30. Run it with `--dry-run` first to see the counts.
 - `review` writes `private/question-bank/review.md`: every question on the page by round, with its id. Read it to find repeats and misfiled questions.
@@ -194,19 +195,20 @@ The owner updates the question banks in meganotes, then asks: "Update the interv
    **Quality bar for new questions.** Every question that comes in must be worth knowing for a real interview: one that companies actually ask (or a clear, well-known variant of one), specific enough to answer, and not already on the page in other words, in any round or section. `drop` anything that is a fragment, a heading, a quiz or trivia item, a vague prompt ("tell me about Kubernetes"), a company-internal detail, or a near copy of an existing question; merge near copies with `same` so they share one mark. Fewer good questions beat a full round: leave a round short rather than pad it.
 
    Never change or replace a question that already has a full answer (`question-bank/answers.json`) during an update.
-4. Commit `question-bank/` and push to `main`. This holds only ids, so it is safe anywhere.
-5. The push starts the "Lock question bank" workflow, which locks the page and deploys it (see "Locking on GitHub"). Check that the run succeeded. Never ask the owner for the password, and don't give them commands to run unless the workflow can't run.
+4. `node scripts/question-bank.cjs snapshot --to <meganotes folder>`, then commit and push `question-bank-data/bank.json.gz` in meganotes (branch in `ANSWERS_REF`). The workflow locks the page from this copy, so do it before the next step.
+5. Commit `question-bank/` and push to `main`. This holds only ids, so it is safe anywhere.
+6. The push starts the "Lock question bank" workflow, which locks the page and deploys it (see "Locking on GitHub"). Check that the run succeeded. Never ask the owner for the password, and don't give them commands to run unless the workflow can't run.
 
 ## Locking on GitHub
 
-`.github/workflows/lock-question-bank.yml` does the locking, so nobody runs `fetch` and `build` by hand. It runs on every push to `main` that changes `question-bank/` or the question bank scripts, and from the Actions tab (**Lock question bank**, **Run workflow**). It fetches the bank and the answers from meganotes, runs `build --skip-unchanged`, commits `src/locked/questions` to `main` when it changed and starts the deploy. It never runs for pull requests, and it commits nothing else.
+`.github/workflows/lock-question-bank.yml` does the locking, so nobody runs `fetch` and `build` by hand. It runs on every push to `main` that changes `question-bank/` or the question bank scripts, and from the Actions tab (**Lock question bank**, **Run workflow**). It reads the bank snapshot (`fetch --snapshot`) and the answers from meganotes, runs `build --skip-unchanged`, commits `src/locked/questions` to `main` when it changed and starts the deploy. It never runs for pull requests, and it commits nothing else.
 
 It needs two repository secrets, which only the owner adds (Settings, Secrets and variables, Actions, New repository secret). Never ask for either in a chat, and never print them.
 
 | Secret | What it is |
 | --- | --- |
 | `QB_PASSWORD` | The library password, exactly as in `private/courses.password.txt` |
-| `MEGANOTES_TOKEN` | A fine-grained personal access token: owner `haranloga`, only the repository `meganotes`, Repository permissions, Contents: Read-only. It reads the backups release and the answers. |
+| `MEGANOTES_TOKEN` | A fine-grained personal access token: owner `haranloga`, only the repository `meganotes`, Repository permissions, Contents: Read-only. It reads the bank snapshot and the answers. (Read-only can't see the backups release, a draft, which is why the workflow uses the snapshot.) |
 
 The password is written to a file in the runner's temporary folder with owner-only permissions and deleted at the end of the step; GitHub also hides secret values in the logs. When a run fails with "That password does not open the library", the secret is out of date (after a password rotation, for instance). When `fetch` fails, the token has expired or lost access to meganotes: make a new one and replace the secret.
 

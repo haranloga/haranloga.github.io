@@ -17,7 +17,10 @@ This is the guide for the question bank page, `/locked/questions/`. It is writte
 | "Update the interview question bank" | "Monthly update" |
 | "I was asked this in an interview, add it" (a custom role or a new question) | "Adding a question from a real interview" |
 | The page didn't update, or the Lock question bank run failed | "Locking on GitHub" |
-| "Make the answers look better", or a change to the answer page or its diagrams | "How an answer page looks and works" and "Diagrams" |
+| "Make the answers look better", or a change to the answer page or its diagrams | "How an answer page looks and works", "Changing the answer page, step by step" and "Diagrams" |
+| "Make it more readable", "the text or diagram labels are too small" | "Changing the answer page, step by step", recipe 2 |
+| Drawing on diagrams, the S Pen, colours or the rubber | "How an answer page looks and works" (Drawing on diagrams) and recipe 4 |
+| "Put it live" | "Changing the answer page, step by step", "Putting a change live" |
 
 **Writing an answer?** Read [ANSWER-GUIDE.md](ANSWER-GUIDE.md) as well: what each section must hold, a good and a weak example of each, and a checklist.
 
@@ -49,6 +52,7 @@ Everything in this table already exists and works. Use it as it is, and add only
 | A product logo | `logo=kafka`, `logo=redis`, `logo=flink` | Paste SVG into an answer |
 | A cloud service icon | The generic icon from the table in "Diagrams" (S3 is `storage`, SQS is `queue`) | Draw the provider's icon |
 | To look at diagrams | `node scripts/qb-preview.cjs <answer.md>` then `cairosvg` for a PNG | Write a render script |
+| To test the page without a browser | `scripts/qb-smoke.cjs` (recipe 1) | Write a new jsdom test |
 | To see the whole page | `node scripts/question-bank.cjs preview <id> --site html` | Build your own HTML |
 | To check an answer | `node scripts/question-bank.cjs answers --from <folder>` | Read the renderer to guess the rules |
 | Colours, icons and interaction on the page | Already done for every answer by `src/qbank.js` and `src/_css/qbank.css` | Add styles or HTML inside an answer |
@@ -339,6 +343,58 @@ The page is drawn in the browser by `src/qbank.js` (`drawAnswer`) from the HTML 
 
 **Preview without the password.** After a site build (`blargh --in src --out html`, in a copy of the repository if you like), `node scripts/question-bank.cjs preview <id> --site html` writes `private/question-bank/preview/<id>.page.html`: one page with the built CSS and `src/qbank.js` inlined, the answer exactly as the site draws it, and Light and Dark buttons. It holds answer text, so it stays in `private/`.
 
+## Changing the answer page, step by step
+
+Every change to the answer page follows the same loop: find the one place to change (table below), change only that, preview, smoke test, look at the diagrams as pictures, then put it live when the owner says so. Don't read whole files to find things: `grep -n` for the class or function name in the table.
+
+| To change | Where | Look for |
+| --- | --- | --- |
+| A section's colour, card style or spacing | `src/_css/qbank.css` | `.qa-sec--<kind>`, `.qa-sec__*` |
+| Size, spacing and line length of answer text | `src/_css/qbank.css` | `.qa .prose`, `--qa-read` |
+| Text size in diagrams | `scripts/qb-diagram.cjs` and `src/_css/qbank.css` | `FL`, `FS`, `FE`, `FG`; `.qd-l`, `.qd-s`, `.qd-et`, `.qd-note`, `.qd-gl` |
+| How wide a diagram stays on a phone | `src/_css/qbank.css` | `.qd-scroll svg` `min-width` |
+| Diagram pen: tools, colours, widths, eraser | `src/qbank.js` | `INK_C`, `INK_W`, `diagramInk`, `inkTools`, `inkFigure` |
+| Full screen diagram viewer | `src/qbank.js` | `openDiagram` |
+| Where drawings are saved | `src/components.js` | `window.__qdInk`, `qdClean` |
+| Try-first gate, follow-up marks, self-check | `src/qbank.js` | `setGate`, `qa-fu`, `qa-mc` |
+| A new section kind | `scripts/qb-answers.cjs` and `src/qbank.js` | `KINDS`; `SEC_NAME`, `SEC_SUB`, `SEC_ICON` |
+| A new icon or logo | `scripts/qb-icons.cjs`, `scripts/qb-logos.json` | see "Diagrams" |
+
+**Recipe 1: check any change without a browser.** There is no password and often no browser in an AI session, so:
+
+```terminal
+❯ blargh --in src --out html
+❯ node scripts/question-bank.cjs preview 88926597d5 --site html
+❯ NODE_PATH=/tmp/jd/node_modules node scripts/qb-smoke.cjs private/question-bank/preview/88926597d5.page.html
+❯ node scripts/qb-preview.cjs private/question-bank/answers/88926597d5.md
+❯ python3 -c "import cairosvg; cairosvg.svg2png(url='private/question-bank/preview/88926597d5-1.svg', write_to='/tmp/d1.png', output_width=1400)"
+```
+
+The build may be done in a copy of the repository. `qb-smoke.cjs` opens the preview in jsdom (install it once with `npm install --prefix /tmp/jd jsdom`; it is not a site dependency) and checks the sections, the gate, the self-check and the diagram pen, exiting 1 on a failure. The PNG is how you look at a diagram: open it with your image tool and check that no label overlaps a box, a line or another label. The answer files come from `fetch` (see "Full answers"). Everything under `private/` stays out of git.
+
+**Recipe 2: make it more readable.** These are the floors; never go smaller:
+
+- Answer text: 17 px (`1.0625rem`) with line height 1.75 on tablets and computers, about 16.3 px with 1.72 on phones, lines at most `--qa-read` (68 characters), paragraphs `0.85em` apart, list items `0.45rem`, table cells padded `0.55rem 0.75rem`.
+- Diagram text: labels 15 px, sub lines, edge labels and notes 12.5 px, group labels 12 px. A diagram on a phone stays at least 78% of its full width (it scrolls sideways) so labels stay about 12 px; Full screen zooms further.
+- Edge labels use the text colour, not the muted one, so they read on both themes.
+
+To change a diagram size, change the constant in `qb-diagram.cjs` and the matching rule in `qbank.css` together (box sizes are worked out from the constants), then redraw every answer's diagrams with `qb-preview.cjs` and look at each PNG, because bigger text wraps sooner. The lock workflow redraws the live page from the answer files, so no answer file needs to change.
+
+**Recipe 3: change a section's look.** Edit its block in `qbank.css`; keep colours as `--qa-c` so light and dark both work, and test both with the preview's Light and Dark buttons.
+
+**Recipe 4: change the diagram pen.** Colours are `INK_C` (`"fg"` means the page's text colour, so it shows on both themes), widths are `INK_W` (10 or wider draws as a see-through marker). The S Pen eraser end (`buttons & 32`) and side button (`buttons & 2` on a pen) rub out in `erasing()`. A finger never draws in the answer (it scrolls) and pans or pinches in Full screen. Keep the saved format `{id, t, c, w, p}` and the `del: 1` tombstones: sync and backup depend on them. Run `qb-smoke.cjs` after any change: it draws, rubs out, undoes and opens Full screen.
+
+### Putting a change live
+
+Only when the owner has said to (for example "Put it live"). On the work branch:
+
+1. Run `node scripts/check-code-blocks.cjs` and recipe 1, then commit and push the branch. The **Check** workflow builds the site the same way the deploy does; wait for it to pass (`gh api "repos/haranloga/haranloga.github.io/actions/runs?per_page=5" --jq '.workflow_runs[] | [.name,.head_sha[0:7],.status,.conclusion] | @tsv'`).
+2. `git fetch origin main` and merge it if it moved (another session may be working on the site), push again, and wait for Check again.
+3. Fast-forward main: `git push origin <branch>:main`. **Build and Deploy** publishes the site. When the push touches `question-bank/` or the question bank scripts (`qb-*.cjs`, `question-bank.cjs`), **Lock question bank** also runs: it fetches the answers, rebuilds and encrypts the page, commits `src/locked/questions`, and that commit deploys again. Its log says how many full answers it built ("9 full answers").
+4. No cache step is needed: `qbank.js` and the CSS are loaded with a version hash, and open pages offer Reload.
+
+An answer file change goes to meganotes first (branch `claude/project-thread-wjtjm2`, see "Where answers live"), then `answers --from` records it here, then the steps above.
+
 ## Commands
 
 Run from the repository root.
@@ -358,6 +414,8 @@ Run from the repository root.
 ❯ node scripts/question-bank.cjs preview 88926597d5 --site html
 ❯ node scripts/qb-preview.cjs private/question-bank/answers/88926597d5.md
 ❯ node scripts/qb-preview.cjs --gallery
+❯ node scripts/qb-preview.cjs --list
+❯ NODE_PATH=/tmp/jd/node_modules node scripts/qb-smoke.cjs private/question-bank/preview/88926597d5.page.html
 ```
 
 - `fetch` takes the newest daily backup of meganotes (the `app-backups` release of `haranloga/meganotes`, read with `gh`) and writes `private/question-bank/bank.json`. Use `--url http://localhost:3000` instead when meganotes runs on this computer, or `--zip <file>` for a backup you downloaded. It also downloads the full answers from meganotes (see "Full answers").
@@ -366,7 +424,7 @@ Run from the repository root.
 - `update` ranks everything again and writes the ledger: new questions that rank inside a round's top 100 come in (at most 25 a round a month), and new role picks fill roles that have fewer than 30. Run it with `--dry-run` first to see the counts.
 - `review` writes `private/question-bank/review.md`: every question on the page by round, with its id. Read it to find repeats and misfiled questions.
 - `same A B` records that A is another wording of B, `move` files a question under another round, `drop` takes one off the page. Each is saved in `question-bank/review.json` and holds every month after. Run `update` after `same` so the ledger records it.
-- `preview <id>` writes one answer as a page to open in a browser (see "How an answer page looks and works"). `qb-preview.cjs` draws an answer's diagrams, or with `--gallery` every icon and logo.
+- `preview <id>` writes one answer as a page to open in a browser (see "How an answer page looks and works"). `qb-preview.cjs` draws an answer's diagrams, with `--gallery` every icon and logo, and with `--list` prints their names. `qb-smoke.cjs` tests a preview page without a browser (recipe 1).
 - `build` writes the encrypted page. It needs the library password file, and refuses any password that does not open the library. `--skip-unchanged` leaves the page alone when its questions and answers are the same as last time (the build date and the backup's name don't count), so the workflow makes no empty commits.
 
 ## Monthly update

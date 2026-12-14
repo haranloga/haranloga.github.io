@@ -248,6 +248,18 @@ The language is in QUESTION-BANK.md, "Diagrams". How to use it well:
 - **Six to twelve nodes.** More than that is two diagrams.
 - **Render and look.** `node scripts/qb-preview.cjs private/question-bank/answers/<id>.md` and open the result. Fix overlapping labels before you push.
 
+- **Every diagram in the new style.** Architecture, data flow and troubleshooting diagrams all use `style icons` with the shared icons and logos. A plain boxes-only diagram from before the redesign is converted when you touch its answer: same nodes, edges and meaning, new style, then render and look.
+
+## Accuracy and coverage review
+
+The owner wants every answer accurate, clearly explained and covering all or most of what matters for its topic. Review an answer this way when you write it, and when you are asked to check or improve one:
+
+1. **Facts.** List every number, limit, default, version and named behaviour in the answer (a service quota, a protocol detail, a latency, a complexity). Check each against a reliable source: the official documentation, the RFC or paper, or a well-known engineering write-up. Fix what is wrong, and drop what you cannot check instead of guessing. Write estimates as estimates ("about", "on the order of") with the arithmetic shown.
+2. **Coverage.** Write down what a strong candidate would cover for this question: for a design, requirements, scale estimates, the API or data model, the core design, the hard parts, failure handling, security, cost and trade-offs; for troubleshooting, the triage order, the signals to read at each layer, the likely causes and how to tell them apart, the fix and the prevention; for a concept, what it is, how it works underneath, when to use it and not, and the common pitfalls. Add what is missing to the section it belongs in, briefly.
+3. **Clarity.** Each section opens with its point. Terms are explained the first time they appear. Steps are numbered when order matters. A reader who has not seen the topic should follow it.
+4. **Consistency.** The spoken answer, takeaways and self-check say the same things as the answer. A self-check option that is now wrong after a fix is fixed too.
+5. **Report.** Say per answer what you fixed and what you added, with the source for any corrected fact.
+
 ## Which sections each round needs
 
 | Round | Sections to include |

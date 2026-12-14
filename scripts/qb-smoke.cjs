@@ -7,7 +7,8 @@
 // jsdom is not a dependency of this site: install it once outside the repository with
 // `npm install --prefix /tmp/jd jsdom` and point NODE_PATH at it as above.
 // It opens the page, checks the sections, the try-first gate, the self-check, the diagrams, and drives
-// the diagram pen (draw, rub out with the S Pen eraser button, undo, full screen). It prints what it
+// the diagram pen (draw, rub out part of a stroke or all of it, undo, redo, an arrow, the highlighter,
+// text, the saved note, clear all, full screen). It prints what it
 // checked and exits 1 on the first failure or on any script error on the page.
 "use strict";
 const fs = require("fs");
@@ -37,7 +38,7 @@ const dom = new JSDOM(fs.readFileSync(file, "utf8"), {
 const w = dom.window, d = w.document;
 const fail = (m) => { console.error("FAIL: " + m); process.exit(1); };
 const ok = (cond, m) => { if (!cond) fail(m); console.log("ok   " + m); };
-setTimeout(() => {
+setTimeout(async () => {
     ok(!errors.length, "no script errors" + (errors.length ? ": " + errors.join("; ") : ""));
     const secs = d.querySelectorAll(".qa-sec");
     ok(secs.length > 0, secs.length + " sections drawn");
@@ -60,15 +61,54 @@ setTimeout(() => {
             svg.dispatchEvent(e);
         };
         const n = () => svg.querySelectorAll("g.qd-inkg path").length;
-        ev("pointerdown", 10, 10); ev("pointermove", 50, 40); ev("pointermove", 90, 80); ev("pointerup", 90, 80);
+        const tick = () => new Promise((r) => setTimeout(r, 20));
+        const tool = (k) => fig.querySelector('.qd-tools [data-tool="' + k + '"]');
+        const btn = (label) => [...fig.querySelectorAll(".qd-tools button")].find((b) => b.textContent.trim() === label);
+        const drag = (pts, extra) => { ev("pointerdown", pts[0][0], pts[0][1], extra); pts.slice(1).forEach((p) => ev("pointermove", p[0], p[1], extra)); const z = pts[pts.length - 1]; ev("pointerup", z[0], z[1], Object.assign({}, extra, { buttons: 0 })); };
+        drag([[10, 10], [50, 40], [90, 80]]);
+        await tick();
         ok(n() === 1, "a pen stroke is drawn");
-        ev("pointerdown", 50, 40, { buttons: 32 }); ev("pointerup", 50, 40, { buttons: 0 });
-        ok(n() === 0, "the S Pen eraser rubs it out");
-        [...fig.querySelectorAll(".qd-tl")].find((b) => b.textContent === "Undo").click();
+        ok(tool("erase") && tool("hl") && tool("arrow") && tool("text") && btn("Redo"), "the tools have a highlighter, shapes, text, an eraser and redo");
+        drag([[50, 40]], { buttons: 32 });
+        await tick();
+        ok(n() === 2, "the S Pen eraser rubs out only the part it touches (the stroke is now two pieces)");
+        btn("Undo").click(); await tick();
+        ok(n() === 1, "Undo brings the whole stroke back");
+        btn("Redo").click(); await tick();
+        ok(n() === 2, "Redo rubs it out again");
+        btn("Undo").click(); await tick();
+        tool("erase").click(); await tick();
+        fig.querySelector('.qd-tools [data-er="stroke"]').click(); await tick();
+        drag([[50, 40]]);
+        await tick();
+        ok(n() === 0, "the Eraser set to Whole strokes takes the whole stroke");
+        btn("Undo").click(); await tick();
         ok(n() === 1, "Undo brings it back");
+        tool("arrow").click(); await tick();
+        drag([[10, 120], [60, 120], [140, 120]]);
+        await tick();
+        const arrow = [...svg.querySelectorAll("g.qd-inkg path")].pop();
+        ok(n() === 2 && (arrow.getAttribute("d").match(/M/g) || []).length === 2, "the Arrow tool draws a straight arrow with a head");
+        tool("hl").click(); await tick();
+        drag([[10, 160], [80, 160]]);
+        await tick();
+        ok(svg.querySelector("g.qd-inkg path.qd-ink--mark"), "the highlighter draws see-through");
+        w.prompt = () => "Load balancer";
+        tool("text").click(); await tick();
+        drag([[30, 200]]);
+        await new Promise((r) => setTimeout(r, 60));
+        const tx = svg.querySelector("g.qd-inkg text");
+        ok(tx && tx.textContent === "Load balancer", "the Text tool puts words on the diagram");
+        const save = fig.querySelector(".qd-save");
+        ok(save && /preview/i.test(save.textContent), "the tools say whether the drawing is saved (" + (save ? save.textContent : "none") + ")");
+        btn("Clear all").click(); await tick();
+        ok(svg.querySelectorAll("g.qd-inkg path, g.qd-inkg text").length === 0, "Clear all rubs out everything");
+        btn("Undo").click(); await tick();
+        ok(svg.querySelectorAll("g.qd-inkg path, g.qd-inkg text").length === 4, "one Undo brings everything back");
+        tool("pen").click(); await tick();
         fig.querySelector("[data-qd-full]").click();
         const v = d.querySelector(".qd-view");
-        ok(v && v.querySelectorAll("g.qd-inkg path").length === 1, "full screen shows the drawing");
+        ok(v && v.querySelectorAll("g.qd-inkg path, g.qd-inkg text").length === 4, "full screen shows the drawing");
         v.querySelector(".qd-btn--x").click();
         ok(!d.querySelector(".qd-view"), "full screen closes");
     }

@@ -6286,15 +6286,23 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     window.__deleteCustomCard = (book, id) => okSlug(book) ? encUpdate(ccKey(book), (cur) => ccClean(cur).filter((c) => c.id !== id), (l) => !l.length) : null;
 
     // ── Drawing on a question bank diagram (src/qbank.js) ──
-    // ink:/locked/questions/a/<id>/d<n>/ holds {v: 1, s: [{id, t, c, w, p}]}: strokes in the diagram's own
-    // coordinates, encrypted like other ink. An erased stroke stays as {id, t, del: 1}, so sync (lists joined
+    // ink:/locked/questions/a/<id>/d<n>/ holds {v: 1, s: [{id, t, c, w, p, k?, tx?}]}: strokes in the diagram's own
+    // coordinates, encrypted like other ink. k is the tool (none for the pen; hl, line, arrow, rect, ellipse, text),
+    // a shape keeps its two points in p, text its one point and its words in tx. An erased stroke stays as {id, t, del: 1}, so sync (lists joined
     // by id, later t wins) never brings it back.
     const qdKey = (pid, n) => (/^[0-9a-f]{10}$/.test(String(pid)) && /^\d{1,2}$/.test(String(n)) ? "ink:/locked/questions/a/" + pid + "/d" + n + "/" : "");
+    const QD_KINDS = ["hl", "line", "arrow", "rect", "ellipse", "text"];
     const qdClean = (d) => {
         const l = (d && Array.isArray(d.s) ? d.s : []).filter((x) => x && typeof x.id === "string" && /^[a-z0-9]{4,20}$/.test(x.id))
-            .map((x) => (x.del ? { id: x.id, t: +x.t || 0, del: 1 } : { id: x.id, t: +x.t || 0, c: String(x.c || "fg").slice(0, 12), w: Math.min(40, Math.max(0.5, +x.w || 2.5)), p: String(x.p || "").slice(0, 60000) }))
-            .filter((x) => x.del || /^[-\d., ]+$/.test(x.p));
-        const live = l.filter((x) => !x.del).slice(-1500), dead = l.filter((x) => x.del).sort((a, b) => b.t - a.t).slice(0, 500);
+            .map((x) => {
+                if (x.del) return { id: x.id, t: +x.t || 0, del: 1 };
+                const o = { id: x.id, t: +x.t || 0, c: String(x.c || "fg").slice(0, 12), w: Math.min(40, Math.max(0.5, +x.w || 2.5)), p: String(x.p || "").slice(0, 60000) };
+                if (QD_KINDS.includes(x.k)) o.k = x.k; // a highlighter stroke, a shape (two points) or text (one point)
+                if (o.k === "text") o.tx = String(x.tx || "").slice(0, 200);
+                return o;
+            })
+            .filter((x) => x.del || (/^[-\d., ]+$/.test(x.p) && (x.k !== "text" || x.tx)));
+        const live = l.filter((x) => !x.del).slice(-3000), dead = l.filter((x) => x.del).sort((a, b) => b.t - a.t).slice(0, 800);
         return { v: 1, s: live.concat(dead) };
     };
     window.__qdInk = {
@@ -6323,9 +6331,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         host.after(sec);
         window.scrollTo(0, 0);
         const page = sec.querySelector(".scr__page"), path = "/locked/scratch/" + id + "/";
-        const api = window.__ink(page, { path });
+        // The library's own pen steps aside while the scratch page is open (only one page pen at a time)
+        const held = window.__pagePen;
+        if (held) held.api.cleanup();
+        const api = window.__ink(page, { path, scratch: true });
         if (api) api.toggle();
-        const close = (hash) => { if (api) api.cleanup(); sec.remove(); host.hidden = false; window.removeEventListener("hashchange", onHash); if (hash !== false) history.replaceState(null, "", location.pathname + location.search); window.scrollTo(0, 0); };
+        const close = (hash) => { if (api) api.cleanup(); sec.remove(); host.hidden = false; if (held && held.box.isConnected && window.__ink) window.__ink(held.box, held.opt); window.removeEventListener("hashchange", onHash); if (hash !== false) history.replaceState(null, "", location.pathname + location.search); window.scrollTo(0, 0); };
         const onHash = () => { if (!/^#scratch=/.test(location.hash)) close(false); };
         window.addEventListener("hashchange", onHash);
         history.replaceState(null, "", "#scratch=" + id);
@@ -7112,7 +7123,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ui.querySelector('[data-i="pagecard"]').hidden = !!opt.path && opt.cardBook === undefined;
             say(on ? (sel.size ? sel.size + " selected. Drag to move, pick a colour to recolour." : leveling ? "Drag a box round the writing to level it" : prefs.tool === "note" ? "Tap the page to put a sticky note there" : prefs.tool === "lasso" && !sel.size ? "Circle ink to select it" : stat()) : "");
         }
-        const mainPen = !scr && !opt.path; // the chapter's own pen: its on/off carries to the next page in this tab
+        const mainPen = !scr && (!opt.path || opt.main); // the page's own pen (a chapter, or a view of the question bank): its on/off carries to the next page in this tab
         function setOn(v) {
             on = v;
             if (mainPen) try { if (v) sessionStorage.setItem("ink-pen", "1"); else sessionStorage.removeItem("ink-pen"); } catch (e) { /* storage blocked */ }
@@ -7221,6 +7232,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!document.querySelector(".ink-cv.is-on")) document.documentElement.classList.remove("ink-on");
             clearTimeout(noteSave);
             cv.remove(); ui.remove(); notesLayer.remove();
+            if (window.__pagePen && window.__pagePen.box === box && !scr) window.__pagePen = null;
         }
         fit();
         reload();
@@ -7230,7 +7242,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const back = () => { if (box.isConnected && !on && !document.documentElement.classList.contains("rp-open")) setOn(true); };
             if (document.prerendering) document.addEventListener("prerenderingchange", () => setTimeout(back, 60), { once: true }); else setTimeout(back, 60);
         }
-        return { cleanup, toggle: () => setOn(!on), setOn, isOn: () => on, count: () => strokes.length, layout };
+        const api = { cleanup, toggle: () => setOn(!on), setOn, isOn: () => on, count: () => strokes.length, layout };
+        // The page's own pen, so a scratch page can set it aside while it is open and give it back after
+        if (!scr && !opt.scratch) window.__pagePen = { api, box, opt };
+        return api;
     };
     // ── Rough paper: sheets of blank paper that belong to a page ──
     // A tab on the right edge pulls the paper in beside the chapter (full screen on a narrow
@@ -7246,9 +7261,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     const roughUpdate = (p, fn) => encUpdate(roughKey(p), (cur) => roughClean(fn(roughClean(cur))), (v) => !v.sheets.length);
     const roughInk = (id) => "/locked/rough/" + id + "/";
     const PAPER_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>';
-    window.__rough = function (box) {
+    // opt.path: the page the sheets belong to, when it is not the address (the question bank keeps them per answer).
+    // setPath(p) moves the paper to another page's sheets without a reload.
+    window.__rough = function (box, opt) {
         if (!box || document.querySelector(".rp-tab")) return null;
-        const path = hlPath(), book = bookHere(), root = document.documentElement;
+        let path = hlPath(opt && opt.path);
+        const book = bookHere(), root = document.documentElement;
         const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         let meta = { act: "", sheets: [] }, api = null, isOpen = false, active = "", trash = null, undoTimer = 0, renaming = "";
         const tab = document.createElement("button");
@@ -7446,7 +7464,16 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         };
         window.addEventListener("hashchange", fromHash);
         if (/^#rough(=|$)/.test(location.hash)) setTimeout(fromHash, 400);
-        return { open, close };
+        const setPath = (p) => {
+            const np = hlPath(p);
+            if (np === path) return;
+            close();
+            path = np;
+            meta = { act: "", sheets: [] };
+            badge();
+            roughRead(np).then((m) => { if (path === np) { meta = m; badge(); } });
+        };
+        return { open, close, setPath, tab, panel };
     };
 
     const PEN_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -10260,6 +10287,12 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     if (window.matchMedia && matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
 
     const slug = (t, i) => t.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "section-" + i;
+    // Every locked page gets the Pen (write and draw on it) and the Paper tab (rough sheets, pulled in from the right edge).
+    // The question bank sets up its own, per answer (src/qbank.js).
+    const pagePen = (box) => {
+        if (window.__ink) window.__ink(box);
+        if (window.__rough) window.__rough(box);
+    };
     function enhance() {
         // The library dashboard: drawn from its JSON, not prose
         const libJson = out.querySelector("script[data-library]");
@@ -10267,6 +10300,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             out.classList.remove("prose");
             root.classList.add("is-library");
             window.__renderLibrary(out, libJson.textContent);
+            pagePen(out);
             return;
         }
         // The interview question bank: its renderer is a file of its own (src/qbank.js), loaded only here
@@ -10292,6 +10326,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         const csJson = out.querySelector("script[data-cheatsheet]");
         if (csJson && window.__renderCheatsheet) {
             window.__renderCheatsheet(out, csJson.textContent, root);
+            pagePen(out);
             return;
         }
         // A book home or chapter: its own layout around the content
@@ -10430,9 +10465,8 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
                 },
             });
         }
-        // Pen ink over notebooks and chapters
-        if (window.__ink && !root.classList.contains("is-book")) window.__ink(out.querySelector(".bk-main") || out);
-        if (window.__rough && !root.classList.contains("is-book")) window.__rough(out.querySelector(".bk-main") || out);
+        // Pen ink and rough paper over notebooks, chapters and book homes
+        pagePen(out.querySelector(".bk-main") || out);
         // Mind maps, then a #section link from the address bar (now that it exists)
         if (bookCtl && bookCtl.after) bookCtl.after();
         // Where you left off, on every page with content (not the book home)

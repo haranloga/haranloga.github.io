@@ -2,13 +2,28 @@
 
 This is the guide for the question bank page, `/locked/questions/`. It is written for any AI model or person who knows nothing else about it (Claude, Codex, Gemini, Copilot or anyone): this file is enough. Read "Start here", then the part for your task.
 
+## The owner's requirements (read first)
+
+The owner asked for all of this in a chat on Dec 14, 2026, and asked that it be written here so it holds after that chat is gone. Every change to the question bank keeps to it.
+
+1. **Colourful answer pages.** Each part of an answer has its own colour and icon, readable in light and dark mode.
+2. **Learn by doing.** "Try it first" before the answer shows, follow-ups you tap to reveal, key takeaways, and a self-check quiz on every full answer.
+3. **Real diagrams in one style.** Diagrams use only the shared icon library (`scripts/qb-icons.cjs`) and logos (`scripts/qb-logos.json`) in the new illustrated style (`style icons`). Official cloud and product logos stay unchanged, and only where their licence allows; a service with no logo gets the nearest generic icon (see "Diagrams"). Every diagram in every answer is in this style: none stays in the old boxes-only look.
+4. **Reuse, don't rebuild.** Use the icon pack, the answer template, the preview and test scripts that exist ("Reuse, don't rebuild"), to save time and tokens. Never redraw icons or restyle one answer on its own.
+5. **Draw on diagrams.** The S Pen (and a mouse) draws on every diagram, with an eraser that rubs out just the part you touch or whole strokes (the S Pen's side button and eraser end too), undo and redo, a highlighter, line, arrow, box, circle and text, colours and sizes, and Clear all that Undo brings back. Drawings are saved with your notes (encrypted, synced, in backups), and the tools say when they are saved.
+6. **Pen, notes and swipe on every locked page.** Every `/locked/` page, the question bank included, has the Pen (write on the page), the Paper tab (rough sheets that slide in from the side with a swipe) and, where there is a next and previous page, swipe between them. See CLAUDE.md ("Pen and Paper on every locked page") and "Pen, Paper and swipe on the whole page" below.
+7. **Easy to read.** Text and diagram labels are large enough on a phone and a tablet, in portrait and landscape (the floors are in "Changing the answer page, step by step").
+8. **Accurate, clear and complete answers.** Every answer is correct, clearly explained and covers all or most of what matters for its topic. Check figures, limits and claims against reliable sources (official documentation, the original papers or well-known engineering write-ups), not memory, and fix errors and gaps when you find them. ANSWER-GUIDE.md has the checklist ("Accuracy and coverage review").
+9. **Document everything.** Anything new about the page, the answers or how to do a task goes into this guide, ANSWER-GUIDE.md or CLAUDE.md in the same change, so a model starting cold can do it.
+10. **Going live.** The owner looked at a preview before the first redesign went live, then asked to put it live. Changes go live by pushing to `main` once the checks pass (see "Putting a change live"); the owner never runs commands.
+
 ## Start here
 
 **What it is.** A password-protected study page on the owner's public blog (haranloga.github.io, a static site built with blargh and deployed by GitHub Pages). It lists the best interview questions per round, taken from the owner's question banks in their private app **meganotes** (GitHub repo `haranloga/meganotes`). Some questions have a full study answer. Everything readable stays private: the page is encrypted, and the answers and the bank copy live only in the private meganotes repo.
 
 **What you need.** Write access to both repositories through `git` and `gh` (GitHub CLI), and Node.js. You never need the library password: GitHub locks the page (see "Locking on GitHub"). Never ask the owner for the password or a token, and never give them commands to run.
 
-**Which task?**
+**Which task?** Before any of them, read "The owner's requirements" above.
 
 | The owner says | Do this |
 | --- | --- |
@@ -19,7 +34,8 @@ This is the guide for the question bank page, `/locked/questions/`. It is writte
 | The page didn't update, or the Lock question bank run failed | "Locking on GitHub" |
 | "Make the answers look better", or a change to the answer page or its diagrams | "How an answer page looks and works", "Changing the answer page, step by step" and "Diagrams" |
 | "Make it more readable", "the text or diagram labels are too small" | "Changing the answer page, step by step", recipe 2 |
-| Drawing on diagrams, the S Pen, colours or the rubber | "How an answer page looks and works" (Drawing on diagrams) and recipe 4 |
+| Drawing on diagrams, the S Pen, tools, colours or the eraser | "How an answer page looks and works" (Drawing on diagrams) and recipe 4 |
+| The Pen, Paper tab or swipe on the bank's pages | "How an answer page looks and works" (Pen, Paper and swipe on the whole page) |
 | "Put it live" | "Changing the answer page, step by step", "Putting a change live" |
 
 **Writing an answer?** Read [ANSWER-GUIDE.md](ANSWER-GUIDE.md) as well: what each section must hold, a good and a weak example of each, and a checklist.
@@ -337,7 +353,9 @@ The page is drawn in the browser by `src/qbank.js` (`drawAnswer`) from the HTML 
 
 **Follow-up marks** (Got it, Not yet) and self-check picks last for the visit only; the lasting marks are the page's Practised, Nailed and Star.
 
-**Drawing on diagrams.** Every diagram has a Draw button: the S Pen or a mouse draws, a finger scrolls, and the pen's side button or eraser end rubs out (there is also a Rubber button, five colours, Thin, Thick and Marker, Undo and Clear). In Full screen the S Pen always draws and a finger moves and pinches. Strokes are kept in the diagram's own coordinates, so they stay on the same boxes at any size and zoom. They are saved per answer and diagram as `ink:/locked/questions/a/<id>/d<n>/` (`{v, s: [{id, t, c, w, p}]}`, n counts the answer's diagrams from 0), encrypted like other ink, so backup, sync and password changes carry them; a rubbed-out stroke stays as `{id, t, del: 1}` so sync never brings it back. Code: `diagramInk`, `inkTools`, `inkFigure` and the pen part of `openDiagram` in `src/qbank.js`, storage `window.__qdInk` in `components.js`. Adding or removing a diagram above another in an answer moves its drawings to the next one, so add new diagrams after the existing ones where you can.
+**Drawing on diagrams.** Every diagram has a Draw button. The S Pen or a mouse draws, a finger scrolls, and the pen's side button or eraser end rubs out with any tool. The tools bar has three rows: the tools (Pen, Highlight, Line, Arrow, Box, Circle, Text, Eraser; on a phone only their icons show), then six colours and Thin, Medium and Thick (or, with the Eraser picked, "Just the part I touch" or "Whole strokes"), then Undo, Redo, Clear all and a note that says whether the drawing is saved ("✓ Saved", "Saving…", "Not saved: try again", or "Not kept in a preview" when the notes store is missing). Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) undo and redo. The part eraser cuts a stroke where it touches and keeps the rest as new strokes; a shape rubbed in part becomes pen strokes; text always goes whole. One rubbing drag, or Clear all, is one Undo. The last tool, colour, size and eraser kind are remembered on this device (`qd-ink` in localStorage). In Full screen the S Pen always draws with the chosen tool and a finger moves and pinches. Strokes are kept in the diagram's own coordinates, so they stay on the same boxes at any size and zoom. They are saved per answer and diagram as `ink:/locked/questions/a/<id>/d<n>/` (`{v, s: [{id, t, c, w, p, k?, tx?}]}`; `k` is the tool, none for the pen, else `hl`, `line`, `arrow`, `rect`, `ellipse` or `text`; a shape keeps its two points in `p`, text its one point and its words in `tx`; n counts the answer's diagrams from 0), encrypted like other ink, so backup, sync and password changes carry them; a rubbed-out stroke stays as `{id, t, del: 1}` so sync never brings it back. Up to 3000 strokes per diagram are kept. Code: `diagramInk` (with `commit`, which adds and removes strokes in one saved step, and the undo and redo stacks of `{a, r}` entries), `inkTools`, `inkFigure` and the pen part of `openDiagram` in `src/qbank.js`, storage `window.__qdInk` and `qdClean` in `components.js`. Adding or removing a diagram above another in an answer moves its drawings to the next one, so add new diagrams after the existing ones where you can.
+
+**Pen, Paper and swipe on the whole page.** Besides the diagrams, every view of the bank has the site's own Pen (bottom corner: write anywhere on the page, with its lasso, sticky notes and shapes) and the Paper tab on the right edge (rough sheets, pulled in with a swipe from the right edge). Each view keeps its own: an answer or question under `/locked/questions/a/<id>/` (the same place as its highlights), a practice view under `c/<id>/`, a round under `r/<sec>-<round slug>/`, tracking under `t/<sec>/`, the rest under `/locked/questions/`. `penFor(rt)` in `src/qbank.js` sets both up after every `draw()` (`window.__ink(wrap, {path, main: true})`, so Pen mode stays on from one answer to the next, and `rough.setPath(path)`). On a touch screen a sideways swipe on an answer or question goes to the next or previous one (`swipe`, set in `drawAnswer` and `drawQuestion`), never with the S Pen or the Pen on, from the screen edges, or from code, tables, a diagram being drawn on or anything that scrolls sideways.
 
 **To change the look,** edit `src/_css/qbank.css` (the block from "The parts of an answer" to "End of the answer", and `.qd-*` for diagrams) and `src/qbank.js`. Section kinds come from `KINDS` in `scripts/qb-answers.cjs`; a new kind also needs a name, subtitle and icon in `SEC_NAME`, `SEC_SUB` and `SEC_ICON` in `src/qbank.js` and a colour in qbank.css. Test with the preview below at phone, tablet and desktop widths, in both themes, and check `document.documentElement.scrollWidth` stays at the screen width.
 
@@ -382,7 +400,7 @@ To change a diagram size, change the constant in `qb-diagram.cjs` and the matchi
 
 **Recipe 3: change a section's look.** Edit its block in `qbank.css`; keep colours as `--qa-c` so light and dark both work, and test both with the preview's Light and Dark buttons.
 
-**Recipe 4: change the diagram pen.** Colours are `INK_C` (`"fg"` means the page's text colour, so it shows on both themes), widths are `INK_W` (10 or wider draws as a see-through marker). The S Pen eraser end (`buttons & 32`) and side button (`buttons & 2` on a pen) rub out in `erasing()`. A finger never draws in the answer (it scrolls) and pans or pinches in Full screen. Keep the saved format `{id, t, c, w, p}` and the `del: 1` tombstones: sync and backup depend on them. Run `qb-smoke.cjs` after any change: it draws, rubs out, undoes and opens Full screen.
+**Recipe 4: change the diagram pen.** Colours are `INK_C` (`"fg"` means the page's text colour, so it shows on both themes), widths are `INK_W`, tools are `INK_T` with their icons in `INK_ICON` (20 by 20 outline paths). A new tool needs an entry in `INK_T`, its drawing in `inkEl` (and `shapeLines` for a shape, so the eraser can hit it), and its `k` added to `QD_KINDS` in `components.js`, or `qdClean` drops it when it is saved. The S Pen eraser end (`buttons & 32`) and side button (`buttons & 2` on a pen) rub out in `sideErase()`. A finger never draws in the answer (it scrolls) and pans or pinches in Full screen. Keep the saved format `{id, t, c, w, p, k?, tx?}` and the `del: 1` tombstones: sync and backup depend on them. Run `qb-smoke.cjs` after any change: it draws, rubs out part and all of a stroke, undoes and redoes, draws an arrow, a highlight and text, clears and opens Full screen.
 
 ### Putting a change live
 

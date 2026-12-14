@@ -242,6 +242,11 @@
             leavePractice();
             leaveAnswer();
             wrap.textContent = "";
+            swipe = null;
+            drawView(rt);
+            penFor(rt);
+        }
+        function drawView(rt) {
             if (rt.page === "practice") { drawPractice(rt.q); return; }
             if (rt.page === "answer") { drawAnswer(rt.q); return; }
             if (rt.page === "question") { drawQuestion(rt.q); return; }
@@ -249,6 +254,50 @@
             if (rt.page === "round") { if (view.at !== rt.round) { view.at = rt.round; view.rq = ""; } drawRound(rt.round); }
             else { drawHome(rt.page); }
         }
+
+        // ── Pen, rough paper and swipe, as on every locked page ──────────────
+        // Each view keeps its own ink and paper: an answer or question under /locked/questions/a/<id>/ (where its
+        // highlights are), a practice view under c/<id>/, a round under r/<sec>-<round>/, the rest under the bank itself.
+        let pen = null, swipe = null, tsw = null;
+        const rough = window.__rough ? window.__rough(wrap, { path: "/locked/questions/" }) : null;
+        function penPath(rt) {
+            if (rt.q) return "/locked/questions/" + (rt.page === "practice" ? "c/" : "a/") + rt.q.pid + "/";
+            if (rt.page === "round") return "/locked/questions/r/" + rt.sec + "-" + slug(rt.round) + "/";
+            if (rt.page === "tracking") return "/locked/questions/t/" + rt.sec + "/";
+            return "/locked/questions/";
+        }
+        function penFor(rt) {
+            const p = penPath(rt);
+            if (pen) { try { pen.cleanup(); } catch (e) { /* gone */ } pen = null; }
+            if (window.__ink) pen = window.__ink(wrap, { path: p, main: true });
+            if (rough) rough.setPath(p);
+        }
+        // On a touch screen, swipe left for the next answer or question and right for the previous one.
+        // Not with the S Pen or the Pen on, not from the edges (the phone's own gestures and the Paper tab),
+        // nor from code, tables, a diagram being drawn on, or anything that scrolls sideways
+        const sideScroll = (el) => {
+            for (let n = el; n && n !== wrap; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 2 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true;
+            return false;
+        };
+        wrap.addEventListener("touchstart", (e) => {
+            const t = e.touches[0];
+            const edge = t.clientX < 24 || t.clientX > window.innerWidth - 72;
+            const penOn = t.touchType === "stylus" || document.documentElement.classList.contains("ink-on");
+            tsw = swipe && e.touches.length === 1 && !edge && !penOn && !e.target.closest("pre, table, .mindmap, .qd-fig.is-drawing, input, textarea, select, .hl-pop, .ai-card, mark.hl, .ce, .qa-toc") && !sideScroll(e.target) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+        }, { passive: true });
+        wrap.addEventListener("touchend", (e) => {
+            if (!tsw || !swipe) return;
+            const t = e.changedTouches[0], dx = t.clientX - tsw.x, dy = t.clientY - tsw.y;
+            const okSw = Date.now() - tsw.at < 700 && Math.abs(dx) > 90 && Math.abs(dy) < Math.abs(dx) * 0.45;
+            tsw = null;
+            const sel = window.getSelection();
+            if (!okSw || (sel && !sel.isCollapsed)) return;
+            const to = dx < 0 ? swipe.next : swipe.prev;
+            if (!to) return;
+            const hint = h("div", { class: "bk-swipe" + (dx < 0 ? " is-next" : ""), text: (dx < 0 ? "Next: " : "Previous: ") + to.title });
+            document.body.appendChild(hint);
+            setTimeout(() => { hint.remove(); go(qHref(to)); }, 140);
+        }, { passive: true });
 
         // ── Shared pieces ──────────────────────────────────────────────────
         function counts(list) {
@@ -460,6 +509,7 @@
             const order = (x) => rounds[q.sec].indexOf(x.round) * 10000 + x.pos;
             sameSec.sort((a, b) => order(a) - order(b));
             const at = sameSec.indexOf(q), prevA = sameSec[at - 1], nextA = sameSec[at + 1];
+            swipe = { prev: prevA, next: nextA };
 
             wrap.appendChild(h("nav", { class: "qb-crumbs", "aria-label": "Question bank" },
                 h("a", { href: "#r=" + q.sec + "/" + slug(q.round), text: "← " + q.round }),
@@ -682,6 +732,7 @@
             const stops = [];
             const inRound = qs[q.sec].filter((x) => x.round === q.round).sort((a, b) => a.pos - b.pos);
             const at = inRound.indexOf(q), prevQ = inRound[at - 1], nextQ = inRound[at + 1];
+            swipe = { prev: prevQ, next: nextQ };
             wrap.appendChild(h("nav", { class: "qb-crumbs", "aria-label": "Question bank" },
                 h("a", { href: "#r=" + q.sec + "/" + slug(q.round), text: "← " + q.round }),
                 h("span", { class: "qb-crumbs__pn" },
@@ -857,13 +908,55 @@
         // Strokes are in the diagram's own coordinates, so they stay on the same boxes in the answer and in full screen,
         // at any zoom. The S Pen's side button or eraser end rubs out; a finger scrolls or pans.
         const SVGNS = "http://www.w3.org/2000/svg";
-        const INK_C = [["fg", "Ink"], ["#ef4444", "Red"], ["#3b82f6", "Blue"], ["#16a34a", "Green"], ["#f59e0b", "Amber"]];
-        const INK_W = [[2.5, "Thin"], [5, "Thick"], [14, "Marker"]];
-        const inkPref = () => { const d = { c: "#ef4444", w: 2.5 }; try { const v = JSON.parse(localStorage.getItem("qd-ink") || "{}"); return { c: INK_C.some((x) => x[0] === v.c) ? v.c : d.c, w: INK_W.some((x) => x[0] === v.w) ? v.w : d.w }; } catch (e) { return d; } };
-        const inkSetPref = (v) => { try { localStorage.setItem("qd-ink", JSON.stringify(v)); } catch (e) { /* blocked */ } };
+        const INK_C = [["fg", "Ink"], ["#ef4444", "Red"], ["#3b82f6", "Blue"], ["#16a34a", "Green"], ["#f59e0b", "Amber"], ["#8b5cf6", "Purple"]];
+        const INK_W = [[2.5, "Thin"], [5, "Medium"], [9, "Thick"]];
+        // Tools: [key, label, tip]. A stroke's k is its tool (none for the pen); shapes keep two points, text one point and its words
+        const INK_T = [
+            ["pen", "Pen", "Draw freehand"],
+            ["hl", "Highlight", "A see-through marker, to colour over boxes and labels"],
+            ["line", "Line", "A straight line: press, drag, let go"],
+            ["arrow", "Arrow", "A straight arrow: press where it starts, let go where it points"],
+            ["rect", "Box", "A rectangle: drag from one corner to the other"],
+            ["ellipse", "Circle", "A circle or oval: drag across it"],
+            ["text", "Text", "Tap where the words go, then type them"],
+            ["erase", "Eraser", "Rub out. The S Pen's side button or eraser end rubs out with any tool"],
+        ];
+        const INK_SHAPES = ["line", "arrow", "rect", "ellipse"];
+        const INK_ICON = {
+            pen: "M4 16l1-4 8-8 3 3-8 8-4 1z",
+            hl: "M6 13l5-9 4 2-5 9zM6 13l-1 3 3-1M4 18h12",
+            line: "M4 16L16 4",
+            arrow: "M4 16L16 4M9 4h7v7",
+            rect: "M3.5 5.5h13v9h-13z",
+            ellipse: "M3 10a7 5 0 1 0 14 0a7 5 0 1 0-14 0",
+            text: "M5 5h10M10 5v11M7.5 16h5",
+            erase: "M8.5 16.5L3.5 11.5l7-7 6 6-6 6zM6.5 8.5l6 6M8.5 16.5H17",
+            undo: "M7 5L3 9l4 4M3 9h9a5 5 0 0 1 0 10H8",
+            redo: "M13 5l4 4-4 4M17 9H8a5 5 0 0 0 0 10h4",
+        };
+        const inkIcon = (k) => {
+            const s = document.createElementNS(SVGNS, "svg");
+            s.setAttribute("viewBox", "0 0 20 20"); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", "qd-ic");
+            const p = document.createElementNS(SVGNS, "path");
+            p.setAttribute("d", INK_ICON[k] || "");
+            s.appendChild(p);
+            return s;
+        };
+        const inkPref = () => {
+            const d = { c: "#ef4444", w: 2.5, t: "pen", er: "part" };
+            try {
+                const v = JSON.parse(localStorage.getItem("qd-ink") || "{}") || {};
+                return { c: INK_C.some((x) => x[0] === v.c) ? v.c : d.c, w: INK_W.some((x) => x[0] === v.w) ? v.w : d.w, t: INK_T.some((x) => x[0] === v.t && v.t !== "erase") ? v.t : d.t, er: v.er === "stroke" ? "stroke" : "part" };
+            } catch (e) { return d; }
+        };
+        const inkSetPref = (v) => { try { localStorage.setItem("qd-ink", JSON.stringify(Object.assign(inkPref(), v))); } catch (e) { /* blocked */ } };
         const inkUid = () => (Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 12);
+        const inkPts = (p) => String(p || "").trim().split(/\s+/).map((x) => x.split(",").map(Number)).filter((x) => x.length === 2 && isFinite(x[0]) && isFinite(x[1]));
+        const inkFmt = (a) => a.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ");
+        const inkFs = (w) => Math.round(12 + w * 2); // text size for a width: Thin 17, Medium 22, Thick 30
+        const hlW = (w) => w * 3 + 6; // the highlighter is wider than the pen at the same setting
         function inkPathD(p) {
-            const a = p.trim().split(/\s+/).map((x) => x.split(",").map(Number)).filter((x) => x.length === 2 && isFinite(x[0]) && isFinite(x[1]));
+            const a = Array.isArray(p) ? p : inkPts(p);
             if (!a.length) return "";
             if (a.length === 1) return "M" + a[0][0] + " " + a[0][1] + "l0.01 0";
             let d = "M" + a[0][0] + " " + a[0][1];
@@ -871,66 +964,143 @@
             const z = a[a.length - 1];
             return d + "L" + z[0] + " " + z[1];
         }
+        const arrowHead = (a, b, w) => {
+            const L = Math.max(10, w * 3.2), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), s = 0.45;
+            return [[b[0] - L * Math.cos(ang - s), b[1] - L * Math.sin(ang - s)], [b[0] - L * Math.cos(ang + s), b[1] - L * Math.sin(ang + s)]];
+        };
+        // A shape's outline as polylines (for drawing, rubbing out and hit tests)
+        function shapeLines(k, a, w) {
+            if (a.length < 2) return [a];
+            const p = a[0], q = a[a.length - 1];
+            if (k === "line") return [[p, q]];
+            if (k === "arrow") { const hd = arrowHead(p, q, w); return [[p, q], [hd[0], q, hd[1]]]; }
+            if (k === "rect") return [[p, [q[0], p[1]], q, [p[0], q[1]], p]];
+            const cx = (p[0] + q[0]) / 2, cy = (p[1] + q[1]) / 2, rx = Math.abs(q[0] - p[0]) / 2, ry = Math.abs(q[1] - p[1]) / 2, out = [];
+            for (let i = 0; i <= 48; i++) { const t = (i / 48) * Math.PI * 2; out.push([cx + rx * Math.cos(t), cy + ry * Math.sin(t)]); }
+            return [out];
+        }
+        const shapeD = (k, a, w) => {
+            if (a.length < 2) return a.length ? "M" + a[0][0] + " " + a[0][1] + "l0.01 0" : "";
+            if (k === "ellipse") {
+                const p = a[0], q = a[a.length - 1], cx = (p[0] + q[0]) / 2, cy = (p[1] + q[1]) / 2, rx = Math.max(0.5, Math.abs(q[0] - p[0]) / 2), ry = Math.max(0.5, Math.abs(q[1] - p[1]) / 2);
+                return "M" + (cx - rx).toFixed(1) + " " + cy.toFixed(1) + "a" + rx.toFixed(1) + " " + ry.toFixed(1) + " 0 1 0 " + (2 * rx).toFixed(1) + " 0a" + rx.toFixed(1) + " " + ry.toFixed(1) + " 0 1 0 " + (-2 * rx).toFixed(1) + " 0";
+            }
+            return shapeLines(k, a, w).map((l) => "M" + l.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L")).join("") + (k === "rect" ? "Z" : "");
+        };
+        // Points along a polyline no further apart than step, so a rubber that passes between two saved points still hits
+        const densify = (a, step) => {
+            if (a.length < 2) return a.slice();
+            const out = [a[0]];
+            for (let i = 1; i < a.length; i++) {
+                const p = a[i - 1], q = a[i], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+                for (let j = 1; j <= n; j++) out.push([p[0] + ((q[0] - p[0]) * j) / n, p[1] + ((q[1] - p[1]) * j) / n]);
+            }
+            return out;
+        };
+        const inkLines = (s, step) => (!s.k || s.k === "hl" ? [densify(inkPts(s.p), step)] : shapeLines(s.k, inkPts(s.p), s.w).map((l) => densify(l, step)));
+        const textBox = (s) => { const a = inkPts(s.p)[0] || [0, 0], fs = inkFs(s.w); return [a[0], a[1] - fs, a[0] + Math.max(1, (s.tx || "").length) * fs * 0.56, a[1] + fs * 0.3]; };
+        const inkBox = (s) => {
+            if (s.k === "text") return textBox(s);
+            const a = inkPts(s.p);
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            a.forEach((q) => { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
+            const pad = s.w / 2 + (s.k === "arrow" ? Math.max(10, s.w * 3.2) : 0);
+            return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
+        };
         function inkEl(s) {
+            if (s.k === "text") {
+                const e = document.createElementNS(SVGNS, "text"), a = inkPts(s.p)[0] || [0, 0];
+                e.setAttribute("x", a[0]); e.setAttribute("y", a[1]);
+                e.setAttribute("class", "qd-ink-t" + (s.c === "fg" ? " qd-ink-t--fg" : ""));
+                if (s.c !== "fg") e.setAttribute("fill", s.c);
+                e.setAttribute("font-size", inkFs(s.w));
+                e.textContent = s.tx || "";
+                return e;
+            }
             const e = document.createElementNS(SVGNS, "path");
-            e.setAttribute("d", inkPathD(s.p));
-            e.setAttribute("class", "qd-ink" + (s.c === "fg" ? " qd-ink--fg" : "") + (s.w >= 10 ? " qd-ink--mark" : ""));
+            e.setAttribute("d", !s.k || s.k === "hl" ? inkPathD(s.p) : shapeD(s.k, inkPts(s.p), s.w));
+            e.setAttribute("class", "qd-ink" + (s.c === "fg" ? " qd-ink--fg" : "") + (s.k === "hl" || (!s.k && s.w >= 10) ? " qd-ink--mark" : ""));
             if (s.c !== "fg") e.setAttribute("stroke", s.c);
             e.setAttribute("stroke-width", s.w);
             return e;
         }
-        // One per diagram: its strokes, the svgs that show them, undo, and the pen's handlers
+        const inkCopy = (s) => { const c = { id: s.id, c: s.c, w: s.w, p: s.p }; if (s.k) c.k = s.k; if (s.tx) c.tx = s.tx; return c; };
+        // One per diagram: its strokes, the svgs that show them, undo and redo, and the pen's handlers
         function diagramInk(pid, n) {
-            let all = [], ready = false;
-            const views = new Set(), undo = [], changed = new Set();
+            let all = [], ready = false, pending = 0, failed = false, busy = 0, note = 0;
+            const views = new Set(), undo = [], redo = [], changed = new Set();
             const live = () => all.filter((s) => !s.del);
             const layer = (svg) => { let g = svg.querySelector(":scope > g.qd-inkg"); if (!g) { g = document.createElementNS(SVGNS, "g"); g.setAttribute("class", "qd-inkg"); svg.appendChild(g); } return g; };
-            const paint = (svg) => { const g = layer(svg); g.textContent = ""; live().forEach((s) => g.appendChild(inkEl(s))); };
-            const paintAll = () => { views.forEach(paint); changed.forEach((f) => f()); };
+            const paint = (svg) => { const g = layer(svg); [...g.children].forEach((c) => { if (!c.classList.contains("qd-ink-ring") && !c.classList.contains("is-live")) c.remove(); }); const ring = g.querySelector(".qd-ink-ring, .is-live"); live().forEach((s) => g.insertBefore(inkEl(s), ring)); };
+            // Listeners (the tools and the count) hear about a change once per moment, not once per pointer move
+            const tell = () => { if (note) return; note = 1; Promise.resolve().then(() => { note = 0; changed.forEach((f) => f()); }); };
+            const paintAll = () => { views.forEach(paint); tell(); };
             const api = window.__qdInk;
             // Every change is one small step on the saved list, so a stroke from another device is never lost
-            const save = (fn) => { if (!api) return; api.update(pid, n, (cur) => { fn(cur.s); return cur; }).then((d) => { if (d) { all = d.s; paintAll(); } }); };
-            if (api) api.read(pid, n).then((d) => { all = d.s; ready = true; paintAll(); }).catch(() => { ready = true; });
+            const save = (fn) => {
+                if (!api) return;
+                pending++; failed = false; tell();
+                api.update(pid, n, (cur) => { fn(cur.s); return cur; })
+                    .then((d) => { if (!d) failed = true; else if (!busy) all = d.s; }, () => { failed = true; })
+                    .then(() => { pending--; paintAll(); });
+            };
+            if (api) api.read(pid, n).then((d) => { if (!busy) all = d.s; ready = true; paintAll(); }).catch(() => { ready = true; tell(); });
             else ready = true; // a preview without the notes store: drawing works, nothing is kept
-            const addStroke = (s) => { all.push(s); paintAll(); save((l) => { if (!l.some((x) => x.id === s.id)) l.push(s); }); };
-            const remove = (ids) => {
-                const t = Date.now(), set = new Set(ids);
-                all = all.map((x) => (set.has(x.id) && !x.del ? { id: x.id, t, del: 1 } : x));
+            // Add some strokes and take others away, in one step (adds keep their ids, so undo and redo restore the same stroke)
+            const commit = (adds, dels) => {
+                const t = Date.now(), ds = new Set(dels), back = adds.map((s) => Object.assign(inkCopy(s), { t })), as = new Set(back.map((s) => s.id));
+                all = all.filter((x) => !as.has(x.id)).map((x) => (ds.has(x.id) && !x.del ? { id: x.id, t, del: 1 } : x)).concat(back);
                 paintAll();
-                save((l) => { for (let i = 0; i < l.length; i++) if (set.has(l[i].id)) l[i] = { id: l[i].id, t, del: 1 }; });
+                save((l) => { for (let i = l.length - 1; i >= 0; i--) { if (as.has(l[i].id)) l.splice(i, 1); else if (ds.has(l[i].id)) l[i] = { id: l[i].id, t, del: 1 }; } back.forEach((s) => l.push(s)); });
             };
-            const restore = (list) => {
-                const t = Date.now(), back = list.map((s) => Object.assign({}, s, { t }));
-                const set = new Set(back.map((s) => s.id));
-                all = all.filter((x) => !set.has(x.id)).concat(back);
-                paintAll();
-                save((l) => { for (let i = l.length - 1; i >= 0; i--) if (set.has(l[i].id)) l.splice(i, 1); back.forEach((s) => l.push(s)); });
-            };
+            const record = (a, r) => { undo.push({ a, r }); if (undo.length > 100) undo.shift(); redo.length = 0; };
             const ink = {
-                mode: "pen", // or "erase"
+                mode: inkPref().t, // a tool from INK_T
                 count: () => live().length,
                 canUndo: () => undo.length > 0,
+                canRedo: () => redo.length > 0,
+                // "saved", "saving", "error", or "local" in a preview that keeps nothing
+                saved: () => (!api ? "local" : failed ? "error" : pending ? "saving" : "saved"),
                 onChange: (f) => { changed.add(f); return () => changed.delete(f); },
                 show: (svg) => { views.add(svg); paint(svg); return () => views.delete(svg); },
-                undo: () => { const u = undo.pop(); if (!u) return; if (u.add) remove([u.add]); else restore(u.del); },
-                clear: () => { const l = live(); if (!l.length) return; undo.push({ del: l.map((s) => Object.assign({}, s)) }); remove(l.map((s) => s.id)); },
+                undo: () => { const e = undo.pop(); if (!e) return; commit(e.r, e.a.map((s) => s.id)); redo.push(e); },
+                redo: () => { const e = redo.pop(); if (!e) return; commit(e.a, e.r.map((s) => s.id)); undo.push(e); },
+                clear: () => { const l = live(); if (!l.length) return; record([], l.map(inkCopy)); commit([], l.map((s) => s.id)); },
             };
             // Pointer handling for one svg: start(e) says whether it took the pointer
             ink.pen = (svg) => {
                 let cur = null;
                 const toSvg = (x, y) => { const m = svg.getScreenCTM(); if (!m) return null; const p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(m.inverse()); };
                 const scale = () => { const m = svg.getScreenCTM(); return m ? Math.hypot(m.a, m.b) || 1 : 1; };
-                const erasing = (e) => ink.mode === "erase" || (e.buttons & 32) || e.button === 5 || (e.pointerType === "pen" && (e.buttons & 2));
+                const sideErase = (e) => (e.buttons & 32) || e.button === 5 || (e.pointerType === "pen" && (e.buttons & 2));
+                const near = (s, pt, r) => {
+                    const b = inkBox(s);
+                    if (pt.x < b[0] - r || pt.x > b[2] + r || pt.y < b[1] - r || pt.y > b[3] + r) return false;
+                    if (s.k === "text") return true;
+                    const rr = r + s.w / 2;
+                    return inkLines(s, Math.max(1, r / 2)).some((l) => l.some((q) => Math.hypot(q[0] - pt.x, q[1] - pt.y) <= rr));
+                };
+                // Whole strokes go, or (Part) only what the rubber passes over: the rest of the stroke stays as new pieces
                 const eraseAt = (pt) => {
-                    const r = 10 / scale(), hit = [];
+                    const r = 11 / scale(), t = Date.now();
+                    if (cur.ring) { cur.ring.setAttribute("cx", pt.x); cur.ring.setAttribute("cy", pt.y); cur.ring.setAttribute("r", r); }
+                    let hit = false;
+                    const gone = (s) => { const i = all.indexOf(s); if (i < 0) return; if (cur.start.has(s.id)) cur.orig.set(s.id, inkCopy(s)); all[i] = { id: s.id, t, del: 1 }; hit = true; };
                     live().forEach((s) => {
-                        if (cur.gone.has(s.id)) return;
-                        const pts = s.p.split(" ");
-                        for (let i = 0; i < pts.length; i++) { const c = pts[i].split(","); if (Math.hypot(c[0] - pt.x, c[1] - pt.y) <= r + s.w / 2) { hit.push(s); break; } }
+                        if (!near(s, pt, r)) return;
+                        if (cur.whole || s.k === "text") { gone(s); return; }
+                        const rr = r + s.w / 2, pieces = [];
+                        let cut = false;
+                        inkLines(s, Math.max(0.6, r / 4)).forEach((l) => {
+                            let run = [];
+                            l.forEach((q) => { if (Math.hypot(q[0] - pt.x, q[1] - pt.y) <= rr) { cut = true; if (run.length > 1) pieces.push(run); run = []; } else run.push(q); });
+                            if (run.length > 1) pieces.push(run);
+                        });
+                        if (!cut) return;
+                        gone(s);
+                        pieces.forEach((pc) => { const n2 = { id: inkUid(), t, c: s.c, w: s.w, p: inkFmt(pc) }; if (s.k === "hl") n2.k = "hl"; all.push(n2); });
                     });
-                    if (!hit.length) return;
-                    hit.forEach((s) => { cur.gone.add(s.id); cur.copies.push(Object.assign({}, s)); });
-                    remove(hit.map((s) => s.id));
+                    if (hit) paintAll();
                 };
                 const start = (e) => {
                     if (cur || !ready) return false;
@@ -939,62 +1109,132 @@
                     if (!pt) return false;
                     e.preventDefault();
                     try { svg.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
-                    if (erasing(e)) { cur = { id: e.pointerId, erase: true, gone: new Set(), copies: [] }; eraseAt(pt); return true; }
+                    busy++;
                     const pref = inkPref();
-                    const el = inkEl({ p: "", c: pref.c, w: pref.w });
+                    if (ink.mode === "erase" || sideErase(e)) {
+                        const ring = document.createElementNS(SVGNS, "circle");
+                        ring.setAttribute("class", "qd-ink-ring");
+                        layer(svg).appendChild(ring);
+                        cur = { id: e.pointerId, erase: true, whole: pref.er === "stroke", start: new Set(live().map((s) => s.id)), orig: new Map(), ring };
+                        eraseAt(pt);
+                        return true;
+                    }
+                    if (ink.mode === "text") { cur = { id: e.pointerId, text: true, pt }; return true; }
+                    const k = ink.mode === "pen" ? "" : ink.mode, w = k === "hl" ? hlW(pref.w) : pref.w;
+                    const el = inkEl({ p: "", c: pref.c, w, k });
+                    el.classList.add("is-live");
                     layer(svg).appendChild(el);
-                    cur = { id: e.pointerId, el, c: pref.c, w: pref.w, pts: [[pt.x, pt.y]], min: 0.8 / scale() };
-                    el.setAttribute("d", inkPathD(pt.x.toFixed(1) + "," + pt.y.toFixed(1)));
+                    cur = { id: e.pointerId, el, c: pref.c, w, k, pts: [[pt.x, pt.y]], min: 0.8 / scale() };
+                    el.setAttribute("d", inkPathD(cur.pts));
                     return true;
                 };
                 const move = (e) => {
                     if (!cur || e.pointerId !== cur.id) return false;
                     e.preventDefault();
+                    if (cur.text) return true;
                     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
                     (evs.length ? evs : [e]).forEach((ev) => {
                         const pt = toSvg(ev.clientX, ev.clientY);
                         if (!pt) return;
                         if (cur.erase) { eraseAt(pt); return; }
+                        if (INK_SHAPES.includes(cur.k)) { cur.pts = [cur.pts[0], [pt.x, pt.y]]; return; }
                         const l = cur.pts[cur.pts.length - 1];
                         if (Math.hypot(pt.x - l[0], pt.y - l[1]) >= cur.min) cur.pts.push([pt.x, pt.y]);
                     });
-                    if (!cur.erase) cur.el.setAttribute("d", inkPathD(cur.pts.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")));
+                    if (!cur.erase) cur.el.setAttribute("d", INK_SHAPES.includes(cur.k) ? shapeD(cur.k, cur.pts, cur.w) : inkPathD(cur.pts));
                     return true;
                 };
+                const addOne = (s) => { record([inkCopy(s)], []); commit([s], []); };
                 const end = (e) => {
                     if (!cur || e.pointerId !== cur.id) return false;
                     const c = cur;
                     cur = null;
-                    if (c.erase) { if (c.copies.length) { undo.push({ del: c.copies }); paintAll(); } return true; }
+                    busy = Math.max(0, busy - 1);
+                    if (c.erase) {
+                        c.ring.remove();
+                        const dels = [...c.orig.keys()], adds = live().filter((s) => !c.start.has(s.id)).map(inkCopy);
+                        if (dels.length || adds.length) { record(adds, [...c.orig.values()]); commit(adds, dels); } else paintAll();
+                        return true;
+                    }
+                    if (c.text) {
+                        // Ask after the pointer is let go, so the box doesn't swallow the tap
+                        setTimeout(() => {
+                            const v = window.prompt("Words to put on the diagram");
+                            const words = String(v || "").replace(/\s+/g, " ").trim().slice(0, 200);
+                            if (!words) return;
+                            const pref = inkPref();
+                            addOne({ id: inkUid(), t: Date.now(), c: pref.c, w: pref.w, k: "text", tx: words, p: inkFmt([[c.pt.x, c.pt.y]]) });
+                        }, 0);
+                        return true;
+                    }
                     c.el.remove();
+                    if (INK_SHAPES.includes(c.k)) {
+                        const a = c.pts[0], b = c.pts[c.pts.length - 1];
+                        if (c.pts.length < 2 || Math.hypot(b[0] - a[0], b[1] - a[1]) < 4 / scale()) { paintAll(); return true; } // a tap, not a shape
+                    }
                     if (c.pts.length > 4000) c.pts = c.pts.filter((q, i) => i % Math.ceil(c.pts.length / 4000) === 0);
-                    const s = { id: inkUid(), t: Date.now(), c: c.c, w: c.w, p: c.pts.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ") };
-                    undo.push({ add: s.id });
-                    if (undo.length > 100) undo.shift();
-                    addStroke(s);
+                    const s = { id: inkUid(), t: Date.now(), c: c.c, w: c.w, p: inkFmt(c.pts) };
+                    if (c.k) s.k = c.k;
+                    addOne(s);
                     return true;
                 };
                 return { start, move, end, busy: () => !!cur };
             };
             return ink;
         }
-        // The pen's tools: colour, width, rubber, undo and clear. Built for the answer's caption and for full screen
+        // Undo and redo keys go to the newest set of tools on screen (the full screen view's, when it is open)
+        const toolStack = [];
+        document.addEventListener("keydown", (e) => {
+            const top = toolStack[toolStack.length - 1];
+            if (!top || !top.bar.isConnected || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+            const t = e.target;
+            if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+            const k = e.key.toLowerCase();
+            if (k === "z" && !e.shiftKey) { e.preventDefault(); top.ink.undo(); }
+            else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); top.ink.redo(); }
+        });
+        // The pen's tools: what to draw with, colour, size, the rubber's kind, undo, redo, clear, and whether it is saved.
+        // Built for the answer's caption and for full screen
         function inkTools(ink, extra) {
             const bar = h("div", { class: "qd-tools", role: "toolbar", "aria-label": "Drawing tools" });
+            const me = { bar, ink };
+            toolStack.push(me);
+            const btn = (label, attrs, icon) => h("button", Object.assign({ type: "button", class: "qd-tl" }, attrs), icon ? inkIcon(icon) : null, h("span", { text: label }));
             const fill = () => {
-                const pref = inkPref();
+                const pref = inkPref(), m = ink.mode;
                 bar.textContent = "";
-                INK_C.forEach(([c, name]) => bar.appendChild(h("button", { type: "button", class: "qd-sw" + (c === "fg" ? " qd-sw--fg" : ""), style: c === "fg" ? null : "--sw:" + c, title: name, "aria-label": name, "aria-pressed": String(ink.mode === "pen" && pref.c === c), onclick: () => { inkSetPref({ c, w: pref.w }); ink.mode = "pen"; fill(); } })));
-                bar.appendChild(h("span", { class: "qd-tools__gap" }));
-                INK_W.forEach(([w, name]) => bar.appendChild(h("button", { type: "button", class: "qd-tl", "aria-pressed": String(ink.mode === "pen" && pref.w === w), onclick: () => { inkSetPref({ c: pref.c, w }); ink.mode = "pen"; fill(); } }, name)));
-                bar.appendChild(h("button", { type: "button", class: "qd-tl", "aria-pressed": String(ink.mode === "erase"), title: "Rub out (or use the S Pen's side button)", onclick: () => { ink.mode = ink.mode === "erase" ? "pen" : "erase"; fill(); } }, "Rubber"));
-                bar.appendChild(h("button", { type: "button", class: "qd-tl", disabled: ink.canUndo() ? null : true, onclick: () => ink.undo() }, "Undo"));
-                bar.appendChild(h("button", { type: "button", class: "qd-tl", disabled: ink.count() ? null : true, onclick: () => { if (window.confirm("Clear everything you drew on this diagram?")) ink.clear(); } }, "Clear"));
-                if (extra) bar.appendChild(extra);
+                const tools = h("div", { class: "qd-tools__row", role: "group", "aria-label": "Tool" });
+                INK_T.forEach(([t, name, tip]) => tools.appendChild(btn(name, {
+                    class: "qd-tl qd-tl--t", "data-tool": t, title: tip, "aria-label": name, "aria-pressed": String(m === t),
+                    onclick: () => { if (t === "erase") ink.mode = m === "erase" ? pref.t : "erase"; else { inkSetPref({ t }); ink.mode = t; } fill(); },
+                }, t)));
+                const opts = h("div", { class: "qd-tools__row" });
+                if (m === "erase") {
+                    opts.appendChild(h("span", { class: "qd-tools__l", text: "Rub out" }));
+                    [["part", "Just the part I touch"], ["stroke", "Whole strokes"]].forEach(([er, label]) => opts.appendChild(btn(label, {
+                        "aria-pressed": String(pref.er === er), "data-er": er, onclick: () => { inkSetPref({ er }); fill(); },
+                    })));
+                } else {
+                    INK_C.forEach(([c, name]) => opts.appendChild(h("button", { type: "button", class: "qd-sw" + (c === "fg" ? " qd-sw--fg" : ""), style: c === "fg" ? null : "--sw:" + c, title: name, "aria-label": name, "aria-pressed": String(pref.c === c), onclick: () => { inkSetPref({ c }); fill(); } })));
+                    opts.appendChild(h("span", { class: "qd-tools__gap" }));
+                    INK_W.forEach(([w, name]) => opts.appendChild(btn(name, { class: "qd-tl qd-tl--w", "aria-pressed": String(pref.w === w), onclick: () => { inkSetPref({ w }); fill(); } })));
+                }
+                const st = ink.saved();
+                const acts = h("div", { class: "qd-tools__row" },
+                    btn("Undo", { disabled: ink.canUndo() ? null : true, title: "Undo (Ctrl+Z)", onclick: () => ink.undo() }, "undo"),
+                    btn("Redo", { disabled: ink.canRedo() ? null : true, title: "Redo (Ctrl+Shift+Z)", onclick: () => ink.redo() }, "redo"),
+                    btn("Clear all", { class: "qd-tl qd-tl--clear", disabled: ink.count() ? null : true, title: "Rub out everything on this diagram (Undo brings it back)", onclick: () => { if (window.confirm("Clear everything you drew on this diagram? Undo brings it back.")) ink.clear(); } }),
+                    h("span", {
+                        class: "qd-save qd-save--" + st, role: "status",
+                        title: st === "local" ? "This preview has no notes store, so drawings are not kept" : "Kept on this device, encrypted with your library password, and carried by sync and backups",
+                        text: { saved: "✓ Saved", saving: "Saving…", error: "Not saved: try again", local: "Not kept in a preview" }[st],
+                    }));
+                if (extra) acts.appendChild(extra);
+                add(bar, [tools, opts, acts]);
             };
             fill();
             const off = ink.onChange(fill);
-            return { el: bar, fill, stop: off };
+            return { el: bar, fill, stop: () => { off(); const i = toolStack.indexOf(me); if (i >= 0) toolStack.splice(i, 1); } };
         }
         // Draw mode on a diagram in the answer: pen and mouse draw, a finger scrolls the page
         function inkFigure(fig, ink) {
@@ -1014,7 +1254,7 @@
                 btn.setAttribute("aria-pressed", String(on));
                 btn.textContent = on ? "Done" : "Draw";
                 if (on && !tools) { tools = inkTools(ink); fig.appendChild(tools.el); }
-                else if (!on && tools) { tools.stop(); tools.el.remove(); tools = null; ink.mode = "pen"; }
+                else if (!on && tools) { tools.stop(); tools.el.remove(); tools = null; ink.mode = inkPref().t; }
                 setCount();
             };
             btn.addEventListener("click", () => setOn(!fig.classList.contains("is-drawing")));
@@ -1068,7 +1308,7 @@
                     ink ? h("button", { type: "button", class: "qd-btn qd-btn--w qd-btn--draw", "aria-pressed": "false", onclick: () => setDraw(!drawing) }, "Draw") : null,
                     h("button", { type: "button", class: "qd-btn qd-btn--x", "aria-label": "Close", onclick: () => close() }, "×")),
                 h("div", { class: "qd-view__area" }, stage),
-                h("p", { class: "qd-view__hint", text: ink ? "The S Pen draws (side button rubs out). A finger moves and pinches to zoom. Draw lets a mouse draw too." : "Pinch or scroll to zoom, drag to move, double tap to zoom in." }));
+                h("p", { class: "qd-view__hint", text: ink ? "The S Pen draws with the tool you picked in Draw (its side button rubs out). A finger moves and pinches to zoom. Draw shows the tools and lets a mouse draw too." : "Pinch or scroll to zoom, drag to move, double tap to zoom in." }));
             const area = box.querySelector(".qd-view__area");
             function setDraw(on) {
                 drawing = on;
@@ -1076,7 +1316,7 @@
                 const b = box.querySelector(".qd-btn--draw");
                 if (b) b.setAttribute("aria-pressed", String(on));
                 if (on && !tools) { tools = inkTools(ink); box.insertBefore(tools.el, area); }
-                else if (!on && tools) { tools.stop(); tools.el.remove(); tools = null; ink.mode = "pen"; }
+                else if (!on && tools) { tools.stop(); tools.el.remove(); tools = null; ink.mode = inkPref().t; }
                 if (document.body.contains(box)) requestAnimationFrame(() => { if (viewer) { clampPan(); apply(); } });
             }
             document.body.appendChild(box);

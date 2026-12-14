@@ -1381,6 +1381,9 @@ const LS = (() => {
     let leader = false, worker = null, chan = null, startP = null, letGo = null, frozeLeader = false;
     let clock = 0;
     const now = () => (clock = Math.max(Date.now(), clock + 1)); // never the same time twice in one tab
+    // A change to a key is always later than the value this tab shows for it, even when that value came from a
+    // device whose clock is ahead: otherwise the database keeps the old value and the change is silently lost
+    const tFor = (k) => (clock = Math.max(now(), (stamp.get(k) || 0) + 1));
     const cache = new Map(); // key -> string, or null once deleted
     const stamp = new Map(); // key -> time of its last change
     const dirty = new Map(); // key -> { k, v, t } not yet confirmed by the database
@@ -1428,6 +1431,8 @@ const LS = (() => {
         chan.postMessage({ c: "req", id, from: TAB, op, a });
     });
     const announce = (k, v, t) => { if (chan) chan.postMessage({ c: "chg", from: TAB, k, v, t }); };
+    // The saved rows that beat a write (the worker's put answer; an older page answers with a plain count)
+    const keptOf = (r) => (r && Array.isArray(r.kept) ? r.kept.filter((x) => Array.isArray(x) && typeof x[0] === "string" && Number.isFinite(+x[2])) : []);
     // Take rows from the database; a row only replaces what this tab has if it is newer
     const merge = (rows) => {
         for (const [k, v, t] of rows) {
@@ -1453,9 +1458,11 @@ const LS = (() => {
                     // Another tab's saved changes: this tab takes them in too (a "chg" it missed while it was in the
                     // background would otherwise leave it showing old progress, such as a library card behind its book)
                     if (m.op === "put" && m.a && Array.isArray(m.a.rows) && mode === "sqlite") {
-                        const rows = m.a.rows.filter((x) => x && typeof x.k === "string" && Number.isFinite(+x.t)).map((x) => [x.k, x.v == null ? null : String(x.v), +x.t]);
+                        const beat = new Set(keptOf(r).map((x) => x[0]));
+                        const rows = m.a.rows.filter((x) => x && typeof x.k === "string" && Number.isFinite(+x.t) && !beat.has(x.k)).map((x) => [x.k, x.v == null ? null : String(x.v), +x.t]);
                         const fresh = rows.filter(([k, , t]) => DATA.test(k) && (stamp.get(k) || 0) < t);
                         merge(rows);
+                        merge(keptOf(r));
                         fresh.forEach(([k]) => changed(k, true));
                     }
                     chan.postMessage({ c: "res", id: m.id, to: m.from, ok: true, r });
@@ -1481,9 +1488,18 @@ const LS = (() => {
         if (flying) return flying;
         if (!dirty.size || mode !== "sqlite") return Promise.resolve();
         const batch = [...dirty.values()];
-        return (flying = rpc("put", { rows: batch.map((r) => ({ k: r.k, v: r.v, t: r.t })) }).then(() => {
+        return (flying = rpc("put", { rows: batch.map((r) => ({ k: r.k, v: r.v, t: r.t })) }).then((res) => {
             backoff = 0;
             batch.forEach((r) => { if (dirty.get(r.k) === r) dirty.delete(r.k); jclear(r.k, r.t); if (r.after) r.after(); });
+            // A newer saved value beat some of these writes (written elsewhere meanwhile): show that value, here and in
+            // the other tabs that heard about the write, so no page shows a change that was not saved
+            keptOf(res).forEach(([k, v, t]) => {
+                if (dirty.has(k) || !DATA.test(k)) return;
+                const nv = v == null ? null : String(v);
+                merge([[k, nv, +t]]);
+                announce(k, nv, +t);
+                changed(k, true);
+            });
         }, (e) => {
             backoff = Math.min(60000, (backoff || 1000) * 2);
             tell("save-" + reasonOf(e), saveError(e));
@@ -1778,10 +1794,12 @@ const LS = (() => {
             clock = Math.max(clock, t);
             if (mode === "sqlite") {
                 if ((stamp.get(k) || (cache.has(k) ? 1 : 0)) !== was) { skipped.push(k); continue; }
-                cache.set(k, v); stamp.set(k, t);
-                dirty.set(k, { k, v, t });
-                jw(k, { t, v });
-                announce(k, v, t);
+                // Later than what is saved here, even when the other device's clock is behind this one's
+                const tt = Math.max(t, (stamp.get(k) || 0) + 1);
+                cache.set(k, v); stamp.set(k, tt);
+                dirty.set(k, { k, v, t: tt });
+                jw(k, { t: tt, v });
+                announce(k, v, tt);
             } else {
                 const e = jr(k), cur = raw.get(k) != null || e ? (e ? e.t : 1) : 0;
                 if (cur !== was) { skipped.push(k); continue; }
@@ -1824,7 +1842,7 @@ const LS = (() => {
             if (volatile) { cache.set(k, v); vWrites++; return; }
             if (mode !== "sqlite") { localStorage.setItem(k, v); jw(k, { t: now(), l: 1 }); changed(k); return; }
             if (cache.get(k) === v) return;
-            const t = now();
+            const t = tFor(k);
             cache.set(k, v); stamp.set(k, t);
             dirty.set(k, { k, v, t });
             jw(k, { t, v });
@@ -1838,7 +1856,7 @@ const LS = (() => {
             if (volatile) { cache.set(k, null); return; }
             if (mode !== "sqlite") { localStorage.removeItem(k); jw(k, { t: now(), l: 1 }); changed(k); return; }
             if (!cache.has(k) || cache.get(k) === null) return;
-            const t = now();
+            const t = tFor(k);
             cache.set(k, null); stamp.set(k, t);
             dirty.set(k, { k, v: null, t });
             jw(k, { t, v: null });

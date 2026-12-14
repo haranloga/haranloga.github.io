@@ -160,19 +160,27 @@ function dump() {
 
 // rows: [{ k, v (null deletes), t }]. A row only replaces a newer-or-equal one,
 // so a late write from a slow tab can never undo a later change.
+// Returns { n, kept }: kept lists [k, v, t] of the saved row for every write that a newer row beat, so the tab
+// that wrote it shows what is really saved instead of a change that never went in.
 function put(rows) {
     if (readOnly) throw migrateError ? err("MIGRATE", "The saved data could not be updated to this version yet.") : err("NEWER", "This page is older than the saved data. Reload to update it.");
+    const kept = [];
     db.exec("BEGIN IMMEDIATE");
     try {
         for (const r of rows) {
-            db.exec({ sql: "INSERT INTO kv (k, v, t) VALUES (?1, ?2, ?3) ON CONFLICT (k) DO UPDATE SET v = excluded.v, t = excluded.t WHERE excluded.t >= kv.t", bind: [String(r.k), r.v == null ? null : String(r.v), +r.t || 0] });
+            const k = String(r.k), v = r.v == null ? null : String(r.v), t = +r.t || 0;
+            db.exec({ sql: "INSERT INTO kv (k, v, t) VALUES (?1, ?2, ?3) ON CONFLICT (k) DO UPDATE SET v = excluded.v, t = excluded.t WHERE excluded.t >= kv.t", bind: [k, v, t] });
+            if (!db.changes()) {
+                const row = db.exec({ sql: "SELECT k, v, t FROM kv WHERE k = ?1", bind: [k], rowMode: "array", returnValue: "resultRows" })[0];
+                if (row) kept.push(row);
+            }
         }
         db.exec("COMMIT");
     } catch (e) {
         try { db.exec("ROLLBACK"); } catch (x) { /* ignore */ }
         throw e;
     }
-    return rows.length;
+    return { n: rows.length, kept };
 }
 
 // ── Whole-file moves: restore, import ──

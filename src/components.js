@@ -7168,7 +7168,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const a = document.activeElement;
             if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "range" && a.type !== "color") return;
             const mod = e.ctrlKey || e.metaKey;
-            if (e.key === "Escape" && !document.querySelector(".kb-help, .pal, .fc")) { e.preventDefault(); if (sel.size) { sel = new Set(); refresh(); schedule(); } else setOn(false); }
+            if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".kb-help, .pal, .fc, .ai-card:not([hidden])")) { e.preventDefault(); if (sel.size) { sel = new Set(); refresh(); schedule(); } else setOn(false); }
             else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) { e.preventDefault(); deleteSel(); }
             else if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
             else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }

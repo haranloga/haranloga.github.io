@@ -4345,7 +4345,14 @@ html.rp-open .rp { transform: none; }
 .rp__page { position: relative; width: 100%; }
 .rp__undo { position: fixed; right: calc(var(--rp-w) / 2); bottom: 1rem; z-index: 130; transform: translateX(50%); display: flex; align-items: center; gap: 0.8rem; padding: 0.5rem 0.8rem; border-radius: var(--radius-sm); background: var(--fg); color: var(--bg); font-size: var(--fs-sm); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 .rp__undo button { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
-@media (min-width: 960px) { html.rp-open:not(.rp-max) body { margin-right: var(--rp-w); transition: margin-right 0.28s ease; } }
+@media (min-width: 960px) {
+    html.rp-open:not(.rp-max) body { margin-right: var(--rp-w); transition: margin-right 0.28s ease; }
+    /* beside the open paper the page is narrower than the screen: the wide-page margins (worked out from the screen) pushed
+       it off the left edge, so it fills its own column, and a chapter keeps only its text, as beside the code editor */
+    html.rp-open:not(.rp-max) .locked--wide:has(.locked__content:not([hidden])) { margin-inline: 0; max-width: none; }
+    html.rp-open:not(.rp-max) .bk-layout { grid-template-columns: minmax(0, 1fr); }
+    html.rp-open:not(.rp-max) .bk-side, html.rp-open:not(.rp-max) .bk-otp { display: none; }
+}
 @media (max-width: 959px) { :root { --rp-w: 100vw; } .rp-tab { top: 36%; } html.rp-open .rp-tab { right: 0; z-index: 80; opacity: 0; pointer-events: none; } }
 @media (prefers-reduced-motion: reduce) { .rp, .rp-tab, html.rp-open body { transition: none; } }
 @media print { .rp, .rp-tab { display: none !important; } }
@@ -4479,6 +4486,9 @@ html.rp-open .bk-mpager, body:has(.ink-bar:not([hidden])) .bk-mpager { display: 
 /* wide screens: the back-to-top button sits above the Pen button, not on it. The Pen button goes back to the bottom corner
    on chapters (up to 860 px it was raised for the old full-width pager bar, and then sat under back-to-top on a portrait tablet) */
 @media (min-width: 601px) { .bk-chap .back-to-top { bottom: 4.8rem; right: 1.2rem; } .bk-chap .ink-fab { bottom: calc(1.1rem + env(safe-area-inset-bottom)); } }
+/* every other page with the page Pen (notebooks, book homes, library, cheat sheet, question bank): above 860 px the Pen
+   button is in the bottom corner too, so back-to-top goes above it instead of covering it (below 861 px the Pen button is raised) */
+@media (min-width: 861px) { body:has(.ink-ui:not(.ink-ui--panel) > .ink-fab) .back-to-top { bottom: calc(4.8rem + env(safe-area-inset-bottom)); } }
 /* "Back to flashcards" on a chapter: bottom left, above the pager, clear of Pen and back-to-top */
 .bk-chap .fc-chip { left: 0.75rem; right: auto; bottom: calc(4.4rem + env(safe-area-inset-bottom)); }
 /* the pager never floats over the open chapter list sheet (phones) */

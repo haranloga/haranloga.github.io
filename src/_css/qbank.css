@@ -1,7 +1,8 @@
 /* Question bank page (/locked/questions/), drawn by src/qbank.js */
 .locked.is-qbank .page-header { display: none; }
 .qb { --qb-n: var(--success); --qb-p: var(--accent); }
-.qb button { font: inherit; color: inherit; cursor: pointer; }
+/* :where keeps this reset weaker than any one class, so .qb-act, .qa-tool and the rest keep their own size and colour */
+.qb :where(button) { font: inherit; color: inherit; cursor: pointer; }
 .qb a { text-decoration: none; }
 
 .qb-hero { padding-top: 0.25rem; }

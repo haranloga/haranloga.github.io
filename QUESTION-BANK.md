@@ -147,7 +147,7 @@ The progress id is only there when it differs from the entry's own id (see above
 
 `runs` lists every update: month, date, which backup, and how many were added. Nothing is ever deleted from the ledger. A question once added stays added (it is never pushed out by newer ones), so the page only grows.
 
-**Role picks.** The top 100 of a round is mostly asked of the biggest roles. So that picking a smaller role still gives a full list, each role also gets its own best 30 questions in each round (`PER_ROLE`). Those extra questions are added with reason `role`: the page shows them when that role is picked, or under All roles only with the Practised, Nailed, Starred or Answered filter, and they never count toward the 100. If one later ranks inside the round's top 100, it becomes an ordinary top-list question.
+**Role picks.** The top 100 of a round is mostly asked of the biggest roles. So that picking a smaller role still gives a full list, each role also gets its own best 30 questions in each round (`PER_ROLE`). Those extra questions are added with reason `role`: the page shows them when that role is picked, or under All roles when they have a full answer or (with the Practised, Nailed or Starred filter) one of your marks, and they never count toward the 100. If one later ranks inside the round's top 100, it becomes an ordinary top-list question.
 
 ## How questions are ranked
 
@@ -165,7 +165,7 @@ In the AI engineer section, and in the ML System Design and AI / LLM rounds, AI 
 
 - **Order:** a question with a full answer first, then starred ones, then the Sort choice (`SORT_BY`: Best first, To do first, Most companies, Asked most recently, Hardest first). Starring a card does not move it until the list is drawn again, so it does not jump under your finger.
 - **Sort menu:** an order that would not change this round (for example no question has a date or a difficulty, as in most security rounds) is left out, so every choice does something. Best first and To do first are always there. A saved choice the round lacks shows Best first and is kept for the next round (`qb-prefs`).
-- **Status filters:** All, To do, Practised, Nailed, Starred and Answered. Starred and Answered show how many there are for the role on screen. Under All roles, All and To do list only the top questions, but Practised, Nailed, Starred and Answered also look at the round's role picks (`MARKS`), so a role pick you marked or one with a full answer still shows there; the count line then says "of 142 (the top 100 and 42 role picks)". Previous and Next answer on an answer page include role picks too.
+- **Status filters:** All, To do, Practised, Nailed, Starred and Answered. Starred and Answered show how many there are for the role on screen. Under All roles, every role pick with a full answer is listed too (at the top, with the other answered questions), and Practised, Nailed and Starred look at all of the round's role picks (`MARKS`), so a role pick you marked or one with a full answer still shows there; the count line then says, for example, "of 142 (the top 100 and 42 role picks)". Previous and Next answer on an answer page include role picks too.
 - **Numbers:** `#n` is the rank in the round's top list, or in the role's list when a role is picked, so it stays the same when answered or starred questions move up.
 - **Answered cards:** a "✓ Answered" badge right after the number, a green edge (practised and nailed colours win), and a Read answer button.
 

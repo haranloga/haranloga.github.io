@@ -1718,11 +1718,11 @@
 
             function list() {
                 const words = wordsOf(view.rq);
-                // All roles lists the round's top questions. Role picks show there too under the filters for your own
-                // marks and for answers (Practised, Nailed, Starred, Answered), so a question you marked or one with a full
-                // answer is never hidden only because it is a role pick.
+                // All roles lists the round's top questions, plus every role pick with a full answer (at the top, like
+                // other answered questions). Under the filters for your own marks (Practised, Nailed, Starred) every role
+                // pick counts, so a question you marked is never hidden only because it is a role pick.
                 const roleQs = view.role ? all.filter((q) => q.roles.includes(view.role)) : all;
-                const inView = view.role || MARKS.has(view.status) ? roleQs : top;
+                const inView = view.role || MARKS.has(view.status) ? roleQs : all.filter((q) => !q.pick || q.ans);
                 let shown = inView.filter((q) => (!view.onlyNew || isNew(q)) && matches(q, words) && (
                     view.status === "all" ||
                     (view.status === "todo" && !statusOf(q)) ||
@@ -1745,7 +1745,7 @@
                 seg.__update();
                 const base = inView.length;
                 const filtered = shown.length !== base;
-                count.textContent = view.role ? (filtered ? "Showing " + fmt(shown.length) + " of the " : "The ") + fmt(base) + " best " + view.role + " questions in this round" : filtered ? "Showing " + fmt(shown.length) + " of " + fmt(base) + (base > top.length ? " (the top " + fmt(top.length) + " and " + fmt(base - top.length) + " role picks)" : "") : "";
+                count.textContent = view.role ? (filtered ? "Showing " + fmt(shown.length) + " of the " : "The ") + fmt(base) + " best " + view.role + " questions in this round" : filtered ? "Showing " + fmt(shown.length) + " of " + fmt(base) + (base > top.length ? " (the top " + fmt(top.length) + " and " + plural(base - top.length, "role pick") + ")" : "") : "";
                 count.hidden = !count.textContent;
                 empty.textContent = "";
                 empty.hidden = !!shown.length;

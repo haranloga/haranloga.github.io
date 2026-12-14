@@ -261,8 +261,8 @@
 .qa .prose ul.qa-list--check > li::before { content: "✓"; position: absolute; left: 0; top: 0.3rem; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: color-mix(in oklab, var(--qa-c, var(--accent)) 16%, var(--bg)); color: var(--qa-c, var(--accent)); font-size: 0.75rem; font-weight: 800; }
 
 /* Try it first: a checklist to tick, a timer, and the gate that keeps the answer folded */
-.qa-sec--try .prose ul:not(.hl-ai *) { list-style: none; padding: 0; display: grid; gap: 0.45rem; }
-.qa-sec--try .prose ul:not(.hl-ai *) > li { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0; padding: 0.55rem 0.8rem; border: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
+.qa-sec--try .prose ul:not(.hl-ai *) { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.45rem; }
+.qa-sec--try .prose ul:not(.hl-ai *) > li { display: flex; gap: 0.6rem; align-items: flex-start; min-width: 0; margin: 0; padding: 0.55rem 0.8rem; border: 1px solid color-mix(in oklab, var(--qa-c) 22%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
 .qa-sec--try .prose input[type="checkbox"] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.28rem 0 0; accent-color: var(--qa-c); cursor: pointer; }
 .qa-sec--try .prose li:has(> input:checked) > .qa-try__t:not(:has(> p)), .qa-sec--try .prose li:has(> input:checked) > .qa-try__t > p, .qa-sec--try .prose li > p:has(> input:checked) { color: var(--fg-muted); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--qa-c) 50%, transparent); }
 .qa-gate { margin-top: 1.1rem; padding: 0.9rem 1rem; border: 1.5px dashed color-mix(in oklab, var(--qa-c, #db2777) 55%, var(--border)); border-radius: var(--radius); background: color-mix(in oklab, var(--qa-c, #db2777) 6%, var(--bg)); }
@@ -350,9 +350,11 @@
 /* An AI note inside one of the card lists above takes the card's whole width under the line it is about
    (the card's left padding holds its tick, cross or number, which the note does not need) */
 .qa-sec--try .prose ul:not(.hl-ai *) > li > .qa-try__t { flex: 1 1 0; min-width: 0; }
-.qa-sec--extra .prose ul:not(.hl-ai *) > li > .hl-ai, .qa-sec--mistakes .prose ul:not(.hl-ai *) > li > .hl-ai, .qa .prose ol.qa-steps > li > .hl-ai { margin-left: -2.1rem; }
-.qa-sec--takeaways .prose ol:not(.hl-ai *) > li > .hl-ai { margin-left: -2.4rem; }
-.qa .prose ul.qa-list--check > li > .hl-ai { margin-left: -2rem; }
+.qa .prose :is(ul.qa-list--alt, ul.qa-list--check, ol.qa-steps), .qa-sec--extra .prose ul:not(.hl-ai *), .qa-sec--mistakes .prose ul:not(.hl-ai *), .qa-sec--takeaways .prose ol:not(.hl-ai *) { grid-template-columns: minmax(0, 1fr); }
+.qa .prose :is(ul.qa-list--alt, ul.qa-list--check, ol.qa-steps) > li, .qa-sec--extra .prose ul:not(.hl-ai *) > li, .qa-sec--mistakes .prose ul:not(.hl-ai *) > li, .qa-sec--takeaways .prose ol:not(.hl-ai *) > li { min-width: 0; }
+.qa-sec--extra .prose ul:not(.hl-ai *) > li > .hl-ai, .qa-sec--mistakes .prose ul:not(.hl-ai *) > li > .hl-ai, .qa .prose ol.qa-steps > li > .hl-ai { margin-left: -2.1rem; max-width: none; }
+.qa-sec--takeaways .prose ol:not(.hl-ai *) > li > .hl-ai { margin-left: -2.4rem; max-width: none; }
+.qa .prose ul.qa-list--check > li > .hl-ai { margin-left: -2rem; max-width: none; }
 
 /* Self-check: options as buttons, right and wrong shown after a pick */
 .qa-score__row { display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0 0.6rem; }

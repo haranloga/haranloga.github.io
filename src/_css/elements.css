@@ -4690,13 +4690,12 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 .hl-cpop .hl-ai__more { top: -0.25rem; right: 2.2rem; }
 .hl-ai__bar[hidden] { display: none !important; }
 .hl-ai__part[hidden] { display: none !important; }
-.hl-ai.is-folded .hl-ai__b { position: relative; }
-.hl-ai.is-folded .hl-ai__b::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2.2em; background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none; }
 .hl-ai__rm { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; margin-top: 0.6rem; padding: 0 0.9rem; border: 1px solid color-mix(in oklab, var(--note-c, var(--border-strong)) 55%, var(--border)); border-radius: var(--radius-pill); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
 .hl-ai__rm::after { content: ""; width: 0.42rem; height: 0.42rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
 .hl-ai__rm[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
 .hl-ai__rm:hover { background: color-mix(in oklab, var(--note-c, var(--fg)) 8%, var(--bg)); }
 @media (pointer: coarse) { .hl-ai__rm { min-height: 44px; } }
+@media print { .hl-ai__part[hidden] { display: block !important; } .hl-ai__rm { display: none !important; } }
 .hl-ai__part > p:first-of-type, .hl-ai__part > ul:first-of-type, .hl-ai__part > ol:first-of-type, .hl-ai__part > pre, .hl-ai__part > blockquote, .hl-ai__part > .md-tw { margin-top: 0; }
 .hl-ai__cp { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--fg-muted); opacity: 0.45; cursor: pointer; transition: opacity var(--dur-1, 0.12s) ease, background var(--dur-1, 0.12s) ease; }
 .hl-ai__part:hover > .hl-ai__cp, .hl-ai__cp:focus-visible { opacity: 1; }
@@ -4754,7 +4753,8 @@ html.pane-on .hl-tool.is-dock { left: calc((100vw - var(--pane-w)) / 2); }
 .hl-ai.is-editing { background: color-mix(in oklab, var(--note-c, var(--accent)) 5%, transparent); }
 .hl-ed { white-space: normal; }
 .hl-ed__tip { margin: 0 0 0.6rem !important; font-size: var(--fs-xs); color: var(--fg-muted); }
-.hl-ed__list { display: grid; gap: 0.35rem; }
+.hl-ed__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+.hl-ed__list > *, .hl-ed__lines > * { min-width: 0; }
 .hl-ed__u { position: relative; min-height: 2.2rem; padding: 0.4rem 2.6rem 0.4rem 0.65rem; border: 1px solid color-mix(in oklab, var(--fg) 9%, transparent); border-radius: var(--radius-sm); background: color-mix(in oklab, var(--fg) 2.5%, transparent); cursor: pointer; transition: background var(--dur-1, 0.12s) ease, border-color var(--dur-1, 0.12s) ease, opacity var(--dur-1, 0.12s) ease; -webkit-tap-highlight-color: transparent; }
 .hl-ed__u:hover { border-color: var(--border-strong); }
 .hl-ed__u:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -4772,7 +4772,7 @@ html.pane-on .hl-tool.is-dock { left: calc((100vw - var(--pane-w)) / 2); }
 .hl-ed__code.is-gone { outline: 1px dashed color-mix(in oklab, var(--danger, #dc2626) 45%, transparent); }
 .hl-ed__ch { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.3rem 0.4rem 0.3rem 0.65rem; border-bottom: 1px solid color-mix(in oklab, var(--fg) 8%, transparent); font-size: var(--fs-xs); color: var(--fg-muted); }
 .hl-ed__all { min-height: 30px; padding: 0 0.7rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
-.hl-ed__lines { display: grid; padding: 0.3rem; gap: 2px; }
+.hl-ed__lines { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0.3rem; gap: 2px; }
 .hl-ed__cl { min-height: 1.9rem; padding: 0.15rem 2.4rem 0.15rem 0.5rem; border-color: transparent; background: transparent; }
 .hl-ed__cl .hl-ed__x { top: 0.15rem; width: 1.45rem; height: 1.45rem; }
 .hl-ed__cl code { display: block; padding: 0 !important; background: none !important; font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.85em; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; font-feature-settings: "calt" 0, "liga" 0; }

@@ -720,10 +720,14 @@ function libraryKey(password) {
     try { p = m && JSON.parse(m[1]); } catch (e) { p = null; }
     if (!p || !p.s) die("No library page at src/locked/index.html to take the key from.");
     const salt = Buffer.from(p.s, "base64");
-    const key = deriveKey(password, salt);
     if (flag("test-key") && !opt("out")) die("--test-key only writes to a test folder: add --out <folder>.");
-    try { decrypt(p, key); } catch (e) { if (!flag("test-key")) die("That password does not open the library. Use the library's password file (private/courses.password.txt)."); }
-    return { key, salt };
+    // As written first; then without spaces or line breaks at either end (pasted into a GitHub secret, for instance)
+    const tries = [password].concat(password.trim() !== password ? [password.trim()] : []);
+    for (const pw of tries) {
+        const key = deriveKey(pw, salt);
+        try { decrypt(p, key); return { key, salt }; } catch (e) { if (flag("test-key")) return { key, salt }; }
+    }
+    die("That password does not open the library. Use the library's password file (private/courses.password.txt).");
 }
 // The page's data: every added question with what the page shows
 // The NeetCode books' problems, from their folder names (public anyway): "004-two-sum" in src/locked/neetcode-250 is

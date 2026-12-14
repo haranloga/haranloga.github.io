@@ -70,8 +70,12 @@ jobs:
       - name: Fetch the bank and the answers from meganotes
         if: steps.secrets.outputs.ready == 'true'
         env:
-          GH_TOKEN: ${{ secrets.MEGANOTES_TOKEN }}
-        run: node scripts/question-bank.cjs fetch
+          MEGANOTES_TOKEN: ${{ secrets.MEGANOTES_TOKEN }}
+        run: |
+          # A token has no spaces or line breaks: drop any that came with pasting it into the secret
+          GH_TOKEN=$(printf '%s' "$MEGANOTES_TOKEN" | tr -d '[:space:]')
+          export GH_TOKEN
+          node scripts/question-bank.cjs fetch
 
       - name: Lock the page
         if: steps.secrets.outputs.ready == 'true'
@@ -81,7 +85,7 @@ jobs:
           umask 077
           pw="$RUNNER_TEMP/qb-password"
           trap 'rm -f "$pw"' EXIT
-          printf '%s' "$QB_PASSWORD" > "$pw"
+          printf '%s' "$QB_PASSWORD" > "$pw" # build also tries it without spaces or line breaks at either end
           node scripts/question-bank.cjs build --password-file "$pw" --skip-unchanged
 
       - name: Commit and deploy

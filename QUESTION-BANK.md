@@ -37,6 +37,27 @@ The owner's request, which this follows:
 - A second section, **AI engineer**, with AI questions first.
 - No question twice. A record of what was added and what was not, so each month adds only what is new.
 
+## Reuse, don't rebuild
+
+Everything in this table already exists and works. Use it as it is, and add only what is truly missing, so no session spends time or tokens making the same thing again.
+
+| You need | Use | Don't |
+| --- | --- | --- |
+| A new answer file | Copy `templates/question-bank-answer.md` (every section, a ready diagram, the right formats) | Write the structure from scratch |
+| Icon and logo names | `node scripts/qb-preview.cjs --list` (three short lines), or the tables in "Diagrams" | Open `scripts/qb-icons.cjs` or draw icons |
+| A system diagram | The template's diagram: change the names and labels, move nodes, add or drop a few | Design a layout from nothing |
+| A product logo | `logo=kafka`, `logo=redis`, `logo=flink` | Paste SVG into an answer |
+| A cloud service icon | The generic icon from the table in "Diagrams" (S3 is `storage`, SQS is `queue`) | Draw the provider's icon |
+| To look at diagrams | `node scripts/qb-preview.cjs <answer.md>` then `cairosvg` for a PNG | Write a render script |
+| To see the whole page | `node scripts/question-bank.cjs preview <id> --site html` | Build your own HTML |
+| To check an answer | `node scripts/question-bank.cjs answers --from <folder>` | Read the renderer to guess the rules |
+| Colours, icons and interaction on the page | Already done for every answer by `src/qbank.js` and `src/_css/qbank.css` | Add styles or HTML inside an answer |
+| Pictures in an answer | ```` ```diagram ```` blocks (text, drawn at build time) | Image files |
+
+**What to read for each task.** Writing or improving one answer: ANSWER-GUIDE.md, the template, the `--list` output and `find` output. That is all. Open `src/qbank.js`, `src/_css/qbank.css`, `scripts/qb-diagram.cjs` or `scripts/qb-icons.cjs` only to change the page or the icon library, and then `grep -n` for the part you need instead of reading the whole file (they are 14 to 85 KB).
+
+**Adding to the shared parts.** When something really is missing (an icon for a new kind of thing, a section kind, a logo), add it once to the shared file as "Diagrams" and "How an answer page looks and works" describe, and add its name to the tables here, so every later answer reuses it.
+
 ## Where things are
 
 | What | Where | In git? |

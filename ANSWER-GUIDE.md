@@ -16,6 +16,8 @@ The owner studies from these answers before real interviews. An answer is a comp
 
 ## Before you write
 
+Start from `templates/question-bank-answer.md` in this repository: it has every section in the right format and a ready system diagram to adapt. `node scripts/qb-preview.cjs --list` prints the icon and logo names. QUESTION-BANK.md, "Reuse, don't rebuild", lists what else already exists, so nothing is made twice.
+
 1. **Find the exact question.** `node scripts/question-bank.cjs find "<words>"` gives the id, the round and the wording the bank has. The file name is the 10-character progress id.
 2. **Read `question-bank/answers.json`.** An id listed there already has an answer: change it only when the owner asks for that question by id or link.
 3. **Decide the level and the time.** Who is this pitched at (mid-level backend, senior security engineer) and how long does this round usually run? Both go in the front matter and shape the depth.

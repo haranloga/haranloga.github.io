@@ -3,6 +3,7 @@
 //
 //   node scripts/qb-preview.cjs <answer.md> [out folder]
 //   node scripts/qb-preview.cjs --gallery [out folder]     every icon and logo on one sheet (gallery-1.svg)
+//   node scripts/qb-preview.cjs --list                     the icon and logo names, one line each (cheap to read)
 //
 // Writes <out>/<id>-1.svg, -2.svg ... (light colours, standalone) and <out>/<id>.html showing them all.
 // Open the HTML in a browser, or turn an SVG into a PNG (for example with rsvg-convert or cairosvg) to look at it.
@@ -15,6 +16,13 @@ const { render } = require("./qb-diagram.cjs");
 const [file, outArg] = process.argv.slice(2);
 if (!file) { console.error("Usage: node scripts/qb-preview.cjs <answer.md> [out folder]   or   --gallery [out folder]"); process.exit(1); }
 let text, id;
+if (file === "--list") {
+    const { ILL, ICONS, LOGOS } = require("./qb-diagram.cjs");
+    console.log("icons: " + [...new Set(Object.keys(ILL).concat(Object.keys(ICONS)))].sort().join(" "));
+    console.log("logos: " + Object.keys(LOGOS).sort().join(" "));
+    console.log("colours: blue green orange purple red teal gray pink amber indigo");
+    process.exit(0);
+}
 if (file === "--gallery") {
     // A diagram of every icon (aliases included), then every logo, nine to a row
     const { ILL, ICONS, LOGOS } = require("./qb-diagram.cjs");

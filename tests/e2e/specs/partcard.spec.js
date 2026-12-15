@@ -65,11 +65,16 @@ async function openCard(page, touch) {
         await cap.locator(".qd-pick").click();
     }
     const node = fig.locator("svg g.qd-n").first();
-    await node.scrollIntoViewIfNeeded();
+    // in the middle of the screen, clear of the fixed bars at the top and bottom
+    await node.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.waitForTimeout(200);
     const b = await node.boundingBox();
-    if (touch) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
-    else await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-    await expect(page.locator(".qd-ps")).toBeVisible({ timeout: 5000 });
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    const at = await page.evaluate((p) => { const e = document.elementFromPoint(p.x, p.y); return e ? (e.closest("g.qd-n") ? "node" : e.tagName + "." + String(e.className && e.className.baseVal != null ? e.className.baseVal : e.className)) : "nothing"; }, { x, y });
+    expect(at, "what is under the tap").toBe("node");
+    if (touch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await expect(page.locator(".qd-ps"), "card after a tap; picking " + (await fig.evaluate((f) => f.classList.contains("is-picking"))) + ", full screen " + (await page.locator(".qd-view").count())).toBeVisible({ timeout: 5000 });
     await page.waitForTimeout(350); // the card's pop-in
 }
 

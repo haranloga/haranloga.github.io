@@ -4,8 +4,11 @@
    sits on the same day on the phone and the computer. Text sizes may change, boxes don't.
    ========================================================================== */
 .locked:has(> .cal) { max-width: none; }
-.cal { --cal-x: color-mix(in oklab, var(--fg) 30%, transparent); --cal-line: color-mix(in oklab, var(--fg) 13%, transparent); --cal-pl: color-mix(in oklab, var(--fg) 15%, transparent); width: min(calc(100vw - 2rem), 1440px); margin-left: calc(50% - min(50vw - 1rem, 720px)); padding-bottom: 5.5rem; }
-@media (max-width: 600px) { .cal { width: calc(100vw - 1rem); margin-left: calc(50% - 50vw + 0.5rem); } }
+.cal { --cal-x: color-mix(in oklab, var(--fg) 30%, transparent); --cal-line: color-mix(in oklab, var(--fg) 13%, transparent); --cal-pl: color-mix(in oklab, var(--fg) 15%, transparent); width: min(calc(var(--cal-vw, 100vw) - 2rem), 1440px); margin-left: calc(50% - min(var(--cal-vw, 100vw) / 2 - 1rem, 720px)); padding-bottom: 5.5rem; }
+@media (max-width: 600px) { .cal { width: calc(var(--cal-vw, 100vw) - 1rem); margin-left: calc(50% - var(--cal-vw, 100vw) / 2 + 0.5rem); } }
+/* While the calendar is open: the library's own title and the Paper tab step aside (the calendar has its own bar and pen) */
+.locked:has(> .cal) > .page-header { display: none; }
+html.cal-open:not(.rp-open) .rp-tab { display: none; }
 
 /* The bar: sticky under the site header, above the drawing layer so it still works while the pen is on */
 .cal-bar { position: sticky; top: 61px; z-index: 85; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 0.9rem; padding: 0.55rem 0.1rem 0.6rem; background: color-mix(in oklab, var(--bg) 94%, transparent); backdrop-filter: blur(12px) saturate(1.3); -webkit-backdrop-filter: blur(12px) saturate(1.3); border-bottom: 1px solid var(--border); }
@@ -53,7 +56,7 @@
 .cal-n { font-variant-numeric: tabular-nums; }
 .cal-d { position: relative; }
 /* Days gone by are crossed out */
-.cal-d.is-past::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 0.7px), var(--cal-x) calc(50% - 0.7px), var(--cal-x) calc(50% + 0.7px), transparent calc(50% + 0.7px)); }
+.cal-d.is-past::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom right, transparent calc(50% - 0.7px), var(--cal-x) calc(50% - 0.7px), var(--cal-x) calc(50% + 0.7px), transparent calc(50% + 0.7px)); }
 .cal-d.is-past .cal-n { color: var(--fg-subtle); }
 .cal-d.has-tag { background: color-mix(in oklab, var(--tg) 13%, var(--bg)); }
 .cal-lv { position: absolute; pointer-events: none; }
@@ -74,7 +77,7 @@
 .cal-ym__d.is-today .cal-n { color: #fff; }
 .cal-ym__d .cal-lv { left: 50%; bottom: 6%; width: 0.55cqw; height: 0.55cqw; margin-left: -0.275cqw; border-radius: 50%; background: var(--success, #16a34a); opacity: calc(0.25 + var(--l, 1) * 0.18); }
 .cal-ym__d.is-today .cal-lv { background: #fff; }
-.cal-ym__d.is-past::after { inset: 12%; }
+.cal-ym__d.is-past::after { inset: 20% 16%; opacity: 0.6; }
 
 /* Month: seven days across, six weeks */
 .cal-month { border: 1px solid var(--border-strong); border-radius: clamp(8px, 1.2cqw, 14px); overflow: hidden; background: var(--bg-elev); }

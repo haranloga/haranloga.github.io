@@ -78,6 +78,7 @@
 </div><div class="cal-body"></div>`;
         host.hidden = true;
         host.after(sec);
+        sec.style.setProperty("--cal-vw", document.documentElement.clientWidth + "px");
         document.documentElement.classList.add("cal-open");
         document.querySelectorAll(".app-tabs__cal, .cal-btn").forEach((x) => x.setAttribute("aria-current", "page"));
         // The library's own pen steps aside while the calendar is open (one page pen at a time), and comes back after
@@ -300,6 +301,8 @@
     const RATIO = { y: 1000 / 766, m: 1000 / 858 };
     function fit() {
         if (!S) return;
+        // the page's width without a scrollbar: 100vw counts the scrollbar on a computer and the calendar ran past the edge
+        S.sec.style.setProperty("--cal-vw", document.documentElement.clientWidth + "px");
         const bar = S.sec.querySelector(".cal-bar"), bh = bar ? bar.offsetHeight : 64;
         S.sec.style.setProperty("--cal-bar-h", bh + "px");
         const fr = S.body.querySelector(".cal-frame"), r = RATIO[S.v];

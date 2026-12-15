@@ -766,27 +766,32 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 (function () {
     if (!document.addEventListener || !/^\/locked\//.test(location.pathname)) return;
     const FLOATS = ".app-tabs, .bk-mpager, .ink-fab, .back-to-top, .fc-chip, .rp-tab, .site-header";
+    // Only for focus moved by a key (Tab, arrows): a tap or click lands where you pointed
+    let keyAt = 0;
+    document.addEventListener("keydown", (e) => { if (!e.ctrlKey && !e.metaKey) keyAt = Date.now(); }, true);
+    const clear = (a) => {
+        if (document.activeElement !== a) return;
+        const r = a.getBoundingClientRect();
+        if (!r.height || r.bottom < 0 || r.top > innerHeight) return;
+        let down = 0, up = 0;
+        for (const f of document.querySelectorAll(FLOATS)) {
+            const st = getComputedStyle(f);
+            if ((st.position !== "fixed" && st.position !== "sticky") || st.display === "none" || st.visibility === "hidden" || +st.opacity < 0.05) continue;
+            const q = f.getBoundingClientRect();
+            if (!q.height || r.right <= q.left || r.left >= q.right || r.bottom <= q.top || r.top >= q.bottom) continue;
+            if (q.top + q.height / 2 > innerHeight / 2) down = Math.max(down, r.bottom - q.top + 12);
+            else up = Math.max(up, q.bottom - r.top + 12);
+        }
+        // a tall element (a code block) is shown from its top rather than pushed under the header
+        if (down && up) down = 0;
+        if (down || up) window.scrollTo({ top: window.scrollY + (down || -up), behavior: "instant" });
+    };
     document.addEventListener("focusin", (e) => {
         const a = e.target;
-        if (!(a instanceof Element) || a.closest(FLOATS) || a.closest("[aria-modal='true'], dialog, .ai-card, .fc, .pal, .ce")) return;
-        let fv = false;
-        try { fv = a.matches(":focus-visible"); } catch (er) { /* old browser */ }
-        if (!fv) return;
-        requestAnimationFrame(() => {
-            if (document.activeElement !== a) return;
-            const r = a.getBoundingClientRect();
-            if (!r.height || r.bottom < 0 || r.top > innerHeight) return;
-            let down = 0, up = 0;
-            for (const f of document.querySelectorAll(FLOATS)) {
-                const st = getComputedStyle(f);
-                if ((st.position !== "fixed" && st.position !== "sticky") || st.display === "none" || st.visibility === "hidden" || +st.opacity < 0.05) continue;
-                const q = f.getBoundingClientRect();
-                if (!q.height || r.right <= q.left || r.left >= q.right || r.bottom <= q.top || r.top >= q.bottom) continue;
-                if (q.top + q.height / 2 > innerHeight / 2) down = Math.max(down, r.bottom - q.top + 12);
-                else up = Math.max(up, q.bottom - r.top + 12);
-            }
-            if (down || up) window.scrollBy({ top: down || -up, behavior: "instant" });
-        });
+        if (!(a instanceof Element) || Date.now() - keyAt > 600 || a.closest(FLOATS) || a.closest("[aria-modal='true'], dialog, .ai-card, .pal, .ce")) return;
+        // after the browser's own scroll (if any), then once more when the page has settled
+        setTimeout(() => clear(a), 0);
+        requestAnimationFrame(() => requestAnimationFrame(() => clear(a)));
     }, true);
 })();
 

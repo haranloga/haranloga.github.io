@@ -7,6 +7,7 @@ test("Hide marks hides the page ink until Pen is turned on again", async ({ page
     await unlock(page, "/locked/test-notebook/");
     const fab = page.locator(".ink-ui:not(.ink-ui--panel) .ink-fab");
     await fab.click();
+    await page.locator('.ink-ui:not(.ink-ui--panel) [data-i="more"]').click();
     await page.locator('.ink-ui:not(.ink-ui--panel) [data-i="vis"]').click();
     await expect(page.locator("html")).toHaveClass(/ink-marks-off/);
     await expect(page.locator(".ink-cv--page")).toHaveCSS("visibility", "hidden");

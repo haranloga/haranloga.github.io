@@ -12,6 +12,14 @@ test("wrong password is refused, right one opens the library", async ({ page }, 
     await expect(page.locator(".lib-card")).toHaveCount(2);
     await expect(page.locator(".lib-card", { hasText: "Test notebook on caching" })).toBeVisible();
     await expectFits(page);
+    // Today: the target meters and at least one more tile; My target saves
+    await expect(page.locator(".lib-today [data-today] .lib-today__t").first()).toBeVisible();
+    expect(await page.locator(".lib-today [data-today] .lib-today__t").count()).toBeGreaterThanOrEqual(2);
+    await page.locator("[data-target-set]").click();
+    await page.locator('[data-tg="cards"]').fill("15");
+    await page.locator("[data-tg-save]").click();
+    await expect(page.locator(".lib-today__ml", { hasText: "Cards today" })).toContainText("of 15");
+    if (testInfo.project.name === "phone") await expect(page.locator(".app-tabs .app-tabs__b")).toHaveCount(5);
     await shots(page, testInfo, "library");
     expect(errors).toEqual([]);
 });

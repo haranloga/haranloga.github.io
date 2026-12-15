@@ -4632,7 +4632,7 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 .app-tabs { display: none; }
 @media (max-width: 600px) {
     .locked-app.has-tabs { --tabs-h: calc(58px + env(safe-area-inset-bottom)); padding-bottom: var(--tabs-h); }
-    .locked-app .app-tabs { position: fixed; z-index: 95; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr); height: var(--tabs-h); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--border); background: color-mix(in oklab, var(--bg) 92%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); }
+    .locked-app .app-tabs { position: fixed; z-index: 95; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); height: var(--tabs-h); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--border); background: color-mix(in oklab, var(--bg) 92%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); }
     .app-tabs__b { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap); border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-2xs); font-weight: 500; text-decoration: none; cursor: pointer; }
     .app-tabs__b svg { width: 22px; height: 22px; }
     .app-tabs__b.is-here, .app-tabs__b:active { color: var(--accent); }
@@ -5393,9 +5393,9 @@ html:has(> body.locked-app), body.locked-app { touch-action: manipulation; }
 /* Nothing that floats covers what has focus, the last lines of a page or text at the screen's edge (WCAG 2.4.11):
    focus scrolls clear of the sticky header and the bottom controls, and on phones the Paper tab is a slim handle
    with the text kept clear of it */
-html:has(> body.locked-app) { scroll-padding-top: 4.75rem; scroll-padding-bottom: 5.5rem; }
+html:has(> body.locked-app) { scroll-padding-top: 4.75rem; scroll-padding-bottom: 8rem; } /* Pen and back-to-top stack about 7.3rem high */
 @media (max-width: 600px) {
-    html:has(> body.locked-app.has-tabs) { scroll-padding-bottom: calc(58px + 5rem + env(safe-area-inset-bottom)); }
+    html:has(> body.locked-app.has-tabs) { scroll-padding-bottom: calc(58px + 7.5rem + env(safe-area-inset-bottom)); }
     body.locked-app .site-main { padding-top: 1rem; }
     .locked-app .rp-tab { gap: 0.25rem; padding: 0.6rem 0.2rem; }
     .locked-app .rp-tab:hover { padding-left: 0.2rem; }
@@ -5404,3 +5404,42 @@ html:has(> body.locked-app) { scroll-padding-top: 4.75rem; scroll-padding-bottom
 }
 /* A library card's title grows into the page's title (study.js names both lib-hero for that one change) */
 ::view-transition-group(lib-hero) { animation-duration: var(--dur-3, 0.32s); animation-timing-function: var(--ease-spring, ease); }
+
+/* Library: Today (what is due, My target, where you were, the exam or your study time) */
+.lib-today { margin-top: 1.25rem; scroll-margin-top: 4.5rem; }
+.lib-today__head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.lib-today__head .lib-h { margin: 0 0 0.6rem; }
+.lib-today__set { min-height: 32px; padding: 0 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.lib-today__set:hover { color: var(--fg); border-color: var(--border-strong); }
+.lib-today__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.6rem; }
+.lib-today__t { display: flex; flex-direction: column; justify-content: center; gap: 0.25rem; min-height: 4.6rem; padding: 0.75rem 0.9rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); color: var(--fg); text-align: left; text-decoration: none; font: inherit; }
+.lib-today__b { cursor: pointer; }
+.lib-today__b:hover { border-color: var(--border-strong); }
+.lib-today__n { font-size: var(--fs-xl); font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.lib-today__k { font-weight: 650; }
+.lib-today__l { font-size: var(--fs-sm); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.lib-today__m + .lib-today__m { margin-top: 0.45rem; }
+.lib-today__ml { display: flex; justify-content: space-between; gap: 0.5rem; font-size: var(--fs-xs); color: var(--fg-muted); }
+.lib-today__ml b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lib-today__bar { height: 6px; margin-top: 0.25rem; border-radius: var(--radius-pill); background: var(--bg-hover); overflow: hidden; }
+.lib-today__bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+/* A met target says so in words and with a tick, not by colour alone */
+.lib-today__m.is-met .lib-today__ml b::after { content: " ✓"; }
+.lib-today__m.is-met .lib-today__bar span { background: var(--success, var(--accent)); }
+@media (max-width: 600px) { .lib-today__grid { grid-template-columns: 1fr 1fr; } .lib-today__t:first-child { grid-column: 1 / -1; } .app-tabs__b span { font-size: 0.66rem; } }
+
+/* Slim header on phones (locked pages): one row, the Library home button stands in for the name */
+@media (max-width: 460px) {
+    body.locked-app .site-header__inner { flex-wrap: nowrap; height: 54px; padding-top: 0; padding-bottom: 0; }
+    body.locked-app .brand { display: none; }
+    body.locked-app .site-nav { width: 100%; }
+}
+/* One line above the page once it is open: no "Protected" word, and on phones Jump is the tab bar's Search */
+.locked:has(> [data-locked-content]:not([hidden])) .page-header .eyebrow { font-size: 0; min-height: 0; }
+@media (max-width: 600px) {
+    body.locked-app.has-tabs .locked__jump { display: none; }
+    .locked:has(> [data-locked-content]:not([hidden])) > .page-header { margin-bottom: 0.25rem; }
+    /* Facts on an answer: no dot at the start of a wrapped line */
+    .qa-facts { column-gap: 0.75rem; }
+    .qa-facts span + span::before { content: none; }
+}

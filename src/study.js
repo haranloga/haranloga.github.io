@@ -778,6 +778,8 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         find: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>',
         cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="13" height="13" rx="2"/><path d="M7.5 4h11a2 2 0 0 1 2 2v11"/></svg>',
         notes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h4"/></svg>',
+        today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M9.5 15l1.8 1.8 3.4-3.6"/></svg>',
+        qs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M10.2 8.6a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1M12 13.4v.1"/></svg>',
     };
     window.__appTabs = () => {
         document.querySelectorAll(".app-tabs").forEach((x) => x.remove());
@@ -788,10 +790,13 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         const nav = document.createElement("nav");
         nav.className = "app-tabs";
         nav.setAttribute("aria-label", "Library tabs");
-        nav.innerHTML = `<a class="app-tabs__b${home ? " is-here" : ""}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>${hasCards ? `<button type="button" class="app-tabs__b" data-t="cards">${I.cards}<span>Cards</span>${due ? `<b class="app-tabs__n" aria-label="${due} due">${due > 99 ? "99+" : due}</b>` : ""}</button>` : `<a class="app-tabs__b" href="/locked/cheatsheet/">${I.cards}<span>Cheat sheet</span></a>`}<button type="button" class="app-tabs__b" data-t="notes">${I.notes}<span>My notes</span></button>`;
+        const qb = /^\/locked\/questions\//.test(location.pathname);
+        const cardsBtn = hasCards ? `<button type="button" class="app-tabs__b" data-t="cards">${I.cards}<span>Cards</span>${due ? `<b class="app-tabs__n" aria-label="${due} due">${due > 99 ? "99+" : due}</b>` : ""}</button>` : `<a class="app-tabs__b" href="/locked/#due">${I.cards}<span>Cards</span></a>`;
+        nav.innerHTML = `<a class="app-tabs__b" href="/locked/#today" data-t="today">${I.today}<span>Today</span></a><a class="app-tabs__b${home ? " is-here" : ""}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><a class="app-tabs__b${qb ? " is-here" : ""}" href="/locked/questions/"${qb ? ' aria-current="page"' : ""}>${I.qs}<span>Questions</span></a>${cardsBtn}<button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>`;
         nav.addEventListener("click", (e) => {
             const b = e.target.closest("[data-t]");
             if (!b) return;
+            if (b.dataset.t === "today" && home) { const t = document.getElementById("today"); if (t) { e.preventDefault(); t.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } return; }
             if (b.dataset.t === "find" && window.__openPalette) window.__openPalette();
             else if (b.dataset.t === "cards") { const c = document.querySelector(".locked__cards"); if (c) c.click(); }
             else if (b.dataset.t === "notes" && window.__openNotesSearch) window.__openNotesSearch();
@@ -1413,6 +1418,10 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 </div>
 <div class="lib-tools"><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-reminders>Study reminders</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
 </section>
+<section class="lib-today" id="today" aria-labelledby="lib-today-h">
+<div class="lib-today__head"><h2 class="lib-h" id="lib-today-h">Today</h2><button type="button" class="lib-today__set" data-target-set>My target</button></div>
+<div class="lib-today__grid" data-today></div>
+</section>
 <div class="lib-search" role="search">
 ${ICON.search}
 <input type="search" placeholder="Search notebooks, topics, commands" aria-label="Search notebooks and topics" autocomplete="off" spellcheck="false" aria-controls="lib-results" aria-expanded="false" aria-autocomplete="list">
@@ -1532,17 +1541,66 @@ ${rows ? `<div class="lib-progs">${rows}</div>` : ""}
 
             // Continue: the three most recently opened
             const recent = all.filter((n) => v[n.slug]).sort((a, b) => v[b.slug] - v[a.slug]).slice(0, 3);
+            drawToday(dueN, recent[0]);
             $("[data-continue]").hidden = !recent.length;
             $(".lib-recent").innerHTML = recent.map((n) => `<a class="lib-recent__item" href="${href(n)}" style="--hue:${hue(n.shelf)}"><span class="lib-mono" aria-hidden="true">${esc(initials(n.title))}</span><span class="lib-recent__text"><span class="lib-recent__title">${esc(n.title)}</span><span class="lib-recent__meta">Opened ${esc(rel(v[n.slug]))}</span></span></a>`).join("");
         }
 
+        // Today: what is due, your target for the day, where you were, the exam and your study time
+        const TARGET = "study-target";
+        const target = () => { const t = safe(() => JSON.parse(localStorage.getItem(TARGET) || "null")); return t && typeof t === "object" ? { cards: Math.max(0, +t.cards || 0), mins: Math.max(0, +t.mins || 0) } : { cards: 20, mins: 30 }; };
+        const minsToday = () => { const l = safe(() => JSON.parse(localStorage.getItem("sc-log") || "{}")) || {}; const d = new Date(); const k = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); return Math.floor((+l[k] || 0) / 60); };
+        const meter = (have, want, label) => {
+            const p = want ? Math.min(100, Math.round((have / want) * 100)) : 0;
+            return `<div class="lib-today__m${want && have >= want ? " is-met" : ""}"><div class="lib-today__ml"><span>${label}</span><b>${have}${want ? " of " + want : ""}</b></div><div class="lib-today__bar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${want || 0}" aria-valuenow="${have}"><span style="width:${p}%"></span></div></div>`;
+        };
+        function drawToday(dueN, last) {
+            const box = $("[data-today]");
+            if (!box) return;
+            const t = target();
+            const done = window.__cardsToday ? window.__cardsToday() : 0;
+            const exam = (load("fc-settings", {}) || {}).exam;
+            const days = exam ? Math.ceil((Date.parse(exam + "T00:00:00") - Date.now()) / 86400000) : null;
+            const rem = safe(() => localStorage.getItem("study-reminder")) || ""; // the daily time, like 07:30
+            const tiles = [];
+            tiles.push(`<div class="lib-today__t">${meter(done, t.cards, "Cards today")}${meter(minsToday(), t.mins, "Minutes studied")}</div>`);
+            tiles.push(`<button type="button" class="lib-today__t lib-today__b" data-due-tile><span class="lib-today__n">${dueN}</span><span class="lib-today__l">${dueN === 1 ? "notebook has" : "notebooks have"} cards due</span></button>`);
+            if (last) tiles.push(`<a class="lib-today__t lib-today__b" href="${href(last)}"><span class="lib-today__k">Continue</span><span class="lib-today__l">${esc(last.title)}</span></a>`);
+            if (days !== null && days >= 0) tiles.push(`<button type="button" class="lib-today__t lib-today__b" data-reminders><span class="lib-today__n">${days}</span><span class="lib-today__l">${days === 1 ? "day" : "days"} to the exam</span></button>`);
+            else tiles.push(`<button type="button" class="lib-today__t lib-today__b" data-reminders><span class="lib-today__k">${/^\d\d:\d\d$/.test(rem) ? "Study at " + esc(rem) : "No study time set"}</span><span class="lib-today__l">${/^\d\d:\d\d$/.test(rem) ? "Reminder and exam date" : "Add a daily reminder and your exam date"}</span></button>`);
+            box.innerHTML = tiles.join("");
+        }
+        function editTarget() {
+            const t = target();
+            const el = document.createElement("div");
+            el.className = "kb-help ldb";
+            el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box" role="dialog" aria-modal="true" aria-labelledby="tg-h" tabindex="-1"><div class="kb-help__head"><h2 id="tg-h">My target for each day</h2><button type="button" class="pal__x" aria-label="Close">&times;</button></div>
+<div class="rmd__grid"><label>Cards<input type="number" min="0" max="500" step="5" inputmode="numeric" data-tg="cards" value="${t.cards}"></label><label>Minutes<input type="number" min="0" max="600" step="5" inputmode="numeric" data-tg="mins" value="${t.mins}"></label></div>
+<p class="ldb__p">Today shows how far you are. 0 turns a target off.</p><div class="rmd__acts"><button type="button" class="btn btn-primary" data-tg-save>Save</button></div></div>`;
+            const prev = document.activeElement;
+            const close = () => { el.remove(); if (prev && prev.focus) prev.focus(); };
+            el.addEventListener("click", (e) => {
+                if (e.target.closest(".pal__x") || e.target.classList.contains("pal__scrim")) return close();
+                if (e.target.closest("[data-tg-save]")) {
+                    const v = (k) => Math.max(0, Math.min(k === "cards" ? 500 : 600, Math.round(+el.querySelector(`[data-tg="${k}"]`).value || 0)));
+                    safe(() => localStorage.setItem(TARGET, JSON.stringify({ cards: v("cards"), mins: v("mins") })));
+                    close(); draw();
+                }
+            });
+            el.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+            document.body.appendChild(el);
+            el.querySelector("input").focus();
+        }
+        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && out.isConnected) draw(); });
+
         const wrap = $(".lib");
         wrap.addEventListener("click", (e) => {
+            if (e.target.closest("[data-target-set]")) { editTarget(); return; }
             const t = e.target.closest("button");
             if (!t || !wrap.contains(t)) return;
             if (t.dataset.shelf !== undefined) st.shelf = st.shelf === t.dataset.shelf ? "" : t.dataset.shelf;
             else if (t.dataset.status && t.closest(".lib-seg")) st.status = t.dataset.status;
-            else if (t.hasAttribute("data-due-tile")) st.status = st.status === "due" ? "all" : "due";
+            else if (t.hasAttribute("data-due-tile")) { st.status = st.status === "due" ? "all" : "due"; if (t.closest(".lib-today")) requestAnimationFrame(() => { const sh = $(".lib-shelf"); if (sh) sh.scrollIntoView({ block: "start" }); }); }
             else if (t.dataset.view) st.view = t.dataset.view;
             else if (t.hasAttribute("data-reset")) { st.shelf = ""; st.status = "all"; }
             else if (t.dataset.pin) {
@@ -1647,8 +1705,10 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
                 try { await LS.exportFile(); b.remove(); if (window.__toast) window.__toast("Copy downloaded. Keep the file somewhere safe."); } catch (err) { if (window.__toast) window.__toast((err && err.message) || "Could not make a copy."); }
             });
         })();
-        const remBtn = $("[data-reminders]");
-        if (remBtn) remBtn.addEventListener("click", () => { if (window.__openReminders) window.__openReminders(); });
+        // The phone tab bar's Cards, from a page with no deck: the notebooks with cards due
+        if (location.hash === "#due") { st.status = "due"; draw(); requestAnimationFrame(() => { const sh = $(".lib-shelf"); if (sh) sh.scrollIntoView({ block: "start" }); }); }
+        // Study reminders: the tools button and the Today tiles
+        out.addEventListener("click", (e) => { if (e.target.closest("[data-reminders]") && window.__openReminders) window.__openReminders(); });
         const dataBtn = $("[data-data-dialog]");
         if (dataBtn) dataBtn.addEventListener("click", () => { if (window.__openData) window.__openData(); });
         // Install as an app (Chrome, Edge and Android offer a prompt; iPhone and iPad use Share > Add to Home Screen)
@@ -8847,6 +8907,13 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // No server: the calendar gets an .ics file or Google Calendar's own "add event" page; the icon count uses the
     // Badging API where the browser has it (installed app on Chrome and Edge for desktop; most Android launchers show
     // no number). Only counts go to the icon, never names.
+    // Cards answered today across every deck (new and reviews), for the library's Today and My target
+    window.__cardsToday = () => {
+        const d = dayKey();
+        let n = 0;
+        for (const k of LS.keys()) { if (k.indexOf("cards-day:") !== 0) continue; const v = load(k, null); if (v && v.d === d) n += (+v.n || 0) + (+v.r || 0); }
+        return n;
+    };
     window.__cardsDueAll = () => {
         const now = Date.now();
         let n = 0;

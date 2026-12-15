@@ -3719,7 +3719,9 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
 <div class="ce-qbox" aria-label="The question"><div class="ce-qhead"><span class="ce-aihead__t ce-qhead__t">${esc(clip(String(c.title || "Question"), 80))}</span><button type="button" class="ce-dx" data-a="dclose" aria-label="Back to the code" title="Back to the code"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg></button></div><div class="ce-qbox__b prose"></div></div>
 <div class="ce-scrim" data-a="dclose" aria-hidden="true"></div>`;
         const $ = (s) => panel.querySelector(s);
-        const say = (t) => { const e = $(".ce-st"); if (e) e.textContent = t; };
+        // The status bar: where the cursor is, then the save state or a short message ("Ln 3, Col 2 · Saved")
+        let stMsg = "";
+        const say = (t) => { stMsg = t || ""; status(); };
         const yes = (o) => (window.__askYes ? window.__askYes(o) : Promise.resolve(o.input ? window.prompt(o.title, o.value || "") : window.confirm(o.title + (o.text ? "\n" + o.text : ""))));
         const cur = () => st && st.tabs.find((t) => t.id === st.act);
         const label = (t) => t.name || CE_LANGS[t.lang].name + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) > 0 ? " " + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) + 1) : "");
@@ -4082,11 +4084,16 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         };
         const status = () => {
             const s = $(".ce-st");
-            if (!s || /Sav|Not saved|Too long/.test(s.textContent)) return;
-            if (writeMode || !view) { if (!$(".ce-ta").hidden) { const w = wCaret(); s.textContent = "Ln " + w.number + ", Col " + w.col; } return; }
-            const sel = view.state.selection, h = sel.main.head, l = view.state.doc.lineAt(h);
-            const n = sel.ranges.reduce((a, r) => a + r.to - r.from, 0);
-            s.textContent = "Ln " + l.number + ", Col " + (h - l.from + 1) + (sel.ranges.length > 1 ? " · " + sel.ranges.length + " cursors" : "") + (n ? " · " + n + " selected" : "");
+            if (!s) return;
+            let pos = "";
+            if (writeMode || !view) { if (st && !$(".ce-ta").hidden) { const w = wCaret(); pos = "Ln " + w.number + ", Col " + w.col; } }
+            else {
+                const sel = view.state.selection, h = sel.main.head, l = view.state.doc.lineAt(h);
+                const n = sel.ranges.reduce((a, r) => a + r.to - r.from, 0);
+                pos = "Ln " + l.number + ", Col " + (h - l.from + 1) + (sel.ranges.length > 1 ? " · " + sel.ranges.length + " cursors" : "") + (n ? " · " + n + " selected" : "");
+            }
+            const txt = [pos, stMsg].filter(Boolean).join(" · ");
+            if (s.textContent !== txt) s.textContent = txt;
         };
         // ── Commands: every editor action in one searchable list (Ctrl+Shift+P or F1, or Commands in the ⋯ menu), with its keys ──
         const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");

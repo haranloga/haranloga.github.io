@@ -4947,7 +4947,7 @@ html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .c
 .ce-nl svg { flex: none; }
 .ce-auto { padding: 0 0.6rem; }
 @media (max-width: 600px) { .ce-nl, .ce-auto { padding: 0 0.55rem; } }
-.ce-st { margin-left: auto; color: var(--ce-dim); font-size: var(--fs-2xs, 0.72rem); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-st { margin-left: auto; color: var(--ce-dim); font-size: var(--fs-2xs, 0.72rem); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ce-menu { position: absolute; z-index: 5; right: 0.5rem; top: 5.2rem; display: grid; min-width: 13rem; padding: 0.3rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow-lg, var(--shadow)); }
 .ce-menu[hidden] { display: none; }
 .ce-menu { max-height: min(70vh, calc(var(--ce-vh, 100vh) - 7rem)); overflow-y: auto; overscroll-behavior: contain; }

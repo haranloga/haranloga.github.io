@@ -224,7 +224,7 @@
     // Study counts of a day: what the library shows now, or what was kept for it when that was more
     const studyOf = (k) => {
         const live = S.study[k] || { c: 0, ok: 0, q: 0, p: 0, m: 0 }, y = +k.slice(0, 4), d = S.docs.get(y), kept = (d && d.lg[k]) || {};
-        return { c: Math.max(live.c, kept.c || 0), ok: Math.max(live.ok, kept.ok || 0), q: Math.max(live.q, kept.q || 0), p: Math.max(live.p, kept.p || 0), m: live.m || 0 };
+        return { c: Math.max(live.c, kept.c || 0), ok: Math.max(live.ok, kept.ok || 0), q: Math.max(live.q, kept.q || 0), p: Math.max(live.p, kept.p || 0), m: live.m || 0, w: live.w || [] };
     };
     const actList = (k) => { const a = S.acts.get(k.slice(0, 7)); return (a && a.d[k]) || []; };
     const activeDay = (k) => { const s = studyOf(k); return s.c + s.q + s.p > 0 || s.m >= 5 || actList(k).length > 0; };
@@ -414,11 +414,30 @@
         let h = `<span class="cal-h">What you did</span>`;
         if (future) return h + '<p class="cal-muted">This day hasn\'t come yet. It fills in by itself as you study.</p>';
         h += `<div class="cal-tiles">${tiles.map(([a, b]) => `<div class="cal-tile"><b>${b}</b><span>${a}</span></div>`).join("")}</div>`;
-        const groups = Object.keys(ACT).map((kind) => [kind, acts.filter((x) => x.k === kind).sort((a, b) => b.t - a.t)]).filter((g) => g[1].length);
-        if (groups.length) h += groups.map(([kind, l]) => `<details class="cal-act"${kind === "open" ? " open" : ""}><summary>${ACT[kind]} <span class="cal-act__n">${l.length}</span></summary><ul>${l.slice(0, 60).map((x) => `<li><a href="${esc(x.p)}">${esc(x.ti || nameOf(x.p))}</a>${x.n > 1 ? ` <small>×${x.n}</small>` : ""}<small class="cal-act__at">${esc(new Date(x.t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</small></li>`).join("")}</ul></details>`).join("");
-        else if (!(s.c + s.q + s.p + s.m)) h += '<p class="cal-muted">Nothing recorded on this day.</p>';
+        // What you studied: every notebook, chapter, deck and problem of the day, each a link back to it
+        const st = studiedOf(s, acts);
+        if (st.length) h += `<details class="cal-act cal-act--st" open><summary>What you studied <span class="cal-act__n">${st.length}</span></summary><ul>${st.slice(0, 80).map((x) => `<li><a href="${esc(x.p)}">${esc(x.ti)}</a><small>${esc(x.what.join(", "))}</small>${x.t ? `<small class="cal-act__at">${esc(new Date(x.t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</small>` : ""}</li>`).join("")}</ul></details>`;
+        const groups = Object.keys(ACT).filter((kind) => kind !== "open").map((kind) => [kind, acts.filter((x) => x.k === kind).sort((a, b) => b.t - a.t)]).filter((g) => g[1].length);
+        if (groups.length) h += groups.map(([kind, l]) => `<details class="cal-act"><summary>${ACT[kind]} <span class="cal-act__n">${l.length}</span></summary><ul>${l.slice(0, 60).map((x) => `<li><a href="${esc(x.p)}">${esc(x.ti || nameOf(x.p))}</a>${x.n > 1 ? ` <small>×${x.n}</small>` : ""}<small class="cal-act__at">${esc(new Date(x.t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</small></li>`).join("")}</ul></details>`).join("");
+        if (!st.length && !groups.length && !(s.c + s.q + s.p + s.m)) h += '<p class="cal-muted">Nothing recorded on this day.</p>';
         if (s.m === 0 && (s.c + s.q + s.p) > 0) h += '<p class="cal-muted cal-small">Study time comes from the study clock on this device.</p>';
         return h;
+    }
+    function studiedOf(s, acts) {
+        const by = new Map(), WHAT = { cards: (n) => plural(n, "card"), prob: () => "problem", read: () => "read", qb: (n) => plural(n, "question"), open: () => "opened" };
+        const add = (p, k, n, t, ti) => {
+            const key = String(p).replace(/[?#].*$/, "");
+            const e = by.get(key) || { p, ti: "", what: [], t: 0 };
+            const w = WHAT[k](n);
+            if (!e.what.includes(w) && !(w === "opened" && e.what.includes("read")) ) e.what.push(w);
+            if (w === "read") e.what = e.what.filter((x) => x !== "opened");
+            e.t = Math.max(e.t, t || 0);
+            e.ti = e.ti || (St().title ? St().title(key) : "") || ti || "";
+            by.set(key, e);
+        };
+        (s.w || []).forEach((x) => add(x.p, x.k, x.n, x.t));
+        acts.filter((x) => x.k === "open").forEach((x) => add(x.p, "open", x.n, x.t, x.ti));
+        return [...by.values()].map((e) => (e.ti ? e : Object.assign(e, { ti: nameOf(e.p) }))).sort((a, b) => b.t - a.t);
     }
     const nameOf = (p) => decodeURIComponent(String(p).replace(/^\/locked\//, "").replace(/\/$/, "").replace(/#[qac]=/, " › ").replace(/\//g, " › ").replace(/-/g, " "));
 

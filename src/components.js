@@ -2772,6 +2772,10 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             minutes: +n.minutes || 1,
             links: Array.isArray(n.links) ? n.links.filter((l) => l && okSlug(l.to)).map((l) => ({ from: String(l.from || ""), to: l.to, ch: okSlug(l.ch) ? l.ch : "", id: String(l.id || "") })) : [],
         }));
+        // Page names for the calendar's day log (in memory only, from the library just opened)
+        const libNames = new Map();
+        all.forEach((n) => { libNames.set("/locked/" + n.slug + "/", n.title); n.chapters.forEach((c) => libNames.set("/locked/" + n.slug + "/" + c.slug + "/", n.title + " › " + c.title)); });
+        window.__libTitleOf = (p) => libNames.get(String(p).replace(/[?#].*$/, "").replace(/\/?$/, "/")) || "";
         // A notebook, a book, a book chapter, or a section in either
         const href = (n, id, ch) => "/locked/" + n.slug + "/" + (ch ? ch + "/" : "") + (id ? "#" + encodeURIComponent(id) : "");
         const bookDone = (n) => n.kind === "book" && window.__bookProgress ? window.__bookProgress(n.slug, n.chapters) : null;
@@ -6586,14 +6590,23 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     // Study done each day, read from what the library already keeps: flashcard reviews (cards-log:), question bank marks
     // (qb:state, the day a question was last marked), practice problems (nc:, the day of the last attempt) and minutes from
     // the study clock (sc-log, this device only). {day: {c, ok, q, p, m}}
+    // Each day also lists what was studied (w: [{p, k, n, t}]): flashcard decks (k "cards", n cards), problems tried
+    // (k "prob"), pages read (k "read", from the last reading position and library visit of each page) and the question
+    // bank (k "qb", n questions). Only the last visit of a page is known, so older days show what was last read on them.
     const calStudy = () => {
-        const out = {}, at = (k) => (out[k] = out[k] || { c: 0, ok: 0, q: 0, p: 0, m: 0 });
+        const out = {}, at = (k) => (out[k] = out[k] || { c: 0, ok: 0, q: 0, p: 0, m: 0, w: [] });
+        const okPath = (p) => typeof p === "string" && /^\/locked\/[a-z0-9][a-z0-9/_-]*\/$/.test(p) && p.length < 300;
+        const item = (d, p, k, n, t) => { if (!okPath(p)) return; const l = at(d).w, e = l.find((x) => x.p === p && x.k === k); if (e) { e.n += n; e.t = Math.max(e.t, t); } else l.push({ p, k, n, t }); };
         const keys = safe(() => LS.keys()) || [];
         keys.forEach((k) => {
-            if (k.startsWith("cards-log:")) { const l = load(k, {}); if (l && typeof l === "object") Object.keys(l).forEach((d) => { const r = l[d]; if (CAL_DAY.test(d) && Array.isArray(r)) { const o = at(d); o.c += +r[0] || 0; o.ok += +r[1] || 0; } }); }
-            else if (k === "qb:state") { const st = load(k, null), p = st && st.p && typeof st.p === "object" ? st.p : {}; Object.keys(p).forEach((id) => { const e = p[id]; if (!Array.isArray(e) || !(+e[0] > 0)) return; const t = +e[3] || +e[1] || 0; if (t > 0) at(dayKey(t)).q++; }); }
-            else if (/^nc:/.test(k)) { const o = load(k, null), p = o && o.p && typeof o.p === "object" ? o.p : {}; Object.keys(p).forEach((sl) => { const t = +(p[sl] && p[sl].t) || 0; if (t > 0) at(dayKey(t)).p++; }); }
+            if (k.startsWith("cards-log:")) { const deck = k.slice(10), l = load(k, {}); if (l && typeof l === "object") Object.keys(l).forEach((d) => { const r = l[d]; if (CAL_DAY.test(d) && Array.isArray(r)) { const o = at(d); o.c += +r[0] || 0; o.ok += +r[1] || 0; if (+r[0] > 0) item(d, "/locked/" + deck + "/", "cards", +r[0], 0); } }); }
+            else if (k === "qb:state") { const st = load(k, null), p = st && st.p && typeof st.p === "object" ? st.p : {}; Object.keys(p).forEach((id) => { const e = p[id]; if (!Array.isArray(e) || !(+e[0] > 0)) return; const t = +e[3] || +e[1] || 0; if (t > 0) { at(dayKey(t)).q++; item(dayKey(t), "/locked/questions/", "qb", 1, t); } }); }
+            else if (/^nc:/.test(k)) { const book = k.slice(3), o = load(k, null), p = o && o.p && typeof o.p === "object" ? o.p : {}; Object.keys(p).forEach((sl) => { const t = +(p[sl] && p[sl].t) || 0; if (t > 0) { at(dayKey(t)).p++; if (book !== "questions") item(dayKey(t), "/locked/" + book + "/" + sl + "/", "prob", 1, t); } }); }
         });
+        const pos = load("read-pos", {});
+        if (pos && typeof pos === "object") Object.keys(pos).forEach((p) => { const t = +(pos[p] && pos[p].t) || 0; if (t > 0) item(dayKey(t), p, "read", 1, t); });
+        const vis = load("library-visits", {});
+        if (vis && typeof vis === "object") Object.keys(vis).forEach((sl) => { const t = +vis[sl] || 0; if (t > 0 && okSlug(sl)) item(dayKey(t), "/locked/" + sl + "/", "read", 1, t); });
         const sc = safe(() => JSON.parse(localStorage.getItem("sc-log") || "{}")) || {};
         if (sc && typeof sc === "object") Object.keys(sc).forEach((d) => { if (CAL_DAY.test(d)) at(d).m += Math.round((+sc[d] || 0) / 60); });
         return out;
@@ -6683,6 +6696,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         // Which views have a drawing (shown as a small pen mark in the month and year views); nothing is opened
         drawn: () => new Set((safe(() => LS.keys()) || []).filter((k) => k.startsWith("ink:/locked/calendar/")).map((k) => k.slice(4))),
         study: calStudy,
+        title: (p) => (window.__libTitleOf ? window.__libTitleOf(p) : ""),
         watch: (fn) => (LS.watch ? LS.watch((k, remote) => { if (k && (k.startsWith("cal:") || k.startsWith("ink:/locked/calendar/") || k.startsWith("calact:") || k.startsWith("cards-log:") || k === "qb:state" || k.startsWith("nc:"))) fn(k, remote); }) : null),
         tags: CAL_TAGS.slice(),
     };

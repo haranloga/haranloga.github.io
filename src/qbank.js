@@ -622,7 +622,7 @@
                 if (k === "related") drawRelated(box, A.rel, q);
                 if (k === "spoken") spokenTools(box, sum);
                 if (k === "follow") followTools(box, q.pid);
-                if (k === "check") checkTools(box, q.pid);
+                if (k === "check") checkTools(box, q.pid, q);
                 if (k === "try") box.querySelectorAll('input[type="checkbox"]').forEach((c) => {
                     c.disabled = false; c.setAttribute("aria-label", "Done");
                     // The words go in their own box, so ticking strikes them out and an AI note added under them (in the same item) stays plain
@@ -1025,7 +1025,7 @@
             draw();
         }
         // Self-check: pick an option, see whether it was right and why
-        function checkTools(box, pid) {
+        function checkTools(box, pid, qq) {
             const qsx = [...box.querySelectorAll("[data-mc]")];
             if (!qsx.length) return;
             const score = h("p", { class: "qa-score" });
@@ -1049,6 +1049,21 @@
                     if (!ok) b.classList.add("is-bad");
                     const w = x.querySelector(".qa-mc__why");
                     if (w) { w.hidden = false; w.prepend(h("strong", { class: "qa-mc__v", text: ok ? "Right. " : "Not quite. " })); }
+                    // A wrong pick can become a flashcard in your question bank cards, after you look it over
+                    if (!ok && w && qq && window.__cardEditor && !w.querySelector(".qa-mc__card")) {
+                        const plain = (el) => (el ? (el.innerText || el.textContent || "") : "").replace(/\s+/g, " ").trim();
+                        const stem = x.querySelector(".qa-mc__q") ? x.querySelector(".qa-mc__q").cloneNode(true) : null;
+                        if (stem) { const n = stem.querySelector(".qa-mc__n"); if (n) n.remove(); }
+                        const right = x.querySelector('.qa-mc__b[data-ok="1"]');
+                        const why = w.cloneNode(true); why.querySelectorAll(".qa-mc__v, .qa-mc__card").forEach((e) => e.remove());
+                        w.appendChild(h("button", { type: "button", class: "qa-tool qa-mc__card", onclick: () => window.__cardEditor({
+                            book: "questions",
+                            qt: plain(stem) + "\n(" + qq.title + ")",
+                            at: plain(right) + (plain(why) ? "\n" + plain(why) : ""),
+                            where: "Question bank · " + qq.title,
+                            href: "/locked/questions/#q=" + qq.pid
+                        }) }, "Make it a flashcard"));
+                    }
                     draw();
             };
             qsx.forEach((x) => {
@@ -1061,9 +1076,20 @@
             // the picks from last time, shown as they were (Try again clears them)
             const was = pid ? resGet(pid).c : {};
             qsx.forEach((x, j) => { const n = was[j]; const b = Number.isInteger(n) ? x.querySelectorAll(".qa-mc__b")[n] : null; if (b) pickIt(x, b, false); });
-            box.prepend(h("div", { class: "qa-score__row" }, score, again));
+            const deck = h("button", { type: "button", class: "qa-tool", hidden: true }, "My question cards");
+            deck.addEventListener("click", openQCards);
+            box.prepend(h("div", { class: "qa-score__row" }, score, again, deck));
+            if (window.__customCards) window.__customCards("questions").then((c) => { if (c.length) { deck.hidden = false; deck.textContent = "My question cards (" + c.length + ")"; } }, () => {});
             draw();
         }
+        // The cards you made from questions you missed, as one deck
+        async function openQCards() {
+            if (!window.__flashcards || !window.__customCards) { toast("Unlock the library first"); return; }
+            const cards = await window.__customCards("questions").catch(() => []);
+            if (!cards.length) { toast("No question cards yet. A wrong self-check answer offers Make it a flashcard."); return; }
+            window.__flashcards("questions", "Question bank: my cards", cards, false, () => {}, { scope: null });
+        }
+        window.__qbCards = openQCards;
 
         // ── Drawing on a diagram: S Pen, mouse or finger, kept per answer and diagram (window.__qdInk in components.js) ──
         // Strokes are in the diagram's own coordinates, so they stay on the same boxes in the answer and in full screen,

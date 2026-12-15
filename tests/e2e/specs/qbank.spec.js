@@ -52,6 +52,14 @@ test("question bank: list, answer page, folding, diagram full screen and back", 
     const mc = page.locator("[data-mc]").first();
     if (await mc.count()) {
         await mc.scrollIntoViewIfNeeded();
+        // a wrong pick offers a flashcard, which opens the card editor filled in
+        await mc.locator(".qa-mc__b").nth(0).click();
+        await expect(mc).toHaveClass(/is-wrong/);
+        await mc.locator(".qa-mc__card").click();
+        await expect(page.locator(".ced #ced-a")).not.toHaveValue("");
+        await page.locator('.ced [data-act="save"]').click();
+        await expect(page.locator(".ced")).toHaveCount(0, { timeout: 5000 });
+        await page.locator(".qa-score__row .qa-tool", { hasText: "Try again" }).click();
         await mc.locator(".qa-mc__b").nth(1).click();
         await expect(mc).toHaveClass(/is-done/);
         await page.reload();

@@ -5220,7 +5220,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const r = await encUpdate(ccKey(o.book), (cur) => { const l = ccClean(cur); l.push({ id: "m" + inkId().slice(0, 7), qt, at: a.value.trim(), img: o.img || "", ib: o.ib === "q" ? "q" : "a", where: o.where || "", href: o.href || "", ts: Date.now() }); return l; }, (l) => !l.length);
             if (!r) return;
             close();
-            if (window.__toast) window.__toast("Card saved. It is in this book's flashcards.");
+            if (window.__toast) window.__toast(o.book === "questions" ? "Card saved. It is in My question cards." : "Card saved. It is in this book's flashcards.");
         });
         el.querySelector(".ldb__box").focus();
         (q.value ? a : q).focus();
@@ -9228,6 +9228,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         else E.push({ k: "act", t: "Exam mode", sub: "Timer, checklist and commands", href: "/locked/cheatsheet/#exam" });
         if (document.querySelector(".locked__cards")) E.push({ k: "act", t: "Flashcards", sub: "The revise questions on this page", run: () => { const b = document.querySelector(".locked__cards"); if (b) b.click(); } });
         E.push({ k: "act", t: "Search my notes", sub: "Highlights, notes, cards and sticky notes", run: () => window.__openNotesSearch && window.__openNotesSearch() });
+        E.push({ k: "act", t: "My question cards", sub: "Flashcards you made from self-check questions you missed", run: async () => { if (window.__qbCards) return window.__qbCards(); const c = window.__customCards ? await window.__customCards("questions").catch(() => []) : []; if (c.length && window.__flashcards) window.__flashcards("questions", "Question bank: my cards", c, false, () => {}, { scope: null }); else if (window.__toast) window.__toast("No question cards yet. A wrong self-check answer in the question bank offers Make it a flashcard."); } });
         E.push({ k: "act", t: "My marks", sub: "Every page you wrote or drew on, with a small picture", run: () => window.__openMarks && window.__openMarks() });
         E.push({ k: "act", t: "Scratch pages", sub: "Blank pages to draw and write on", run: () => window.__openScratchList && window.__openScratchList() });
         E.push({ k: "act", t: "Study reminders", sub: "A daily study time and your exam date in your calendar", run: () => window.__openReminders && window.__openReminders() });

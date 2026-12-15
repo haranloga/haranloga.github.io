@@ -786,3 +786,4 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qa-grade__out:not(:empty) { margin-bottom: 0.9rem; padding-top: var(--space-2); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
 @media (prefers-reduced-motion: reduce) { .qa-grade__h::before { transition: none; } }
 .qa-grade__go { border: 0; background: var(--accent); color: var(--bg); }
+.qa-mc__card { margin-top: var(--space-2); }

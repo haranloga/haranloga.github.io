@@ -54,7 +54,7 @@ test("question bank: list, answer page, folding, diagram full screen and back", 
         await expect(fig).toHaveClass(/is-quiz/);
         const box = fig.locator("svg g.qd-n").first();
         await expect(box.locator("text").first()).toHaveCSS("visibility", "hidden");
-        await box.click();
+        await box.dispatchEvent("click"); // an SVG group has no box of its own for a pointer click
         await expect(box.locator("text").first()).toHaveCSS("visibility", "visible");
         await expect(page.locator(".qd-stage")).toHaveCount(0); // the tap did not open full screen
         await cap.locator(".qd-quiz").click();

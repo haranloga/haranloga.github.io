@@ -23,15 +23,15 @@ test("My marks lists a page with writing and jumps back to it", async ({ page })
     const errors = watchErrors(page);
     await unlock(page, "/locked/test-notebook/");
     await page.locator(".ink-ui:not(.ink-ui--panel) .ink-fab").click();
-    const p = page.locator("[data-locked-content] p").nth(2);
-    await p.scrollIntoViewIfNeeded();
-    const b = await p.boundingBox();
-    await page.mouse.move(b.x + 20, b.y + b.height + 6);
+    // write in the middle of the screen, beside the text and away from the pen bar
+    const at = await page.evaluate(() => { const c = document.querySelector("[data-locked-content]").getBoundingClientRect(); return { x: c.left + Math.min(60, c.width / 4), y: Math.round(innerHeight * 0.45) }; });
+    await page.mouse.move(at.x, at.y);
     await page.mouse.down();
-    for (let i = 1; i <= 12; i++) await page.mouse.move(b.x + 20 + i * 12, b.y + b.height + 6 + (i % 3) * 4);
+    for (let i = 1; i <= 12; i++) await page.mouse.move(at.x + i * 12, at.y + (i % 3) * 4);
     await page.mouse.up();
     await page.locator('.ink-ui:not(.ink-ui--panel) [data-i="toggle"][aria-label="Done"]').click();
-    await page.waitForTimeout(1500);
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).concat(typeof LS !== "undefined" && LS.keys ? LS.keys() : []).some((k) => k.indexOf("ink:/locked/test-notebook/") >= 0)), { timeout: 8000 }).toBe(true);
+    await page.waitForTimeout(800);
     await unlock(page, "/locked/");
     await page.locator(".lib-tools [data-marks]").click();
     const it = page.locator(".mks__it").first();

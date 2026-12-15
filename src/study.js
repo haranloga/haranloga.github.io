@@ -788,33 +788,39 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
     // Only for focus moved by a key (Tab, arrows): a tap or click lands where you pointed
     let keyAt = 0;
     document.addEventListener("keydown", (e) => { if (!e.ctrlKey && !e.metaKey) keyAt = Date.now(); }, true);
-    const clear = (a) => {
-        if (document.activeElement !== a) { window.__focusLast += " moved " + (document.activeElement && document.activeElement.tagName); return; }
-        const r = a.getBoundingClientRect();
-        if (!r.height || r.bottom < 0 || r.top > innerHeight) { window.__focusLast += " off " + Math.round(r.top) + "/" + Math.round(r.height); return; }
-        let down = 0, up = 0;
+    // The room the floating controls take at the top and bottom of the screen, beside the element (by its left and right)
+    const pads = (r) => {
+        let top = 0, bot = 0;
         for (const f of document.querySelectorAll(FLOATS)) {
             const st = getComputedStyle(f);
-            if ((st.position !== "fixed" && st.position !== "sticky") || st.display === "none" || st.visibility === "hidden" || +st.opacity < 0.05) continue;
+            if ((st.position !== "fixed" && st.position !== "sticky") || st.display === "none" || st.visibility === "hidden") continue;
             const q = f.getBoundingClientRect();
-            if (!q.height || r.right <= q.left || r.left >= q.right || r.bottom <= q.top || r.top >= q.bottom) continue;
-            if (q.top + q.height / 2 > innerHeight / 2) down = Math.max(down, r.bottom - q.top + 12);
-            else up = Math.max(up, q.bottom - r.top + 12);
+            if (!q.height || r.right <= q.left || r.left >= q.right) continue;
+            if (q.top + q.height / 2 > innerHeight / 2) bot = Math.max(bot, innerHeight - q.top + 12);
+            else top = Math.max(top, q.bottom + 12);
         }
-        // a tall element (a code block) is shown from its top rather than pushed under the header
-        if (down && up) down = 0;
-        const y0 = window.scrollY;
-        if (down || up) window.scrollTo({ top: window.scrollY + (down || -up), behavior: "instant" });
-        window.__focusLast += " | " + [Math.round(r.top), Math.round(r.bottom), down, up, y0, window.scrollY].join(" ");
+        return { top, bot };
+    };
+    const clear = (a) => {
+        if (document.activeElement !== a) return;
+        const r = a.getBoundingClientRect();
+        if (!r.height && !r.width) return;
+        const p = pads(r), room = innerHeight - p.top - p.bot;
+        let by = 0;
+        // a tall element (a code block) is shown from its top; otherwise just enough to clear the controls
+        if (r.height > room || r.top < p.top) by = r.top - p.top;
+        else if (r.bottom > innerHeight - p.bot) by = r.bottom - (innerHeight - p.bot);
+        if (Math.abs(by) >= 1) window.scrollTo({ top: window.scrollY + by, behavior: "instant" });
     };
     document.addEventListener("focusin", (e) => {
         const a = e.target;
-        window.__focusLast = "in " + (Date.now() - keyAt);
         if (!(a instanceof Element) || Date.now() - keyAt > 600 || a.closest(FLOATS) || a.closest("[aria-modal='true'], dialog, .ai-card, .pal, .ce")) return;
-        // after the browser's own scroll (if any), then once more when the page has settled
-        const run = () => { try { clear(a); } catch (x) { window.__focusLast += " err " + x.message; } };
+        // at once, so the browser's own (smooth) scroll finds it already in view; then again once the page has settled
+        const run = () => { try { clear(a); } catch (x) { /* never stop focus for this */ } };
+        run();
         setTimeout(run, 0);
         requestAnimationFrame(() => requestAnimationFrame(run));
+        setTimeout(run, 400);
     }, true);
 })();
 
@@ -2761,7 +2767,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // Kept per page in the local database ("hl:/locked/<page>/"), encrypted with the
     // page's key (AES-GCM), so they can only be read while unlocked. Anchored
     // by the quoted text and a little context either side, so small edits survive.
-    const HL_SKIP = "pre, code, svg, button, input, textarea, select, label, script, style, kbd, .heading-anchor, .nb-bar, .nb-hl, .bk-foot, .bk-ckicker, .locked__answers, .locked__cards, .mindmap, .katex, .hl-tool, .hl-pop, .hl-ai, .ce-pins";
+    const HL_SKIP = "pre, code, svg, button, input, textarea, select, label, script, style, kbd, .heading-anchor, .nb-bar, .nb-hl, .bk-foot, .bk-ckicker, .locked__answers, .locked__cards, .mindmap, .katex, .hl-tool, .hl-pop, .hl-ai, .ce-pins, .qa-grade, .mindmap-fold > summary";
     const hlPath = (p) => String(p || location.pathname).replace(/\/?$/, "/");
     const hlKey = (p) => "hl:" + hlPath(p);
     const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0, c: [1, 2, 3, 4, 5].includes(+h.c) ? +h.c : 0, ai: h.ai ? 1 : 0, code: h.code ? 1 : 0, pin: h.pin ? 1 : 0, v: h.v === "c" ? "c" : "b", sq: String(h.sq || "").slice(0, 600), ...(typeof h.af === "string" && /^[a-z0-9]{4,16}$/.test(h.af) ? { af: h.af } : {}) }));
@@ -5808,7 +5814,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const toPageY = (cy) => cy - view.top + sY();
         const toClientY = (py) => py - sY() + view.top;
         const HEAD = "h1[id], h2[id], h3[id], h4[id]";
-        const BLOCK = "p, li, pre, blockquote, table, figure", BLOCK_SKIP = ".hl-ai, .ce-pins, .mock-bar, .bk-foot, .bk-pager, .bk-mpager, .nb-bar, .nb-hl, .hl-pins, .ai-card, .bk-ckicker";
+        const BLOCK = "p, li, pre, blockquote, table, figure", BLOCK_SKIP = ".hl-ai, .ce-pins, .mock-bar, .bk-foot, .bk-pager, .bk-mpager, .nb-bar, .nb-hl, .hl-pins, .ai-card, .bk-ckicker, .qa-grade, .mindmap-fold > summary, .mks";
         const prefs = Object.assign({ tool: "pen", snap: true, pen: { c: "#ef4444", w: 3 }, hl: { c: "#facc15", w: 18 } }, load("ink-prefs", {}));
         if (!["pen", "hl", "erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen";
         let strokes = [], notes = [], sel = new Set(), undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
@@ -7568,7 +7574,8 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         }
         function aiSetup(msg) {
             const have = ["groq", "gemini"].filter((p) => aiKeyOf(p));
-            const status = have.length ? `<p class="ai-fine">Saved on this device: ${have.map((p) => `<b>${AI_P[p].name}</b> <button type="button" class="ai-link" data-act="forget" data-prov="${p}">remove</button>`).join(", ")}</p>` : "";
+            const u = aiUsage(), used = ["groq", "gemini"].filter((p) => u[p]).map((p) => AI_P[p].name + " " + u[p]).join(", ");
+            const status = have.length ? `<p class="ai-fine">Saved on this device: ${have.map((p) => `<b>${AI_P[p].name}</b> <button type="button" class="ai-link" data-act="forget" data-prov="${p}">remove</button>`).join(", ")}</p><p class="ai-fine">Answers today on this device: ${used || "none yet"}. Each free tier has a daily limit, and when one runs out the other answers.</p>` : "";
             aiShell(`<p class="ai-msg">${msg || "Ask AI uses a free Groq key first and a free Gemini key as the backup. Paste either one. It is stored locked with your library password, on this device only."}</p>${status}<label class="sr-only" for="ai-k">API key</label><input id="ai-k" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a Groq or Gemini key"><div class="hl-pop__row"><button type="button" class="btn btn-primary" data-act="savekey">Save key</button>${have.length ? '<button type="button" class="btn" data-act="back">Back</button>' : ""}<button type="button" class="btn btn-ghost ai-close" data-act="close">Close</button></div><p class="ai-fine"><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a free Groq key</a> &middot; <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free Gemini key</a></p>`);
             reposition();
             const i = ai.querySelector("input"); if (i) i.focus({ preventScroll: true });
@@ -7678,7 +7685,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 if (signal.aborted) return { stop: true };
                 const by = AI_P[at.p].name + (at.m ? " " + at.m.split("/").pop() : "");
                 if (opt.onStatus) opt.onStatus("Thinking... (" + AI_P[at.p].name + ")");
-                try { return { text: aiClean(await aiCall(at, prompt, ctl, (t) => { if (!signal.aborted && opt.onPart) opt.onPart(t, by); })), by }; }
+                try { const text = aiClean(await aiCall(at, prompt, ctl, (t) => { if (!signal.aborted && opt.onPart) opt.onPart(t, by); })); aiUse(at.p); return { text, by }; }
                 catch (e) {
                     if (e.kind === "stop" || signal.aborted) return { stop: true };
                     if (e.kind === "cut" && e.text) return { text: aiClean(e.text), by, cut: true, msg: "The connection broke before the answer finished, so this is what arrived." };
@@ -7760,6 +7767,15 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         // One try with one provider. Throws an error whose kind says what to do next: auth (bad key), limit, slow, net, server, empty, stop.
         // The answer streams in: onPart gets the text so far as each piece arrives. A stream that breaks after a good part of the
         // answer came throws "cut" with that text, so it can still be shown
+        // Usage today, on this device only (no text, only counts): shown with the keys, so a limit is no surprise
+        function aiUsage() {
+            const d = new Date(), day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+            let u = null;
+            try { u = JSON.parse(localStorage.getItem("ai-usage") || "null"); } catch (e) { u = null; }
+            return u && u.d === day ? u : { d: day };
+        }
+        function aiUse(p) { const u = aiUsage(); u[p] = (+u[p] || 0) + 1; try { localStorage.setItem("ai-usage", JSON.stringify(u)); } catch (e) { /* full */ } }
+        window.__aiUsage = aiUsage;
         async function aiCall(at, prompt, ctl, onPart) {
             const ac = new AbortController(), onAbort = () => ac.abort();
             let timer = setTimeout(() => ac.abort(), 25000); // until the first piece; then 30 s without a piece is too slow

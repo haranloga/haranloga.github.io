@@ -771,3 +771,18 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qd-cap.has-more:not(.is-more) .qd-pick[aria-pressed="true"], .qd-cap.has-more:not(.is-more) .qd-draw[aria-pressed="true"] { display: inline-flex; }
 .qd-more { min-width: 2.4rem; justify-content: center; font-weight: 700; letter-spacing: 0.05em; }
 .qd-cap.is-more .qd-more { border-color: var(--accent); color: var(--accent); }
+
+/* Grade my answer, in Try it first: write an answer, the AI checks it against the key takeaways */
+.qa-grade { margin-top: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev); }
+.qa-grade__h { cursor: pointer; padding: 0.65rem 0.9rem; min-height: var(--tap); display: flex; align-items: center; font-weight: 600; font-size: var(--fs-sm); list-style: none; }
+.qa-grade__h::-webkit-details-marker { display: none; }
+.qa-grade__h::before { content: "\25B8"; margin-right: 0.5rem; transition: transform var(--dur-1); }
+.qa-grade[open] > .qa-grade__h::before { transform: rotate(90deg); }
+.qa-grade > :not(summary) { margin-left: 0.9rem; margin-right: 0.9rem; }
+.qa-grade__t { font-size: var(--fs-xs); color: var(--fg-muted); margin-top: 0; }
+.qa-grade__ta { display: block; width: calc(100% - 1.8rem); box-sizing: border-box; min-height: 8rem; padding: 0.6rem 0.7rem; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--bg); color: var(--fg); font: inherit; font-size: max(16px, var(--fs-sm)); line-height: 1.5; resize: vertical; }
+.qa-grade__ta:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.qa-grade .qa-gate__row { margin: var(--space-2) 0.9rem; }
+.qa-grade__out:not(:empty) { margin-bottom: 0.9rem; padding-top: var(--space-2); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+@media (prefers-reduced-motion: reduce) { .qa-grade__h::before { transition: none; } }
+.qa-grade__go { border: 0; background: var(--accent); color: var(--bg); }

@@ -674,6 +674,7 @@
                 });
                 add(gate, [h("p", { class: "qa-gate__t", text: "The answer is folded away so you can try it first." }), h("div", { class: "qa-gate__row" }, tBtn, show)]);
                 tryP.det.querySelector(".qa-sec__b").appendChild(gate);
+                tryP.det.querySelector(".qa-sec__b").appendChild(gradeBox(q, body, stops));
                 if (seenGet().indexOf(q.pid) < 0) setGate(true);
                 else tryP.det.open = false;
             }
@@ -815,6 +816,48 @@
                 else if (ans) L.push("How their answer starts: " + pClip(tx(ans), 1100));
             }
             return { text: L.join("\n").slice(0, 2600), round: q.round };
+        }
+        // Grade my answer: write your answer, and the AI compares it with this answer's key takeaways, extra points and
+        // common mistakes (read from the page, folded or not). What you write stays in this page's memory only; it is
+        // sent to the AI provider only when you tap Grade.
+        function gradeBox(q, body, stops) {
+            const ta = h("textarea", { class: "qa-grade__ta", rows: "6", placeholder: "Write or dictate your answer here, as you would say it in the interview", "aria-label": "Your answer", autocomplete: "off", spellcheck: "true" });
+            const go = h("button", { type: "button", class: "qa-gate__b qa-grade__go" }, "Grade my answer");
+            const out = h("div", { class: "qa-grade__out prose", "aria-live": "polite" });
+            const wrap = h("details", { class: "qa-grade" }, h("summary", { class: "qa-grade__h" }, "Grade my answer"),
+                h("p", { class: "qa-grade__t", text: "Write your answer and the AI checks it against this answer's key takeaways, extra points and common mistakes. It is not saved, and it goes to your AI provider only when you tap Grade." }),
+                ta, h("div", { class: "qa-gate__row" }, go), out);
+            let ctl = null;
+            stops.push(() => { if (ctl) ctl.abort(); });
+            const textOf = (k) => { const b = body.querySelector(".qa-sec--" + k + " .qa-sec__b"); return b ? b.innerText || b.textContent || "" : ""; };
+            const clip = (t, n) => { t = String(t || "").replace(/\s+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim(); return t.length > n ? t.slice(0, n) + "..." : t; };
+            go.addEventListener("click", async () => {
+                const mine = ta.value.trim();
+                if (mine.length < 40) { toast("Write a few sentences first"); ta.focus(); return; }
+                if (!window.__aiStream) { toast("Unlock the library to use the AI"); return; }
+                if (window.__aiReady && !(await window.__aiReady())) { if (window.__aiKeys) window.__aiKeys(); return; }
+                if (ctl) ctl.abort();
+                ctl = new AbortController();
+                go.disabled = true; go.textContent = "Grading...";
+                out.textContent = "";
+                const prompt = [
+                    "You are an interviewer grading a candidate's answer. Grade only against the reference material below; do not invent requirements.",
+                    "Interview round: " + (q.round || "") + ". Question: " + (q.title || ""),
+                    "Reference key takeaways:\n" + clip(textOf("takeaways"), 2200),
+                    "Reference extra points (what lifts an answer):\n" + clip(textOf("extra"), 1500),
+                    "Common mistakes:\n" + clip(textOf("mistakes"), 1500),
+                    "Candidate's answer:\n" + clip(mine, 4000),
+                    "Reply in Markdown with: a score out of 10 on the first line; **Covered** (the takeaways the answer hits); **Missing** (takeaways it misses, most important first); **Mistakes** (any of the common mistakes it makes, or none); **Lift it** (two or three concrete sentences the candidate could add). Keep it under 250 words and quote the candidate's words when pointing at something."
+                ].join("\n\n");
+                let live = "", raf = 0;
+                const draw = () => { raf = 0; out.textContent = ""; if (window.__mdRender) window.__mdRender(out, live); else out.textContent = live; };
+                const r = await window.__aiStream(prompt, { signal: ctl.signal, deep: true, onPart: (t) => { live = t; if (!raf) raf = requestAnimationFrame(draw); } }).catch(() => ({ msg: "The AI could not answer. Try again soon." }));
+                go.disabled = false; go.textContent = "Grade again";
+                if (r && r.stop) return;
+                if (r && r.text) { live = r.text + (r.by ? "\n\n*Graded by " + r.by + "*" : ""); draw(); }
+                else { out.textContent = r && r.msg === "nokey" ? "Add a free Groq or Gemini key to use this." : (r && r.msg) || "The AI could not answer. Try again soon."; }
+            });
+            return wrap;
         }
         // What to send Claude to have this question's answer written or changed: the id is what finds it
         function claudeBox(q) {

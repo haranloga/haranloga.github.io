@@ -4126,6 +4126,13 @@ html.pal-open { overflow: hidden; }
 
 /* Data and backup dialog */
 .ldb__box { width: min(540px, 100%); }
+.ayn .ldb__box { width: min(420px, 100%); }
+.ayn__t { margin: 0 0 0.2rem; color: var(--fg-muted); font-size: var(--fs-md); line-height: 1.5; }
+.ayn__in { width: 100%; box-sizing: border-box; height: 40px; margin-top: 0.25rem; padding: 0 0.75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 8px); background: var(--bg-elev); color: var(--fg); font: inherit; font-size: max(16px, var(--fs-md)); }
+.ayn__in:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--accent); }
+.ayn .ldb__acts { justify-content: flex-end; margin-bottom: 0; }
+.lib-tool--danger, .locked-app .lib-tool--danger { border-color: var(--danger); background: var(--danger); color: var(--bg) !important; }
+.lib-tool--danger:hover, .locked-app .lib-tool--danger:hover { background: color-mix(in oklab, var(--danger) 88%, #000); border-color: color-mix(in oklab, var(--danger) 88%, #000); }
 .ldb__p { margin: 0.4rem 0 0.8rem; font-size: var(--fs-md); color: var(--fg-muted); }
 .ldb__dl { margin: 0; }
 .ldb__dl > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.75rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }

@@ -40,6 +40,19 @@ for (const where of ["/locked/test-notebook/", "/locked/test-book/01-chapter-1/"
         await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
         await page.waitForTimeout(500);
         expect(await covered(page, FLOAT), "at the end").toEqual([]);
+        // The same with the bottom bar hidden by its handle (phones and touch tablets), then shown again
+        const grip = page.locator(".app-tabs__grip");
+        if (await grip.isVisible()) {
+            await grip.click();
+            await expect(page.locator("html")).toHaveClass(/tabs-hid/);
+            await page.waitForTimeout(400);
+            await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+            await page.waitForTimeout(400);
+            expect(await covered(page, FLOAT + ", .app-tabs__grip"), "at the end, bar hidden").toEqual([]);
+            await grip.click();
+            await expect(page.locator("html")).not.toHaveClass(/tabs-hid/);
+            await page.waitForTimeout(400);
+        }
         // Focus is never hidden under a floating control (WCAG 2.4.11): Tab through the page
         await page.evaluate(() => { scrollTo(0, 0); document.activeElement && document.activeElement.blur && document.activeElement.blur(); });
         const hidden = [];

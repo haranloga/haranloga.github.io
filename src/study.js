@@ -892,6 +892,43 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             else if (b.dataset.t === "cards") { const c = document.querySelector(".locked__cards"); if (c) c.click(); }
             else if (b.dataset.t === "notes" && window.__openNotesSearch) window.__openNotesSearch();
         });
+        // The handle on the bar's top edge hides the bar or brings it back: a tap, Enter or Space, or a swipe down or up
+        // on the bar. The choice is kept on this device (localStorage tabs-hid) and shared with the other open tabs.
+        const grip = document.createElement("button");
+        grip.type = "button";
+        grip.className = "app-tabs__grip";
+        grip.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>';
+        nav.prepend(grip);
+        const tabsHid = (on, keep) => {
+            document.documentElement.classList.toggle("tabs-hid", on);
+            grip.setAttribute("aria-expanded", String(!on));
+            grip.setAttribute("aria-label", on ? "Show the bottom bar" : "Hide the bottom bar");
+            grip.title = on ? "Show the bottom bar" : "Hide the bottom bar";
+            nav.querySelectorAll(".app-tabs__b").forEach((x) => { x.inert = on; });
+            if (keep) ss(() => { if (on) localStorage.setItem("tabs-hid", "1"); else localStorage.removeItem("tabs-hid"); });
+        };
+        tabsHid(ss(() => localStorage.getItem("tabs-hid")) === "1");
+        grip.addEventListener("click", () => tabsHid(!document.documentElement.classList.contains("tabs-hid"), true));
+        let sw = null;
+        nav.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") sw = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+        nav.addEventListener("pointerup", (e) => {
+            if (!sw || e.pointerId !== sw.id) return;
+            const dy = e.clientY - sw.y, dx = e.clientX - sw.x;
+            sw = null;
+            if (Math.abs(dy) < 28 || Math.abs(dy) < Math.abs(dx) * 1.5) return;
+            const hid = document.documentElement.classList.contains("tabs-hid");
+            if (dy > 0 === hid) return;
+            tabsHid(dy > 0, true);
+            // the tap this swipe ends on presses nothing
+            const eat = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+            nav.addEventListener("click", eat, { capture: true, once: true });
+            setTimeout(() => nav.removeEventListener("click", eat, true), 400);
+        });
+        nav.addEventListener("pointercancel", () => { sw = null; });
+        if (!window.__tabsHidWatch) {
+            window.__tabsHidWatch = true;
+            window.addEventListener("storage", (e) => { if (e.key !== "tabs-hid") return; const g = document.querySelector(".app-tabs__grip"); if (g && (e.newValue === "1") !== document.documentElement.classList.contains("tabs-hid")) g.click(); });
+        }
         document.body.appendChild(nav);
         document.body.classList.add("has-tabs");
         // The installed app's Search shortcut opens /locked/#search

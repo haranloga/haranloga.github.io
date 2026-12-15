@@ -4647,21 +4647,50 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 @keyframes app-out-right { to { opacity: 0; transform: translateX(24px); } }
 @keyframes app-in-right { from { opacity: 0; transform: translateX(32px); } }
 @keyframes app-in-left { from { opacity: 0; transform: translateX(-32px); } }
-/* Phones: a tab bar for the four things you reach for most */
+/* Phones and touch tablets: a tab bar for the things you reach for most, with a handle (.app-tabs__grip) on its top edge
+   that hides it or brings it back (html.tabs-hid, localStorage tabs-hid). --tabs-h is everything the bar takes at the
+   bottom, the handle's strip included, so the page and the floating buttons always clear it, shown or hidden. */
 .app-tabs { display: none; }
-@media (max-width: 600px) {
-    .locked-app.has-tabs { --tabs-h: calc(58px + env(safe-area-inset-bottom)); padding-bottom: var(--tabs-h); }
-    .locked-app .app-tabs { position: fixed; z-index: 95; left: 0; right: 0; bottom: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: var(--tabs-h); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--border); background: color-mix(in oklab, var(--bg) 92%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); }
-    .app-tabs__b { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap); border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-2xs); font-weight: 500; text-decoration: none; cursor: pointer; }
+@media (max-width: 600px), (hover: none) and (pointer: coarse) and (max-width: 1600px) {
+    .locked-app.has-tabs { --tabs-g: 18px; --tabs-bar: 56px; --tabs-h: calc(var(--tabs-g) + var(--tabs-bar) + env(safe-area-inset-bottom)); padding-bottom: var(--tabs-h); }
+    html.tabs-hid .locked-app.has-tabs { --tabs-h: calc(var(--tabs-g) + 6px + env(safe-area-inset-bottom)); }
+    .locked-app .app-tabs { position: fixed; z-index: 95; left: 0; right: 0; bottom: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: calc(var(--tabs-g) + var(--tabs-bar) + env(safe-area-inset-bottom)); padding-top: var(--tabs-g); padding-bottom: env(safe-area-inset-bottom); isolation: isolate; pointer-events: none; touch-action: none; transition: transform var(--dur-2) var(--ease-out); }
+    /* the bar itself: the strip above it, where the handle sits, stays see-through */
+    .locked-app .app-tabs::before { content: ""; position: absolute; z-index: -1; inset: var(--tabs-g) 0 0; border-top: 1px solid var(--border); background: color-mix(in oklab, var(--bg) 92%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); transition: opacity var(--dur-2) var(--ease-out); }
+    .app-tabs__b { pointer-events: auto; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap); border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-2xs); font-weight: 500; text-decoration: none; cursor: pointer; transition: opacity var(--dur-2) var(--ease-out), visibility 0s linear 0s; }
     .app-tabs__b svg { width: 22px; height: 22px; }
     .app-tabs__b.is-here, .app-tabs__b:active { color: var(--accent); }
     .app-tabs__n { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: #fff; font-size: 0.65rem; font-weight: 700; line-height: 17px; text-align: center; }
+    /* the handle: a small tab on the bar's top edge, 64 by 30 to tap, drawn as a pill with an arrow */
+    .app-tabs__grip { pointer-events: auto; position: absolute; z-index: 1; top: 0; left: 50%; transform: translateX(-50%); width: 64px; height: 30px; padding: 0; border: 0; background: none; color: var(--fg-muted); cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
+    .app-tabs__grip::before { content: ""; position: absolute; left: 6px; right: 6px; top: 1px; height: 17px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: color-mix(in oklab, var(--bg) 94%, transparent); box-shadow: var(--shadow-sm); }
+    .app-tabs__grip svg { position: absolute; left: 50%; top: 2px; width: 16px; height: 16px; margin-left: -8px; transition: transform var(--dur-2) var(--ease-out); }
+    .app-tabs__grip:hover, .app-tabs__grip:focus-visible { color: var(--accent); }
+    .app-tabs__grip:focus-visible { outline: none; }
+    .app-tabs__grip:focus-visible::before { box-shadow: var(--focus-ring); }
+    /* hidden: the bar slides down out of sight and only the handle stays, at the very bottom */
+    html.tabs-hid .locked-app .app-tabs { transform: translateY(calc(var(--tabs-bar) - 6px)); } /* the handle keeps 64 by 24 to tap */
+    html.tabs-hid .locked-app .app-tabs::before { opacity: 0; }
+    html.tabs-hid .locked-app .app-tabs__b { opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
+    html.tabs-hid .locked-app .app-tabs__grip svg { transform: rotate(180deg); }
+    .locked-app.has-tabs .bk-sheet { padding-bottom: calc(1.25rem + var(--tabs-h)); }
+    html.ink-on .locked-app .app-tabs, html.fc-open .locked-app .app-tabs, html.rp-open .locked-app .app-tabs, html.pal-open .locked-app .app-tabs, html.ce-on .locked-app .app-tabs, html.pane-on .locked-app .app-tabs { display: none; }
+}
+@media (max-width: 600px) {
     /* Everything that floats at the bottom moves up above the bar */
     .locked-app.has-tabs :is(.bk-mpager, .ink-ui, .st-toast) { bottom: calc(var(--tabs-h) + 0.6rem); }
     .locked-app.has-tabs :is(.ink-fab, .fc-chip) { bottom: calc(var(--tabs-h) + 0.7rem); }
     .locked-app.has-tabs .back-to-top { bottom: calc(var(--tabs-h) + 4rem); }
-    .locked-app.has-tabs .bk-sheet { padding-bottom: calc(1.25rem + var(--tabs-h)); }
-    html.ink-on .locked-app .app-tabs, html.fc-open .locked-app .app-tabs, html.rp-open .locked-app .app-tabs, html.pal-open .locked-app .app-tabs { display: none; }
+}
+/* Touch tablets: the bar's buttons keep a phone-like width in the middle, and everything that floats at the bottom
+   keeps its usual place, lifted by the bar's height (margin-bottom moves a fixed element that is placed by its bottom,
+   and leaves alone a Pen button or pen bar dragged to a spot of its own, which is placed by its top) */
+@media (min-width: 601px) and (max-width: 1600px) and (hover: none) and (pointer: coarse) {
+    .locked-app .app-tabs { grid-auto-columns: minmax(72px, 120px); justify-content: center; }
+    .app-tabs__b { font-size: var(--fs-xs); }
+    .locked-app.has-tabs :is(.bk-mpager, .ink-ui, .ink-fab, .fc-chip, .back-to-top, .st-toast, .hl-tool.is-dock) { margin-bottom: var(--tabs-h); }
+    .locked-app.has-tabs .hl-ed__bar { bottom: calc(var(--tabs-h) + 0.4rem); }
+    html:has(> body.locked-app.has-tabs) { scroll-padding-bottom: calc(8rem + 74px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {
     .locked-app .kb-help__box, .locked-app .pal__box, .locked-app .locked__form { animation: none; } .locked-app .locked:is(.is-resuming, :not(.is-ready)):not(:has(> [data-locked-content]:not([hidden])))::after { animation: lk-gone 0s linear 3s forwards; }
@@ -5435,7 +5464,7 @@ html:has(> body.locked-app), body.locked-app { touch-action: manipulation; }
    with the text kept clear of it */
 html:has(> body.locked-app) { scroll-padding-top: 4.75rem; scroll-padding-bottom: 8rem; } /* Pen and back-to-top stack about 7.3rem high */
 @media (max-width: 600px) {
-    html:has(> body.locked-app.has-tabs) { scroll-padding-bottom: calc(58px + 7.5rem + env(safe-area-inset-bottom)); }
+    html:has(> body.locked-app.has-tabs) { scroll-padding-bottom: calc(74px + 7.5rem + env(safe-area-inset-bottom)); }
     body.locked-app .site-main { padding-top: 1rem; }
     .locked-app .rp-tab { gap: 0.25rem; padding: 0.6rem 0.2rem; }
     .locked-app .rp-tab:hover { padding-left: 0.2rem; }

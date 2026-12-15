@@ -2442,6 +2442,8 @@
                 if (!sd) { DE.style.removeProperty("--qd-dw"); DE.style.removeProperty("--qd-dh"); }
                 // the page and the full-screen view changed size: the pen layer and the view measure again, then the part comes into sight
                 requestAnimationFrame(() => { if (box.isConnected) { window.dispatchEvent(new Event("resize")); requestAnimationFrame(reveal); } });
+                // in landscape the page's margin slides over 0.2 s, so look again once it has settled
+                setTimeout(() => { if (box.isConnected && docked === sd) { window.dispatchEvent(new Event("resize")); reveal(); } }, 320);
             }
             function place() {
                 if (!box.isConnected) return;
@@ -2522,6 +2524,11 @@
                 if (!box.classList.contains("qd-pop--sheet") && !box.classList.contains("qd-ps--dock-b")) {
                     // beside the part: in full screen, a part that went out of sight (the screen turned) comes back to the middle
                     if (a && (r.right < a.left + 8 || r.left > a.right - 8 || r.bottom < a.top + 8 || r.top > a.bottom - 8)) viewer.pan((a.left + a.right) / 2 - (r.left + r.right) / 2, (a.top + a.bottom) / 2 - (r.top + r.bottom) / 2);
+                    // docked at the right: the page got narrower and taller, so the part comes back into sight below the site header
+                    else if (!a && docked === "r") {
+                        const top = 112, bot = window.innerHeight - 16;
+                        if (r.top < top || r.bottom > bot) window.scrollBy({ top: r.top - (top + Math.max(0, (bot - top - r.height) / 3)), behavior: "instant" });
+                    }
                     return;
                 }
                 const free = box.getBoundingClientRect().top - 16, top = (a ? a.top : 0) + 12;

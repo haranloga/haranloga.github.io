@@ -273,6 +273,15 @@ test("diagram part card: bigger, resize, phone sheet drag, turning the screen, s
         return d;
     };
     let d = await checkDock("docked");
+    // The part stays in sight beside or above the panel, below the site header
+    await page.waitForTimeout(450);
+    const seen = await page.evaluate(() => {
+        const n = document.querySelector("[data-qd] svg g.qd-n").getBoundingClientRect(), p = document.querySelector(".qd-ps").getBoundingClientRect();
+        return { t: n.top, b: n.bottom, l: n.left, r: n.right, pl: p.left, pt: p.top, ih: innerHeight };
+    });
+    expect(seen.t, "part below the header").toBeGreaterThanOrEqual(50);
+    expect(seen.b, "part above the panel or the bottom").toBeLessThanOrEqual(Math.min(seen.ih, seen.pt) + 1);
+    expect(seen.r, "part left of the panel").toBeLessThanOrEqual(seen.pl + 1);
     await expect(dockBtn).toHaveAttribute("aria-pressed", "true");
     await shots(page, testInfo, "partcard-docked");
     // A tap on the page leaves it open

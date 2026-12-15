@@ -186,12 +186,14 @@ test("diagram part card: bigger, resize, phone sheet drag, turning the screen, s
         expect(Math.abs(r.w - k1.w)).toBeLessThanOrEqual(2);
         // A double tap on the handle goes back to the usual size
         const rb = await rs.boundingBox();
+        console.log("RSDIAG " + testInfo.project.name + " " + JSON.stringify(rb) + " " + (await page.evaluate((p) => { const e = document.elementFromPoint(p.x, p.y); return e ? e.tagName + "." + String(e.className && e.className.baseVal != null ? e.className.baseVal : e.className) : "none"; }, { x: rb.x + rb.width / 2, y: rb.y + rb.height / 2 })));
         for (let i = 0; i < 2; i++) {
             if (touch) await page.touchscreen.tap(rb.x + rb.width / 2, rb.y + rb.height / 2);
             else await page.mouse.click(rb.x + rb.width / 2, rb.y + rb.height / 2);
             await page.waitForTimeout(90);
         }
         await page.waitForTimeout(200);
+        console.log("RSDIAG2 " + testInfo.project.name + " pal " + (await page.locator(".pal").count()) + " " + (await page.evaluate(() => document.documentElement.className)));
         const u = await rectOf(page);
         if (vp.width >= 700) expect(u.w).toBeGreaterThanOrEqual(540);
         expect((await saved(page)).w).toBe(0);

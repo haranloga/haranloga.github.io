@@ -4651,7 +4651,7 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
    that hides it or brings it back (html.tabs-hid, localStorage tabs-hid). --tabs-h is everything the bar takes at the
    bottom, the handle's strip included, so the page and the floating buttons always clear it, shown or hidden. */
 .app-tabs { display: none; }
-@media (max-width: 600px), (hover: none) and (pointer: coarse) and (max-width: 1600px) {
+@media (max-width: 600px), (hover: none) and (pointer: coarse) and (max-width: 1600px) and (min-height: 520px) {
     .locked-app.has-tabs { --tabs-g: 18px; --tabs-bar: 56px; --tabs-h: calc(var(--tabs-g) + var(--tabs-bar) + env(safe-area-inset-bottom)); padding-bottom: var(--tabs-h); }
     html.tabs-hid .locked-app.has-tabs { --tabs-h: calc(var(--tabs-g) + 6px + env(safe-area-inset-bottom)); }
     .locked-app .app-tabs { position: fixed; z-index: 95; left: 0; right: 0; bottom: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: calc(var(--tabs-g) + var(--tabs-bar) + env(safe-area-inset-bottom)); padding-top: var(--tabs-g); padding-bottom: env(safe-area-inset-bottom); isolation: isolate; pointer-events: none; touch-action: none; transition: transform var(--dur-2) var(--ease-out); }
@@ -4674,7 +4674,10 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
     html.tabs-hid .locked-app .app-tabs__b { opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
     html.tabs-hid .locked-app .app-tabs__grip svg { transform: rotate(180deg); }
     .locked-app.has-tabs .bk-sheet { padding-bottom: calc(1.25rem + var(--tabs-h)); }
-    html.ink-on .locked-app .app-tabs, html.fc-open .locked-app .app-tabs, html.rp-open .locked-app .app-tabs, html.pal-open .locked-app .app-tabs, html.ce-on .locked-app .app-tabs, html.pane-on .locked-app .app-tabs { display: none; }
+    html.ink-on .locked-app .app-tabs, html.fc-open .locked-app .app-tabs, html.rp-open .locked-app .app-tabs, html.pal-open .locked-app .app-tabs, html.ce-on .locked-app .app-tabs, html.pane-on .locked-app .app-tabs, html.qd-dock-b .locked-app .app-tabs, html.qd-dock-r .locked-app .app-tabs { display: none; }
+    /* a diagram's panel docked beside or below takes the bar's place: the page makes room for the panel only */
+    html:is(.qd-dock-b, .qd-dock-r) .locked-app.has-tabs { --tabs-h: 0px; }
+    html.qd-dock-b body.locked-app.has-tabs { padding-bottom: var(--qd-dh); }
 }
 @media (max-width: 600px) {
     /* Everything that floats at the bottom moves up above the bar */
@@ -4685,7 +4688,7 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
 /* Touch tablets: the bar's buttons keep a phone-like width in the middle, and everything that floats at the bottom
    keeps its usual place, lifted by the bar's height (margin-bottom moves a fixed element that is placed by its bottom,
    and leaves alone a Pen button or pen bar dragged to a spot of its own, which is placed by its top) */
-@media (min-width: 601px) and (max-width: 1600px) and (hover: none) and (pointer: coarse) {
+@media (min-width: 601px) and (max-width: 1600px) and (min-height: 520px) and (hover: none) and (pointer: coarse) {
     .locked-app .app-tabs { grid-auto-columns: minmax(72px, 120px); justify-content: center; }
     .app-tabs__b { font-size: var(--fs-xs); }
     .locked-app.has-tabs :is(.bk-mpager, .ink-ui, .ink-fab, .fc-chip, .back-to-top, .st-toast, .hl-tool.is-dock) { margin-bottom: var(--tabs-h); }

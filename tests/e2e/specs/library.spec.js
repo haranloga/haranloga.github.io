@@ -12,6 +12,10 @@ test("wrong password is refused, right one opens the library", async ({ page }, 
     await expect(page.locator(".lib-card")).toHaveCount(2);
     await expect(page.locator(".lib-card", { hasText: "Test notebook on caching" })).toBeVisible();
     await expectFits(page);
+    // Links and buttons among the library tools are drawn at one size
+    const fs = await page.evaluate(() => [...document.querySelectorAll(".lib-tools > .lib-tool:not([hidden])")].map((e) => e.tagName + ":" + getComputedStyle(e).fontSize + ":" + Math.round(e.getBoundingClientRect().height)));
+    console.log("TOOLFONTS " + testInfo.project.name + " " + fs.join(" "));
+    expect(new Set(fs.map((x) => x.split(":")[1])).size, "tool font sizes " + fs.join(" ")).toBe(1);
     // Today: the target meters and at least one more tile; My target saves
     await expect(page.locator(".lib-today [data-today] .lib-today__t").first()).toBeVisible();
     expect(await page.locator(".lib-today [data-today] .lib-today__t").count()).toBeGreaterThanOrEqual(2);

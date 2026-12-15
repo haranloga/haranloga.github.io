@@ -45,6 +45,7 @@ for (const where of ["/locked/test-notebook/", "/locked/test-book/01-chapter-1/"
         const hidden = [];
         for (let i = 0; i < 25; i++) {
             await page.keyboard.press("Tab");
+            await page.waitForTimeout(90);
             const h = await page.evaluate((sel) => {
                 const a = document.activeElement;
                 if (!a || a === document.body || a.closest(sel)) return null;

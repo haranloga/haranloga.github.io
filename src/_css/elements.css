@@ -5459,3 +5459,21 @@ html[data-contrast="more"] :focus-visible { outline: 3px solid var(--fg) !import
 html.ink-marks-off .ink-cv--page,
 html.ink-marks-off .ink-notes--page { visibility: hidden; }
 .ink-fab.is-hid::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-muted); box-shadow: 0 0 0 2px var(--bg); }
+
+/* Phones with the tab bar: on a chapter the pager keeps the row above the bar, the Pen button sits above the pager
+   (right) and back-to-top keeps the right corner beside the pager, as without the bar */
+@media (max-width: 600px) {
+    html.bk-chap body.locked-app.has-tabs .ink-fab { bottom: calc(var(--tabs-h) + 4.1rem); }
+    html.bk-chap body.locked-app.has-tabs .back-to-top { right: 0.9rem; bottom: calc(var(--tabs-h) + 0.7rem); }
+    html.bk-chap body.locked-app.has-tabs .fc-chip { bottom: calc(var(--tabs-h) + 4.1rem); }
+    /* the top Lock button takes no row of its own: it sits at the right of the first line under the site header */
+    .locked-app .locked:has(> [data-locked-content]:not([hidden])) .page-header { position: relative; }
+    .locked-app .locked:has(> [data-locked-content]:not([hidden])) .page-header .eyebrow { position: absolute; top: 0; right: 0; height: 0; margin: 0; padding: 0; overflow: visible; z-index: 3; }
+    .locked-app .locked:has(> [data-locked-content]:not([hidden])) .locked__toplock { margin-left: 0; margin-top: -0.15rem; min-height: 34px; }
+    .locked-app .bk-crumbs, .locked-app .qb-libcrumb { padding-right: 4.5rem; }
+    /* the end of the page (footer links too) can scroll clear of the bar, the pager and the Pen button */
+    body.locked-app.has-tabs { padding-bottom: calc(var(--tabs-h) + 3.75rem); }
+    html.bk-chap body.locked-app.has-tabs { padding-bottom: calc(var(--tabs-h) + 7.25rem); }
+}
+/* library tools: one size for links and buttons alike */
+.lib-tools > .btn, .lib-tools > a, .lib-tools > button { font-size: var(--fs-sm); }

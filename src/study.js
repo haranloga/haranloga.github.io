@@ -760,6 +760,36 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
     if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
 })();
 
+// Focus is never hidden under a floating control (WCAG 2.4.11): when a key moves focus onto something that a fixed
+// bar or button covers (the tab bar, the pager, Pen, back-to-top, the sticky site header), the page scrolls just enough
+// to show it. The browser scrolls only when the focused element is off screen, so this covers the rest.
+(function () {
+    if (!document.addEventListener || !/^\/locked\//.test(location.pathname)) return;
+    const FLOATS = ".app-tabs, .bk-mpager, .ink-fab, .back-to-top, .fc-chip, .rp-tab, .site-header";
+    document.addEventListener("focusin", (e) => {
+        const a = e.target;
+        if (!(a instanceof Element) || a.closest(FLOATS) || a.closest("[aria-modal='true'], dialog, .ai-card, .fc, .pal, .ce")) return;
+        let fv = false;
+        try { fv = a.matches(":focus-visible"); } catch (er) { /* old browser */ }
+        if (!fv) return;
+        requestAnimationFrame(() => {
+            if (document.activeElement !== a) return;
+            const r = a.getBoundingClientRect();
+            if (!r.height || r.bottom < 0 || r.top > innerHeight) return;
+            let down = 0, up = 0;
+            for (const f of document.querySelectorAll(FLOATS)) {
+                const st = getComputedStyle(f);
+                if ((st.position !== "fixed" && st.position !== "sticky") || st.display === "none" || st.visibility === "hidden" || +st.opacity < 0.05) continue;
+                const q = f.getBoundingClientRect();
+                if (!q.height || r.right <= q.left || r.left >= q.right || r.bottom <= q.top || r.top >= q.bottom) continue;
+                if (q.top + q.height / 2 > innerHeight / 2) down = Math.max(down, r.bottom - q.top + 12);
+                else up = Math.max(up, q.bottom - r.top + 12);
+            }
+            if (down || up) window.scrollBy({ top: down || -up, behavior: "instant" });
+        });
+    }, true);
+})();
+
 // App shell for the locked library: page changes that slide the right way, a tab bar on phones, and locking after
 // you have been away. Pages still load one by one (each is its own encrypted file), but the next chapter is opened
 // ahead of time (speculation rules in header.html) and the change is a view transition, so it feels like one app.

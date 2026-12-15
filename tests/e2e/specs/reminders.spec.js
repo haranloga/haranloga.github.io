@@ -4,7 +4,7 @@ const { watchErrors, unlock, shots, expectFits } = require("./helpers");
 test("study reminders: calendar file with the daily time and the exam day, Google Calendar link", async ({ page }, testInfo) => {
     const errors = watchErrors(page);
     await unlock(page, "/locked/");
-    await page.locator("[data-reminders]").click();
+    await page.locator(".lib-tools [data-reminders]").click();
     const dlg = page.locator(".rmd");
     await expect(dlg).toBeVisible();
     await dlg.locator("[data-time]").fill("07:30");

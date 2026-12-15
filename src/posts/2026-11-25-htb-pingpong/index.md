@@ -52,7 +52,7 @@ The domain is `ping.htb`, the host is DC1, and port 2179 (`vmrdp`) means Hyper-V
 ❯ echo "10.129.245.56  ping.htb dc1.ping.htb DC1" | sudo tee -a /etc/hosts
 ```
 
-*Gotcha: the drift isn't constant. On this run it was 14 minutes at the first scan but had drifted to almost 8 hours by the time I came back to it later, and a long session can still push it past Kerberos's 5-minute default tolerance mid-engagement. Any `KRB_AP_ERR_SKEW` later in this writeup, however unrelated it looks, means re-running `ntpdate` before touching the actual problem.*
+*Note: the drift isn't constant. On this run it was 14 minutes at the first scan but had drifted to almost 8 hours by the time I came back to it later, and a long session can still push it past Kerberos's 5-minute default tolerance mid-engagement. Any `KRB_AP_ERR_SKEW` later in this writeup, however unrelated it looks, means re-running `ntpdate` before touching the actual problem.*
 
 This is also a cross-forest box, `ping.htb` trusts `pong.htb`, so from the start I keep a `krb5.conf` that knows about both realms, rather than discovering that need later and redoing every ticket:
 
@@ -153,7 +153,7 @@ Requesting a certificate from the template needs a bit of fixing: the default RP
 ping\c.roberts
 ```
 
-*Gotcha: `evil-winrm` has no real one-liner flag for running a single non-interactive command against a Kerberos session; its own `-c`/help text for that doesn't apply here. Every remote command in the rest of this box goes in as a line piped into its stdin, not as an argument.*
+*Note: `evil-winrm` has no real one-liner flag for running a single non-interactive command against a Kerberos session; its own `-c`/help text for that doesn't apply here. Every remote command in the rest of this box goes in as a line piped into its stdin, not as an argument.*
 
 ## Finding the second forest
 
@@ -349,7 +349,7 @@ With that key, `impacket-getTGT -aesKey` gets a real ticket for `Pong_gMSA$@PONG
 
 `Pong_gMSA$` is a `pong.htb` account, but the next target, a restricted WinRM endpoint, lives back on DC1 in `ping.htb`. Reaching it with a tool that relies on the OS's own GSSAPI stack (not a Python library doing its own crypto) needs four separate fixes together, and missing any one of them produces a different, unrelated-looking GSSAPI error: a `[capaths]` block in `krb5.conf` so MIT Kerberos follows the cross-realm referral automatically, the right SPN (`WSMAN/dc1.ping.htb`, confirmed by reading DC1's own `servicePrincipalName` attribute, not `http/...`), a genuine MIT-standard ccache built with a real `kinit -k -t <keytab>` (real GSSAPI tools reject a hand-built impacket ccache even though `klist` reads it fine), and the right alias order in `/etc/hosts` (GSSAPI picks the *first* alias listed for an IP when building its SPN, so `ping.htb dc1.ping.htb` in that order silently targets `WSMAN/ping.htb` instead).
 
-*Gotcha: `pypsrp` exposes a `negotiate_hostname_override` kwarg that looks like a shortcut around the `/etc/hosts` ordering problem. It does nothing with `auth='kerberos'`, only with `auth='negotiate'` (confirmed by reading `pypsrp`'s own `wsman.py`), so the alias order has to be fixed at the OS level instead.*
+*Note: `pypsrp` exposes a `negotiate_hostname_override` kwarg that looks like a shortcut around the `/etc/hosts` ordering problem. It does nothing with `auth='kerberos'`, only with `auth='negotiate'` (confirmed by reading `pypsrp`'s own `wsman.py`), so the alias order has to be fixed at the OS level instead.*
 
 ```terminal
 ❯ ktutil
@@ -428,7 +428,7 @@ Find System Token: True
 CurrentUser: NT AUTHORITY\SYSTEM
 ```
 
-Two real gotchas here. Any file write performed by a process spawned through GodPotato's impersonation chain silently reports success but the file is gone moments later, because that token's logon session is transient; persistent writes have to happen from the outer `svc_sql` process instead, with GodPotato used only to capture command output. And spawning a second full `powershell.exe` host process nested *under* a GodPotato-impersonated process reliably kills the `xp_cmdshell`/TDS connection it's running through, across every invocation style tried, so each GodPotato call needs to stay single-level: one command or one pre-compiled binary, never another PowerShell host nested inside it. `user.txt`, on C.Carlssen's desktop, is read this way.
+Two details matter here. Any file write performed by a process spawned through GodPotato's impersonation chain silently reports success but the file is gone moments later, because that token's logon session is transient; persistent writes have to happen from the outer `svc_sql` process instead, with GodPotato used only to capture command output. And spawning a second full `powershell.exe` host process nested *under* a GodPotato-impersonated process reliably kills the `xp_cmdshell`/TDS connection it's running through, across every invocation style tried, so each GodPotato call needs to stay single-level: one command or one pre-compiled binary, never another PowerShell host nested inside it. `user.txt`, on C.Carlssen's desktop, is read this way.
 
 <img width="1000" height="747" src="media/diagram-rbcd-godpotato.webp" alt="Diagram of Phase 8: the leaked c.carlssen credential becomes a TGT, bloodyAD writes RBCD rights for Pong_gMSA$ onto svc_sql, S4U2Self/S4U2Proxy impersonates c.adam to get a service ticket, impacket-mssqlclient and xp_cmdshell get OS command execution as pong\svc_sql, and GodPotato.exe escalates that to NT AUTHORITY\SYSTEM" loading="lazy">
 
@@ -511,7 +511,7 @@ With the template ESC1-exploitable, a certificate request naming `administrator@
     "cmd /c type C:\Users\Administrator\Desktop\root.txt"
 ```
 
-*Gotcha: `certipy-ad auth` has no `-sid` flag at all, it only exists on `certipy-ad req`; a `PKINIT` failure with `Object SID mismatch` means going back and re-requesting the certificate with `-sid`, not hunting for an auth-time option that doesn't exist. The first `wmiexec` attempt here also timed out at the default 30 seconds for this cross-network call; a longer client-side timeout on the retry fixed it with no other change, which is a reminder that not every timeout this deep in a chain means the ticket or the access itself is bad.*
+*Note: `certipy-ad auth` has no `-sid` flag at all, it only exists on `certipy-ad req`; a `PKINIT` failure with `Object SID mismatch` means going back and re-requesting the certificate with `-sid`, not hunting for an auth-time option that doesn't exist. The first `wmiexec` attempt here also timed out at the default 30 seconds for this cross-network call; a longer client-side timeout on the retry fixed it with no other change, which is a reminder that not every timeout this deep in a chain means the ticket or the access itself is bad.*
 
 `root.txt` is on the Administrator desktop on DC1. Full compromise of both forests: `ping.htb` through this certificate chain, `pong.htb` earlier through RBCD and GodPotato.
 

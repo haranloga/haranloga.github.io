@@ -57,7 +57,7 @@ Service Info: Host: default; OS: Linux; CPE: cpe:/o:linux:linux_kernel
 
 There's a redirect to `bedside.htb` on port 80, so that goes in `/etc/hosts` before anything else.
 
-*Gotcha: HTB resets a machine's IP on reset. This box got reassigned to the same address twice over the engagement after a mid-session reset, which is a reminder to re-check the IP before assuming a scan or a stale shell has gone stale for some other reason.*
+*Note: HTB resets a machine's IP on reset. This box got reassigned to the same address twice over the engagement after a mid-session reset, which is a reminder to re-check the IP before assuming a scan or a stale shell has gone stale for some other reason.*
 
 ## Vhost Enumeration
 
@@ -221,7 +221,7 @@ File uploaded successfully: slip.tar.gz
 
 The tarball uploads and is servable, but the symlinked file inside it is never extracted server-side. It's stored as one opaque archive, so this particular idea is a dead end.
 
-*Gotcha: it's tempting to assume an allowed `gz`/`zip` extension means server-side extraction somewhere, and go hunting for a Zip Slip or symlink-follow bug. Here the archive is just stored as a file like any other upload; the extension allowlist is about to matter for a completely different reason.*
+*Note: it's tempting to assume an allowed `gz`/`zip` extension means server-side extraction somewhere, and go hunting for a Zip Slip or symlink-follow bug. Here the archive is just stored as a file like any other upload; the extension allowlist is about to matter for a completely different reason.*
 
 ### MIME-Mismatch Check
 
@@ -250,7 +250,7 @@ The same error renders straight on the page when the upload form is used directl
 
 The research portal's own `X-Powered-By` header had already named pdfminer.six, and the two pieces line up exactly: the MIME-mismatch error leaked a directory I can write to (`/var/www/research.bedside.htb/uploads`), and this CVE needs an attacker-writable path ending in `.pickle.gz`.
 
-*Gotcha: the PDF/pickle polyglot generator used here (`CVE-2025-64512.py`) was cloned from the public PoC repo [github.com/luigigubello/CVE-2025-64512-Polyglot-PoC](https://github.com/luigigubello/CVE-2025-64512-Polyglot-PoC) and adapted rather than written from scratch, but its logic was independently checked against pdfminer.six's own `cmapdb.py` source before trusting it against the real target.*
+*Note: the PDF/pickle polyglot generator used here (`CVE-2025-64512.py`) was cloned from the public PoC repo [github.com/luigigubello/CVE-2025-64512-Polyglot-PoC](https://github.com/luigigubello/CVE-2025-64512-Polyglot-PoC) and adapted rather than written from scratch, but its logic was independently checked against pdfminer.six's own `cmapdb.py` source before trusting it against the real target.*
 
 ### Generate Pickle Payload
 
@@ -519,7 +519,7 @@ This is the second, completely separate deserialization-adjacent bug on the box,
 
 <img width="972" height="665" src="media/etc-passwd-host.webp" alt="Terminal output of the esm.sh traversal reading the host's /etc/passwd" loading="lazy">
 
-*Gotcha: the `/etc/passwd` result here is a file on the real `bedside` host, not the `data-wrangler` container's own `/etc/passwd` (which is what the earlier `ls -la /` and container checks already showed). The dev server on 172.17.0.1:3000 is a host process, not something running inside this container, so its traversal reads the host's filesystem even though the request was fired from inside the container's network namespace. It's easy to misread this output as "yet another view of the box I already have a shell on" and skip straight past the one new user it introduces: `developer`.*
+*Note: the `/etc/passwd` result here is a file on the real `bedside` host, not the `data-wrangler` container's own `/etc/passwd` (which is what the earlier `ls -la /` and container checks already showed). The dev server on 172.17.0.1:3000 is a host process, not something running inside this container, so its traversal reads the host's filesystem even though the request was fired from inside the container's network namespace. It's easy to misread this output as "yet another view of the box I already have a shell on" and skip straight past the one new user it introduces: `developer`.*
 
 ### developer's SSH Key
 
@@ -653,7 +653,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as zf:
 
 The trainer also needs at least one valid image in `/datastore/processed` to build a model before it'll even reach the checkpoint-loading code, so a minimal PNG was hand-built with `struct` and `zlib`, no Pillow needed either.
 
-*Gotcha: `/datastore` is the shared volume mounted in both the `data-wrangler` container as `datawrangler:dataops` and on the host where the trainer runs as root. Nothing in either foothold grants write access to anything the trainer directly trusts as code; what gets exploited is that the trainer's own `CheckpointLoader` trusts the newest file in a directory the lower-privileged side can already write to. The two footholds never interact directly. They only have to agree on one shared directory.*
+*Note: `/datastore` is the shared volume mounted in both the `data-wrangler` container as `datawrangler:dataops` and on the host where the trainer runs as root. Nothing in either foothold grants write access to anything the trainer directly trusts as code; what gets exploited is that the trainer's own `CheckpointLoader` trusts the newest file in a directory the lower-privileged side can already write to. The two footholds never interact directly. They only have to agree on one shared directory.*
 
 ### Verification
 
@@ -686,7 +686,7 @@ It crashes right after loading the checkpoint, not before. The crash is just `os
 uid=0(root) gid=0(root) groups=0(root)
 ```
 
-*Gotcha: that traceback looks like a failed exploit at first glance; the stack trace is all MONAI internals complaining about a type mismatch, with nothing in it that looks like proof of code execution. The tell is the ordering: `CheckpointLoader.__call__` had already finished calling `torch.load()` and handed its return value onward before anything raised, so the crash is strictly after the deserialization, not instead of it.*
+*Note: that traceback looks like a failed exploit at first glance; the stack trace is all MONAI internals complaining about a type mismatch, with nothing in it that looks like proof of code execution. The tell is the ordering: `CheckpointLoader.__call__` had already finished calling `torch.load()` and handed its return value onward before anything raised, so the crash is strictly after the deserialization, not instead of it.*
 
 ### Root Flag
 

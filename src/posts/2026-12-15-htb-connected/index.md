@@ -140,7 +140,7 @@ I didn't know which request reaches the bug, so I tried the obvious things first
 {"error":"Not Authenticated"}
 ```
 
-*Gotcha: those two errors are good news, not bad. They show `ajax.php`'s Referer and authentication gate is real and active for most module/command combinations. So the bypass isn't "ajax.php has no auth", it has to be one specific module/command pair, and guessing around blindly wasn't going to find it.*
+*Note: those two errors are good news, not bad. They show `ajax.php`'s Referer and authentication gate is real and active for most module/command combinations. So the bypass isn't "ajax.php has no auth", it has to be one specific module/command pair, and guessing around blindly wasn't going to find it.*
 
 So I read the public PoC instead. The repo page is `github.com/HexBytee/FreePBX-SQLi-RCE`, and the raw script is `JTR-CVE-2025-57819.py` on its `main` branch. The script's own header credits a different author (JazzTheRabbit), so who actually wrote it is unclear; I treated it as unverified third-party code and only used it to learn the request shape. It's a plain GET to `/admin/ajax.php` with these parameters and no headers at all (no Referer, no cookie):
 
@@ -187,7 +187,7 @@ I didn't find that table name blind. It came from the PoC, which builds `INSERT 
 
 ### Enumerate the Real Schema
 
-*Gotcha: the PoC's guessed `admin` boolean column is wrong for this FreePBX build. Inserting with it fails, so I had to pull the real schema through the same error-based leak before any write could work.*
+*Note: the PoC's guessed `admin` boolean column is wrong for this FreePBX build. Inserting with it fails, so I had to pull the real schema through the same error-based leak before any write could work.*
 
 `information_schema.columns` is MySQL's built-in metadata table, readable by any account that can run a query on the server. `GROUP_CONCAT(column_name SEPARATOR ',')` squashes every matching row into one comma-separated string, so the whole column list comes back in one leak instead of one row at a time.
 
@@ -334,7 +334,7 @@ uid=999(asterisk) gid=1000(asterisk) groups=1000(asterisk)
 
 Code execution as `asterisk`.
 
-*Gotcha: both public writeups said the cron runner fires within about 60 seconds. On this instance my first check at 75 seconds still returned 404, and the webshell only appeared roughly 135 seconds after the insert. That's the scheduler's real polling interval being slower than advertised, not a sign the technique was failing. It's worth waiting rather than abandoning a correct primitive after one early check.*
+*Note: both public writeups said the cron runner fires within about 60 seconds. On this instance my first check at 75 seconds still returned 404, and the webshell only appeared roughly 135 seconds after the insert. That's the scheduler's real polling interval being slower than advertised, not a sign the technique was failing. It's worth waiting rather than abandoning a correct primitive after one early check.*
 
 From here on every command is a one-shot request to `https://connected.htb/shell_gisops.php?cmd=<command>`. It's stateless: each request is a fresh PHP process with no memory of the last one. That was enough for all the remaining recon and exploitation, since every step only needs a single command.
 
@@ -551,7 +551,7 @@ uid=999(asterisk) gid=1000(asterisk) euid=0(root) groups=1000(asterisk)
 
 **ROOT FLAG: `[redacted]`**, read from `/root/root.txt`.
 
-*Gotcha: this is a one-shot, non-interactive command primitive as root, not an interactive root shell. The command runs exactly the string given to `-c` and exits, with no persistent root session left open. Every call went through the same stateless webshell channel, so "root" here means any single `?cmd=` request can now also run as root by prefixing it with the SUID binary and `-p -c`. I never tried `pwn_gisops -p` with a real pty. Reading `root.txt` was the only remaining objective, so upgrading it wasn't needed.*
+*Note: this is a one-shot, non-interactive command primitive as root, not an interactive root shell. The command runs exactly the string given to `-c` and exits, with no persistent root session left open. Every call went through the same stateless webshell channel, so "root" here means any single `?cmd=` request can now also run as root by prefixing it with the SUID binary and `-p -c`. I never tried `pwn_gisops -p` with a real pty. Reading `root.txt` was the only remaining objective, so upgrading it wasn't needed.*
 
 <img width="648" height="507" src="media/htb-solved.webp" alt="HTB Connected machine marked as solved and retired" loading="lazy">
 

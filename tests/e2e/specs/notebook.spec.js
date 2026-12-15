@@ -24,6 +24,8 @@ test("notebook: content, flashcards rated and kept after a reload", async ({ pag
     expect(saved).toBeGreaterThanOrEqual(1);
     await fc.locator(".fc__x").click();
     await expect(fc).toBeHidden();
+    // Closing takes the back-gesture history entry back (an async history.back): let it land before reloading
+    await page.waitForFunction(() => !(history.state && history.state.__lg));
     await page.reload();
     await unlock(page, "/locked/test-notebook/");
     await page.waitForTimeout(800);

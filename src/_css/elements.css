@@ -5384,3 +5384,16 @@ html:has(> body.locked-app), body.locked-app { touch-action: manipulation; }
 .rmd__grid input:focus-visible { outline: var(--focus-ring, 2px solid var(--accent)); outline-offset: 1px; }
 .rmd__acts { flex-wrap: wrap; }
 .rmd__go { text-decoration: none; }
+
+/* Nothing that floats covers what has focus, the last lines of a page or text at the screen's edge (WCAG 2.4.11):
+   focus scrolls clear of the sticky header and the bottom controls, and on phones the Paper tab is a slim handle
+   with the text kept clear of it */
+html:has(> body.locked-app) { scroll-padding-top: 4.75rem; scroll-padding-bottom: 5.5rem; }
+@media (max-width: 600px) {
+    html:has(> body.locked-app.has-tabs) { scroll-padding-bottom: calc(58px + 5rem + env(safe-area-inset-bottom)); }
+    body.locked-app .site-main { padding-top: 1rem; }
+    .locked-app .rp-tab { gap: 0.25rem; padding: 0.6rem 0.2rem; }
+    .locked-app .rp-tab:hover { padding-left: 0.2rem; }
+    .locked-app .rp-tab__t { display: none; }
+    body.locked-app:has(.rp-tab) .site-main > .container { padding-right: calc(var(--gutter) + 8px); }
+}

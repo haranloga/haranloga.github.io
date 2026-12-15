@@ -26,6 +26,7 @@ test("question bank: list, answer page, folding, diagram full screen and back", 
         await all.click();
         await expect(all).not.toHaveText(before);
         await all.click();
+        if (/Open all/.test(await all.textContent())) await all.click(); // leave every part that can open, open
     }
     // Show the answer past the try-first gate, then the diagram
     const show = page.locator(".qa-gate button", { hasText: /Show the answer/ });

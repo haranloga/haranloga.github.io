@@ -404,30 +404,43 @@
 .qd-ink--mark { opacity: 0.38; }
 .qd-ink-t { font-family: var(--font-sans, Inter, sans-serif); font-weight: 600; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
 .qd-ink-t--fg { fill: var(--fg); }
-/* A note from Ask AI on a diagram: a calm card (page colour, a thin border and a bar in the note's colour on the left),
-   its Markdown drawn as headings, bold, lists and code; a long one folds to a few lines with Read more (qbank.js noteLayout) */
-.qd-ink-n { --nc: var(--fg-muted); pointer-events: none; }
-.qd-ink-nb { fill: color-mix(in srgb, var(--nc) 4%, var(--bg)); fill-opacity: 0.97; stroke: color-mix(in srgb, var(--nc) 45%, var(--border)); stroke-width: 1px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.12)); }
-[data-theme="dark"] .qd-ink-nb { fill: color-mix(in srgb, var(--nc) 7%, var(--bg-elev, var(--bg))); filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45)); }
-.qd-ink-nbar { fill: var(--nc); }
-.qd-ink-nt { font-family: var(--font-sans, Inter, sans-serif); font-weight: 400; fill: var(--fg); }
-.qd-ink-nt .qd-ink-nm { fill: color-mix(in srgb, var(--nc) 75%, var(--fg)); font-weight: 700; }
+/* A note from Ask AI on a diagram (qbank.js noteLayout): a calm card on the page colour with a thin border, in the colour
+   of the part it is about (--qd from its qd-c-* class) or else the note's own colour (--nc). On top, the part as a small
+   pill with its icon; then a one-sentence summary, points with a bold lead term, and part names as soft coloured pills.
+   A long note folds to the summary and its first lead terms with Read more */
+.qd-ink-n { --nc: var(--fg-muted); --ec: var(--nc); pointer-events: none; }
+.qd-ink-n--pt { --ec: var(--qd, var(--nc)); }
+.qd-ink-nb { fill: color-mix(in srgb, var(--ec) 3%, var(--bg)); fill-opacity: 0.98; stroke: color-mix(in srgb, var(--ec) 55%, var(--border)); stroke-width: 1.25px; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.10)); }
+[data-theme="dark"] .qd-ink-nb { fill: color-mix(in srgb, var(--ec) 5%, var(--bg-elev, var(--bg))); stroke: color-mix(in srgb, var(--ec) 50%, var(--border)); filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.5)); }
+.qd-ink-tagb { fill: color-mix(in srgb, var(--ec) 14%, var(--bg)); stroke: color-mix(in srgb, var(--ec) 40%, transparent); stroke-width: 1px; }
+[data-theme="dark"] .qd-ink-tagb { fill: color-mix(in srgb, var(--ec) 18%, var(--bg-elev, var(--bg))); }
+.qd-ink-tagt { font-family: var(--font-sans, Inter, sans-serif); font-weight: 700; letter-spacing: 0.01em; fill: color-mix(in srgb, var(--ec) 72%, var(--fg)); pointer-events: visiblePainted; cursor: pointer; }
+.qd-ink-tagd { fill: color-mix(in srgb, var(--ec) 22%, var(--bg)); }
+.qd-ink-tagi .qd-ig { color: var(--ec); }
+.qd-ink-tagm { fill: none; stroke: var(--ec); stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+.qd-ink-nt { font-family: var(--font-sans, Inter, sans-serif); font-weight: 400; fill: color-mix(in srgb, var(--fg) 90%, var(--bg)); }
+.qd-ink-nt .qd-ink-sum { font-weight: 600; fill: var(--fg); }
+.qd-ink-nt .qd-ink-nm { fill: color-mix(in srgb, var(--ec) 70%, var(--fg)); font-weight: 700; }
+.qd-ink-nt .qd-ink-lead { font-weight: 700; fill: var(--fg); }
 .qd-ink-nt .qd-ink-nh { font-weight: 700; fill: var(--fg); }
 .qd-ink-nt .qd-ink-nb6 { font-weight: 700; }
-.qd-ink-nt .qd-ink-nc { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.92em; fill: color-mix(in srgb, var(--fg) 80%, var(--nc)); }
+.qd-ink-nt .qd-ink-nc { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.92em; fill: color-mix(in srgb, var(--fg) 80%, var(--ec)); }
 .qd-ink-nt .qd-ink-nq { font-style: italic; fill: var(--fg-muted); }
 .qd-ink-more { pointer-events: all; cursor: pointer; }
-/* The parts a note names (qbank.js noteRefs): underlined in the accent colour; a tap or a pointer over one lights that
-   part up on the diagram (.qd-hot). A note about one part opens with an About line and a thin line joins it to the part */
-.qd-ink-nt .qd-ink-ref { fill: color-mix(in srgb, var(--accent) 82%, var(--fg)); text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 1.5px; text-underline-offset: 3px; pointer-events: visiblePainted; cursor: pointer; }
-.qd-ink-nt .qd-ink-ref:hover { text-decoration-style: solid; }
+/* The parts a note names (qbank.js noteRefs, notePolish): a soft pill in the part's colour behind its name; a tap or a
+   pointer over one lights that part up on the diagram (.qd-hot). A thin line in the part's colour joins a note to its part */
+.qd-ink-nt .qd-ink-ref { --rc: var(--qd, var(--accent)); fill: color-mix(in srgb, var(--rc) 78%, var(--fg)); font-weight: 600; text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 1.5px; text-underline-offset: 3px; pointer-events: visiblePainted; cursor: pointer; }
+.qd-ink-nt .qd-ink-ref.has-pill { text-decoration: none; }
+[data-theme="dark"] .qd-ink-nt .qd-ink-ref { fill: color-mix(in srgb, var(--rc) 85%, var(--fg)); }
+.qd-ink-pill { --rc: var(--qd, var(--accent)); fill: color-mix(in srgb, var(--rc) 13%, transparent); stroke: color-mix(in srgb, var(--rc) 22%, transparent); stroke-width: 0.75px; pointer-events: none; }
+[data-theme="dark"] .qd-ink-pill { fill: color-mix(in srgb, var(--rc) 20%, transparent); }
+.qd-ink-ref--plain { --rc: var(--accent) !important; }
 svg.qd-refhov { cursor: pointer; }
-.qd-ink-nt .qd-ink-nab { fill: var(--fg-muted); font-weight: 600; letter-spacing: 0.01em; }
-.qd-ink-nt .qd-ink-nab.qd-ink-ref { fill: color-mix(in srgb, var(--accent) 82%, var(--fg)); font-weight: 700; }
 .qd-fig.is-drawing .qd-ink-ref, .qd-view.is-drawing .qd-ink-ref { pointer-events: none; text-decoration: none; }
-.qd-ink-link { pointer-events: none; --nc: var(--fg-muted); }
-.qd-ink-link path { fill: none; stroke: color-mix(in srgb, var(--nc) 70%, var(--fg-muted)); stroke-width: 1.5px; stroke-dasharray: 5 4; stroke-linecap: round; opacity: 0.85; }
-.qd-ink-link circle { fill: color-mix(in srgb, var(--nc) 75%, var(--fg-muted)); }
+.qd-ink-link { pointer-events: none; --nc: var(--fg-muted); --lc: var(--nc); }
+.qd-ink-link--pt { --lc: var(--qd, var(--nc)); }
+.qd-ink-link path { fill: none; stroke: color-mix(in srgb, var(--lc) 70%, var(--fg-muted)); stroke-width: 1.5px; stroke-dasharray: 2 5; stroke-linecap: round; opacity: 0.8; }
+.qd-ink-link circle { fill: color-mix(in srgb, var(--lc) 80%, var(--fg-muted)); }
 g.qd-n.qd-hot, g.qd-lab.qd-hot, g.qd-nt.qd-hot, g.qd-grp.qd-hot { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5px var(--accent)); animation: qd-hot 1.1s ease-in-out 2; }
 g.qd-n.qd-hot .qd-box { stroke: var(--accent); stroke-width: 2.5px; }
 g.qd-e.qd-hot .qd-ep { stroke: var(--accent); stroke-width: 3.5px; }
@@ -435,9 +448,10 @@ g.qd-e.qd-hot path:not(.qd-ep) { fill: var(--accent); }
 g.qd-grp.qd-hot > rect { stroke: var(--accent); stroke-width: 2.5px; }
 @keyframes qd-hot { 50% { filter: drop-shadow(0 0 9px var(--accent)) drop-shadow(0 0 2px var(--accent)); } }
 @media (prefers-reduced-motion: reduce) { g.qd-hot { animation: none !important; } }
-.qd-ink-moreb { fill: color-mix(in srgb, var(--nc) 9%, var(--bg)); stroke: color-mix(in srgb, var(--nc) 30%, var(--border)); stroke-width: 1px; }
-.qd-ink-moret { font-family: var(--font-sans, Inter, sans-serif); font-weight: 700; fill: color-mix(in srgb, var(--nc) 70%, var(--fg)); pointer-events: none; }
-.qd-ink-more:hover .qd-ink-moreb, .qd-ink-more:focus-visible .qd-ink-moreb { stroke: var(--nc); }
+.qd-ink-morel { stroke: color-mix(in srgb, var(--ec, var(--nc)) 22%, var(--border)); stroke-width: 1px; }
+.qd-ink-moreb { fill: transparent; }
+.qd-ink-moret { font-family: var(--font-sans, Inter, sans-serif); font-weight: 600; fill: color-mix(in srgb, var(--ec, var(--nc)) 70%, var(--fg)); pointer-events: none; }
+.qd-ink-more:hover .qd-ink-moreb, .qd-ink-more:focus-visible .qd-ink-moreb { fill: color-mix(in srgb, var(--ec, var(--nc)) 8%, transparent); }
 .qd-ink-more:focus-visible { outline: none; }
 .qd-fig.is-drawing .qd-ink-more, .qd-view.is-drawing .qd-ink-more { pointer-events: none; }
 .qd-ask { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); color: var(--accent); }
@@ -606,14 +620,23 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qd-cmk circle { fill: var(--accent); stroke: var(--bg); stroke-width: 2.5px; }
 .qd-cmk text { fill: var(--bg); font: 700 12.5px var(--font-sans, Inter, sans-serif); pointer-events: none; }
 .qd-cmk:hover circle, .qd-cmk:focus-visible circle { stroke: var(--fg); outline: none; }
+/* a part with only a chat: its marker in outline */
+.qd-cmk--chat circle { fill: var(--bg); stroke: var(--accent); stroke-width: 2.5px; }
+.qd-cmk--chat text { fill: var(--accent); }
+.qd-cmk--chat:hover circle, .qd-cmk--chat:focus-visible circle { fill: color-mix(in srgb, var(--accent) 12%, var(--bg)); stroke: var(--accent); }
+/* a part with comments or a chat opens its card on a tap */
+.qd-fig:not(.is-drawing) .qd-scroll svg .qd-has, .qd-view:not(.is-drawing) svg .qd-has { cursor: pointer; }
+@media (hover: hover) {
+    .qd-fig:not(.is-drawing):not(.is-picking) .qd-scroll svg g.qd-has:hover, .qd-view:not(.is-drawing):not(.is-picking) svg g.qd-has:hover { filter: drop-shadow(0 0 2.5px color-mix(in srgb, var(--accent) 80%, transparent)); }
+}
 
 /* A part's card (qbank.js partSheet): a small window beside its part, placed by JS (position, data-side for the tip),
    over the page or the full-screen diagram; under 600px wide a sheet from the bottom (qd-pop--sheet) */
-.qd-ps { position: fixed; left: 8px; top: 8px; z-index: 1000; display: flex; flex-direction: column; width: min(400px, calc(100vw - 16px)); max-height: min(74vh, 74dvh, 620px); border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.08); animation: qd-pop-in var(--dur-2, 0.18s) var(--ease-spring, ease); }
+.qd-ps { position: fixed; left: 8px; top: 8px; z-index: 1000; display: flex; flex-direction: column; width: min(440px, calc(100vw - 16px)); max-height: min(78vh, 78dvh, 680px); border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.08); animation: qd-pop-in var(--dur-2, 0.18s) var(--ease-spring, ease); }
 [data-theme="dark"] .qd-ps { box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6); }
 @keyframes qd-pop-in { from { transform: scale(0.97); opacity: 0; } }
 @keyframes qd-ps-up { from { transform: translateY(24px); opacity: 0; } }
-.qd-ps.qd-pop--sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: min(62vh, 62dvh); border-bottom: 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); animation-name: qd-ps-up; }
+.qd-ps.qd-pop--sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: min(70vh, 70dvh); border-bottom: 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); animation-name: qd-ps-up; }
 .qd-pop__tip { position: absolute; z-index: 1; width: 12px; height: 12px; background: var(--bg); border: 1px solid var(--border-strong); transform: rotate(45deg); pointer-events: none; }
 .qd-pop__tip[hidden] { display: none; }
 .qd-ps[data-side="right"] .qd-pop__tip { left: -7px; border-top: 0; border-right: 0; }
@@ -639,16 +662,47 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qd-ps__chip:hover { border-color: var(--accent); color: var(--accent); }
 .qd-ps__chip--own { background: var(--bg); }
 .qd-ps__none { margin: 0.3rem 0 0.6rem; font-size: var(--fs-sm); color: var(--fg-muted); }
+/* Comments | Chat: a two-way switch under the title, with a count on each */
+.qd-ps__tabs { flex: none; display: flex; gap: 0.25rem; margin: 0.55rem 0.9rem 0; padding: 0.25rem; border-radius: var(--radius-pill, 999px); background: var(--bg-elev); }
+.qd-ps__tab { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 36px; padding: 0 0.8rem; border: 0; border-radius: var(--radius-pill, 999px); background: transparent; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-muted); cursor: pointer; transition: background var(--dur-1, 0.12s), color var(--dur-1, 0.12s); }
+.qd-ps__tab:hover { color: var(--fg); }
+.qd-ps__tab[aria-selected="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border); }
+.qd-ps__tab:focus-visible { outline: none; box-shadow: var(--focus-ring, 0 0 0 2px var(--accent)); }
+.qd-ps__n { min-width: 1.5em; padding: 0.05rem 0.4rem; border-radius: var(--radius-pill, 999px); background: var(--accent); font-size: var(--fs-2xs, 0.72rem); font-weight: 700; line-height: 1.5; color: var(--bg); text-align: center; }
+.qd-ps__n.is-zero { background: var(--border); color: var(--fg-muted); }
+.qd-ps__tab:not([aria-selected="true"]) .qd-ps__n:not(.is-zero) { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); color: var(--accent); }
+.qd-ps__foot { flex: none; display: flex; gap: 0.5rem; padding: 0.6rem 0.9rem 0.75rem; border-top: 1px solid var(--border); }
+.qd-ps__foot[hidden] { display: none; }
+.qd-ps__go { flex: 1; }
+.qd-ps__ql { align-self: center; margin-right: 0.15rem; font-size: var(--fs-xs); font-weight: 700; color: var(--fg-muted); }
+.qd-ps__ph { display: flex; align-items: center; gap: 0.5rem; margin: 0.9rem 0 0.4rem; }
+.qd-ps__ph .qd-ps__part { flex: 1 1 auto; min-width: 0; margin: 0; }
+.qd-ps__chatn { flex: none; min-height: 30px; padding: 0 0.7rem; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-strong)); border-radius: var(--radius-pill, 999px); background: transparent; font-size: var(--fs-xs); font-weight: 600; color: var(--accent); cursor: pointer; }
+.qd-ps__chatn:hover { background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+/* The part's chat: your question on the right, the answer in full under it */
+.qd-ch { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.85rem; }
+.qd-ch__q { align-self: flex-end; max-width: 88%; padding: 0.5rem 0.75rem 0.4rem; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border)); }
+.qd-ch__q p { margin: 0; }
+.qd-ch__qt { font-size: var(--fs-sm); font-weight: 600; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.qd-ch__quote { margin: 0 0 0.3rem !important; padding-left: 0.5rem; border-left: 2px solid var(--accent); font-size: var(--fs-xs); line-height: 1.45; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.qd-ch__when { display: block; margin-top: 0.2rem; font-size: var(--fs-2xs, 0.72rem); color: var(--fg-muted); text-align: right; }
+.qd-ch__a { padding: 0.7rem 0.85rem 0.5rem; border: 1px solid var(--border); border-radius: 4px 14px 14px 14px; background: var(--bg); }
+.qd-ch__b { font-size: 0.97rem; line-height: 1.6; overflow-wrap: anywhere; }
+.qd-ch__b > :first-child { margin-top: 0; }
+.qd-ch__b > :last-child { margin-bottom: 0; }
+.qd-ch__b pre { max-width: 100%; overflow: auto; }
+.qd-cm__acts { display: flex; flex-wrap: wrap; gap: 0.1rem; margin-left: auto; }
+.qd-cm__act--keep { color: var(--accent); }
+.qd-cm__act.is-done, .qd-cm__act:disabled { color: var(--success, #16a34a); cursor: default; background: transparent; }
 .qd-ps__part { display: block; width: 100%; margin: 0.9rem 0 0.4rem; padding: 0; border: 0; background: none; text-align: left; font-size: var(--fs-sm); font-weight: 600; color: var(--fg); cursor: pointer; overflow-wrap: anywhere; }
 .qd-ps__part span { color: var(--accent); }
 .qd-ps__part:hover { text-decoration: underline; }
-/* A comment: its colour on the left edge only; a short preview that opens to read in full */
+/* A comment: its colour on the left edge only, shown in full */
 .qd-cm { --cm-c: var(--accent); margin: 0 0 0.65rem; padding: 0.75rem 0.9rem 0.55rem; border: 1px solid color-mix(in srgb, var(--cm-c) 35%, var(--border)); border-left: 4px solid var(--cm-c); border-radius: var(--radius-sm, 8px); background: var(--bg); }
 .qd-cm__b { font-size: 0.97rem; line-height: 1.6; overflow-wrap: anywhere; }
 .qd-cm__b > :first-child { margin-top: 0; }
 .qd-cm__b > :last-child { margin-bottom: 0; }
-.qd-cm:not(.is-open) .qd-cm__b { max-height: 6.6em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
-.qd-cm.is-open .qd-cm__b { max-width: 68ch; }
+.qd-cm__b pre { max-width: 100%; overflow: auto; }
 .qd-cm__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; margin-top: 0.5rem; }
 .qd-cm__by { flex: 1 1 auto; min-width: 0; font-size: var(--fs-xs); color: var(--fg-muted); }
 .qd-cm__more, .qd-cm__act { min-height: 34px; padding: 0 0.6rem; border: 0; border-radius: var(--radius-sm, 8px); background: transparent; font-size: var(--fs-xs); font-weight: 600; color: var(--accent); cursor: pointer; }
@@ -665,4 +719,4 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qd-ps__btn--main { border-color: var(--accent); background: var(--accent); color: var(--bg); }
 .qd-btn--pick[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .qd-ps { animation: none; } }
-@media (pointer: coarse) { .qd-ps__chip { min-height: 40px; } .qd-cm__more, .qd-cm__act { min-height: 40px; } .qd-cm__ta { font-size: 16px; } }
+@media (pointer: coarse) { .qd-ps__chip { min-height: 40px; } .qd-ps__tab { min-height: 42px; } .qd-cm__more, .qd-cm__act, .qd-ps__chatn { min-height: 40px; } .qd-cm__ta { font-size: 16px; } }

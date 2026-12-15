@@ -8008,9 +8008,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         };
         const aiSaveMsgs = (fn) => {
             if (aiDocBad) { if (window.__toast) window.__toast("The chats on this page were saved under a different password, so new messages can't be kept."); return Promise.resolve(null); }
-            return encUpdate(aiChatK, (d) => { const x = aicClean(d); fn(x); return aicTrim(x); }, aicEmpty).then((r) => { if (r) aiDoc = aicClean(r); return r; });
+            return encUpdate(aiChatK, (d) => { const x = aicClean(d); fn(x); return aicTrim(x); }, aicEmpty).then((r) => { if (r) { aiDoc = aicClean(r); chatTold(); } return r; });
         };
         const convOf = (cv) => (aiDoc ? aiDoc.m.filter((m) => !m.del && m.cv === cv) : []);
+        // A diagram's cards show each part's chat (qbank.js): they hear when this page's chats change, here, in another tab or by sync
+        const chatTold = () => { try { window.dispatchEvent(new CustomEvent("qd-chat", { detail: { path } })); } catch (e) { /* old browser */ } };
+        const offChatWatch = LS.watch((k) => { if (k === aiChatK) chatTold(); });
+        // Read fresh for a card, never replacing the chat that is open (an answer may be on its way into it)
+        const chatNow = async () => { try { return aicClean(await encRead(aiChatK)); } catch (e) { return null; } };
         const when = (ts) => { const d = new Date(ts), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" }); };
         const AI_TASKS = { explain: ["Explain", "Explain this clearly for a learner. Give the idea first, then a short concrete example, and numbered steps if it is a process."], simple: ["Simpler", "Explain it simply, as if I am new to this, using one everyday analogy and a tiny example."], example: ["Example", "Show a worked example and walk through it step by step, with a few lines of code if it is code."], quiz: ["Quiz me", "Ask me one challenging question about it that makes me apply it: an edge case, a trade-off, its complexity or what breaks if something changes, not a plain definition. Then on a new line starting with Answer: give the answer in two or three sentences."] };
         // For a practice problem: hints that get bigger one step at a time, so the answer is only shown when asked for
@@ -9096,6 +9101,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             document.removeEventListener("keydown", onNoteEsc);
             window.removeEventListener("resize", onResize);
             window.removeEventListener("storage", onStore);
+            offChatWatch();
             closeAi();
             Object.keys(aiRuns).forEach((k) => { aiRuns[k].ctl.abort(); delete aiRuns[k]; });
             aiMem.groq = ""; aiMem.gemini = "";
@@ -9147,6 +9153,28 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 // quote: words (from a comment or an answer) to ask a follow-up about, shown over the box until it is sent
                 part: (line, rect, run, quote) => { const p = String(line || "").replace(/\s+/g, " ").trim().slice(0, 300); if (!p) return; askAi(null, rect || fig.getBoundingClientRect(), q + PART_SEP + p, fig, { dg: d, run: run || "", quote: quote || "" }); },
                 partTasks: () => { const T = dgpTasks(lens()); return Object.keys(T).map((k) => [k, T[k][0]]); },
+                // One part's saved chat, oldest first, for its card (line "" or "Whole diagram": the chat about the whole diagram).
+                // A question asked with a chip shows the chip's name; a quote asked about rides on it as quote
+                chat: async (line) => {
+                    const p = String(line || "").replace(/\s+/g, " ").trim().slice(0, 300), whole = !p || p === "Whole diagram";
+                    const doc = await chatNow(), cv = aicCv(whole ? q : q + PART_SEP + p);
+                    if (!doc) return null;
+                    const T = whole ? dgTasks(lens()) : dgpTasks(lens());
+                    return doc.m.filter((m) => !m.del && m.cv === cv).sort((a, b) => a.ts - b.ts).map((m) => {
+                        const sq = m.r === "q" ? splitQ(m.t) : { quote: "", t: m.t };
+                        const lines = sq.t.split("\n"), task = m.r === "q" && m.k && T[m.k] ? T[m.k][0] : "";
+                        return { id: m.id, ts: m.ts, r: m.r, t: task ? task + (lines.length > 1 && lines[0] === task ? "\n" + lines.slice(1).join("\n") : "") : sq.t, quote: sq.quote, by: m.by || "", task };
+                    });
+                },
+                // How many answers each part's chat holds: {line: n}, the whole diagram's under "Whole diagram"
+                chatCounts: async () => {
+                    const doc = await chatNow(), out = {};
+                    if (!doc) return out;
+                    const partOf = new Map([[d.cv, "Whole diagram"]]); // a conversation's part, from any of its messages that keeps the asked text
+                    doc.m.forEach((m) => { if (!m.del && m.cq && !partOf.has(m.cv)) { const part = partOfQ(m.cq, d); if (part && aicCv(q + PART_SEP + part) === m.cv) partOf.set(m.cv, part); } });
+                    doc.m.forEach((m) => { const part = !m.del && m.r === "a" && partOf.get(m.cv); if (part) out[part] = (out[part] || 0) + 1; });
+                    return out;
+                },
             };
         };
         return { count: () => list.length, go, cleanup, ask, diagram };

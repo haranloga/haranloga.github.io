@@ -1081,8 +1081,8 @@
         // are Markdown (older notes are plain text, which reads the same): headings and **bold** lines in bold, lists with
         // their bullets or numbers and a hanging indent, code in a fixed-width font, a small gap between paragraphs. A long
         // note shows its first NOTE_FOLD lines and a Read more row; Read more opens it in place (this device, this visit)
-        const noteFs = (w) => Math.round(inkFs(w) * 0.8); // Thin 14, Medium 18, Thick 24
-        const NOTE_FOLD = 9, NOTE_PAD = 12, NOTE_LEFT = 16;
+        const noteFs = (w) => Math.round(inkFs(w) * 0.86); // Thin 15, Medium 19, Thick 26
+        const NOTE_FOLD = 8, NOTE_PAD = 14, NOTE_LEFT = 16;
         const noteOpen = new Set();
         // A line of Markdown as styled runs: **bold**, `code`; links keep their words, other marks are dropped
         const noteRuns = (t) => {
@@ -1094,7 +1094,27 @@
             });
             return out;
         };
-        // The note as blocks: { k: "h" | "p" | "li" | "code" | "gap", mark, depth, runs }
+        // A point's lead term ("**Invocation** - When ...", "Invocation, When ...", "Owner: The ..."): kept as lead, and the
+        // point's words after it. Only a short lead (up to five words) counts; plain text needs a comma or colon and then a capital
+        const leadOf = (blk, plain) => {
+            const runs = blk.runs || [], r0 = runs[0];
+            if (!r0 || r0.c || runs.length > 400) return blk;
+            let lead = "", rest = null;
+            if (r0.b && runs.length > 1) {
+                const t1 = runs[1].t, m = /^\s*(?:[:,.]|\s[-\u2013\u2014]|[-\u2013\u2014])?\s*/.exec(t1);
+                if (!/[:.]\s*$/.test(r0.t) && !/[:,.\-\u2013\u2014]/.test(m[0])) return blk; // "**Cache** keeps ..." is a sentence, not a lead
+                lead = r0.t.replace(/[\s:.,]+$/, "").trim();
+                rest = [Object.assign({}, runs[1], { t: t1.slice(m[0].length) })].concat(runs.slice(2));
+            } else if (plain && !r0.b) {
+                const m = /^([A-Z][A-Za-z0-9'\u2019/&+.()\- ]{0,44}?)\s*(?::\s+|,\s+(?=[A-Z])|\s[-\u2013\u2014]\s+)(?=\S)/.exec(r0.t);
+                if (!m) return blk;
+                lead = m[1].trim();
+                rest = [Object.assign({}, r0, { t: r0.t.slice(m[0].length) })].concat(runs.slice(1));
+            }
+            if (!lead || lead.length > 48 || lead.split(/\s+/).length > 5 || !rest || !rest.some((r) => r.t.trim())) return blk;
+            return Object.assign({}, blk, { lead, runs: [{ t: lead + ":", b: true, lead: true }].concat(rest.filter((r) => r.t).map((r, i) => (i ? r : Object.assign({}, r, { t: " " + r.t.replace(/^\s+/, "") })))) });
+        };
+        // The note as blocks: { k: "h" | "p" | "li" | "code" | "gap", mark, depth, runs, lead? }
         const noteBlocks = (tx) => {
             const out = [];
             let fence = false;
@@ -1108,10 +1128,10 @@
                 if (/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line)) return; // a table's rule line
                 if (/^\s*\|.*\|\s*$/.test(line)) { out.push({ k: "p", runs: noteRuns(line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()).filter(Boolean).join("  ·  ")) }); return; }
                 const ind = (line.match(/^\s*/)[0].replace(/\t/g, "    ").length >= 2) ? 1 : 0;
-                if ((m = line.match(/^\s*[-*+•]\s+(.*)$/))) { out.push({ k: "li", mark: "•", depth: ind, runs: noteRuns(m[1]) }); return; }
-                if ((m = line.match(/^\s*(\d{1,3}[.)])\s+(.*)$/))) { out.push({ k: "li", mark: m[1].replace(")", "."), depth: ind, runs: noteRuns(m[2]) }); return; }
+                if ((m = line.match(/^\s*[-*+•]\s+(.*)$/))) { out.push(leadOf({ k: "li", mark: "•", depth: ind, runs: noteRuns(m[1]) }, true)); return; }
+                if ((m = line.match(/^\s*(\d{1,3}[.)])\s+(.*)$/))) { out.push(leadOf({ k: "li", mark: m[1].replace(")", "."), depth: ind, runs: noteRuns(m[2]) }, true)); return; }
                 if ((m = line.match(/^\s*>\s?(.*)$/))) { out.push({ k: "p", q: 1, runs: noteRuns(m[1]) }); return; }
-                out.push({ k: "p", runs: noteRuns(line.trim()) });
+                out.push(leadOf({ k: "p", runs: noteRuns(line.trim()) }, false));
             });
             while (out.length && out[out.length - 1].k === "gap") out.pop();
             return out.length ? out : [{ k: "p", runs: [{ t: "" }] }];
@@ -1127,9 +1147,9 @@
             const push = () => { lines.push({ runs: cur, x: x0 + markW, k: blk.k, q: blk.q, mark: !lines.length && blk.k === "li" ? { t: blk.mark, x: x0 } : null }); cur = []; used = 0; };
             // A word is one or more pieces with no space between them ("Ledger" and "," when only "Ledger" names a part):
             // it is measured whole, so a word breaks the line the same way whether or not its pieces name parts
-            const same = (a, b) => a.b === b.b && a.c === b.c && a.ref === b.ref;
+            const same = (a, b) => a.b === b.b && a.c === b.c && a.ref === b.ref && !a.lead === !b.lead;
             const addWord = (pcs) => {
-                if (pcs.length > 1 && runW(pcs.map((p) => p.t).join(""), pcs[0]) * fs > width) pcs = [{ t: pcs.map((p) => p.t).join(""), b: pcs[0].b, c: pcs[0].c }]; // too long for a line: split as plain text
+                if (pcs.length > 1 && runW(pcs.map((p) => p.t).join(""), pcs[0]) * fs > width) pcs = [{ t: pcs.map((p) => p.t).join(""), b: pcs[0].b, c: pcs[0].c, lead: pcs[0].lead }]; // too long for a line: split as plain text
                 let ww = pcs.reduce((a, p) => a + runW(p.t, p) * fs, 0);
                 const sp = cur.length && used ? 0.28 * fs : 0;
                 if (blk.k !== "code" && used && used + sp + ww > width) push();
@@ -1139,7 +1159,7 @@
                     while (ww > width && w.length > 1) { // one long word (a URL, a long identifier): split it
                         let n = w.length;
                         while (n > 1 && runW(w.slice(0, n), r) * fs > width - used) n--;
-                        cur.push({ t: (used && cur.length ? " " : "") + w.slice(0, n), b: r.b, c: r.c, ref: r.ref }); push();
+                        cur.push({ t: (used && cur.length ? " " : "") + w.slice(0, n), b: r.b, c: r.c, ref: r.ref, lead: r.lead }); push();
                         w = w.slice(n); ww = runW(w, r) * fs;
                     }
                     pcs = [Object.assign({}, r, { t: w })];
@@ -1148,7 +1168,7 @@
                 pcs.forEach((r, i) => {
                     const lead = !i && used ? " " : "";
                     const last = cur[cur.length - 1];
-                    if (last && same(last, r)) last.t += lead + r.t; else cur.push({ t: lead + r.t, b: r.b, c: r.c, ref: r.ref });
+                    if (last && same(last, r)) last.t += lead + r.t; else cur.push({ t: lead + r.t, b: r.b, c: r.c, ref: r.ref, lead: r.lead });
                 });
                 used += sp2 + ww;
             };
@@ -1164,7 +1184,7 @@
             blk.runs.forEach((r) => String(r.t).split(/(\s+)/).forEach((p) => {
                 if (!p) return;
                 if (/^\s+$/.test(p)) { glue = false; return; }
-                const pc = { t: p, b: r.b, c: r.c, ref: r.ref };
+                const pc = { t: p, b: r.b, c: r.c, ref: r.ref, lead: r.lead };
                 if (glue && words.length) words[words.length - 1].push(pc); else words.push([pc]);
                 glue = true;
             }));
@@ -1195,11 +1215,13 @@
             if (!svg) return null;
             if (svg.__qdRefs) return svg.__qdRefs;
             const out = [], got = new Set();
+            out.info = new Map(); // each part's colour class and element (the note's tag takes its colour and icon)
             const add = (pt, src, pri, exact) => { try { out.push({ pt, re: new RegExp(src, exact ? "g" : "gi"), pri }); } catch (e) { /* an odd name */ } };
             svg.querySelectorAll("g.qd-e[data-qp], g.qd-lab[data-qp], g.qd-n[data-qp], g.qd-grp[data-qp]").forEach((el) => {
                 const pt = el.getAttribute("data-qp");
                 if (!pt || got.has(pt)) return;
                 got.add(pt);
+                out.info.set(pt, { cls: (/\bqd-c-[a-z]+\b/.exec(el.getAttribute("class") || "") || [""])[0], el });
                 let m;
                 if ((m = pt.match(/^Arrow: (.+?) (<->|->) (.+?)(?:: .*)?$/))) {
                     const a = m[1].trim(), b = m[3].replace(/ \(dashed\)$/, "").trim(), sep = "\\s*(?:→|->|–>|\u2014>|⟶|=>|↔|<->|to)\\s*", tail = "(?:\\s+(?:arrow|edge|link|call))?";
@@ -1228,7 +1250,7 @@
             const text = runs.map((r) => r.t).join("");
             const code = [];
             let at = 0;
-            runs.forEach((r) => { if (r.c) code.push([at, at + r.t.length]); at += r.t.length; });
+            runs.forEach((r) => { if (r.c || r.lead) code.push([at, at + r.t.length]); at += r.t.length; }); // never inside code or a lead term
             const hits = [];
             const free = (s, e) => !hits.some((h) => s < h[1] && e > h[0]) && !code.some((c) => s < c[1] && e > c[0]);
             refs.forEach((r) => {
@@ -1261,31 +1283,86 @@
             return out;
         }
         const noteCache = new Map();
-        // The whole note laid out: lines with their y (baseline, from the card's top), the card's height, and the Read more row
+        // A block's runs cut after its first sentence (a summary up to 220 characters), or null when there is none to cut
+        const sentSplit = (runs) => {
+            const text = runs.map((r) => r.t).join("");
+            const m = /^[\s\S]{12,220}?[.!?](?=\s+["“(]?[A-Z0-9])/.exec(text);
+            if (!m || /\b(?:e\.g|i\.e|etc|vs|Mr|Dr|St)\.$/.test(m[0])) return null;
+            const n = m[0].length, a = [], b = [];
+            let at = 0;
+            runs.forEach((r) => {
+                const s0 = at, e0 = at + r.t.length;
+                at = e0;
+                if (e0 <= n) a.push(r);
+                else if (s0 >= n) b.push(r);
+                else { a.push(Object.assign({}, r, { t: r.t.slice(0, n - s0) })); b.push(Object.assign({}, r, { t: r.t.slice(n - s0) })); }
+            });
+            if (b.length) b[0] = Object.assign({}, b[0], { t: b[0].t.replace(/^\s+/, "") });
+            return [a, b.filter((r) => r.t)];
+        };
+        // The whole note laid out: lines with their y (baseline, from the card's top), the card's height, its tag and the
+        // Read more row. A note about one part (pt) opens with that part's name as a small coloured tag. The first sentence
+        // is a short summary, a little larger. Points with a lead term ("Owner: ...") show it in bold. A long note, closed,
+        // shows the summary and the first three lead terms (or its first lines); Read more opens the rest in place.
         // refs (noteRefs of the svg it is drawn on) only mark words: the card's size and lines are the same without them
         const noteLayout = (s, refs) => {
             const fs = noteFs(s.w), open = !!(s.id && noteOpen.has(s.id)), key = s.bw + "|" + fs + "|" + (open ? 1 : 0) + "|" + (refs ? refs.key : "") + "|" + (s.pt || "") + "|" + s.tx;
             const hit = noteCache.get(key);
             if (hit) return hit;
-            const room = s.bw - NOTE_LEFT - NOTE_PAD, lh = fs * 1.42;
-            const all = [], seen = new Set(), blocks = noteBlocks(s.tx);
-            // the part it was asked about, on a line of its own at the top
-            if (s.pt) { blocks.unshift({ k: "about", runs: [{ t: "About" }, { t: " " + refName(s.pt), b: true, ref: refs ? s.pt : undefined }] }, { k: "gap" }); seen.add(s.pt); }
-            blocks.forEach((b) => { if (b.k !== "code" && b.k !== "about" && b.runs) b.runs = refRuns(b.runs, refs, seen); });
-            let y = NOTE_PAD, prev = null;
+            const room = s.bw - NOTE_LEFT - NOTE_PAD, lh = fs * 1.55;
+            const seen = new Set(), blocks = noteBlocks(s.tx);
+            const b0 = blocks[0];
+            if (b0 && b0.k === "h") b0.k = "sum";
+            else if (b0 && b0.k === "p" && !b0.q && !b0.lead) {
+                const cut = sentSplit(b0.runs);
+                if (cut) blocks.splice(0, 1, { k: "sum", runs: cut[0] }, ...(cut[1].length ? [{ k: "p", runs: cut[1] }] : []));
+                else if (b0.runs.map((r) => r.t).join("").length <= 220) b0.k = "sum";
+            }
+            const tag = s.pt ? { pt: s.pt, name: refName(s.pt) } : null;
+            if (tag) seen.add(s.pt);
+            blocks.forEach((b) => { if (b.k !== "code" && b.runs) b.runs = refRuns(b.runs, refs, seen); });
+            const head = tag ? { y: NOTE_PAD - 2, h: Math.round(fs * 1.75) } : null;
+            const y0 = head ? head.y + head.h + fs * 0.35 : NOTE_PAD - fs * 0.1;
+            const fzOf = (b) => (b.k === "sum" ? fs * 1.06 : b.k === "h" ? fs * 1.03 : fs);
+            const all = [];
+            let y = y0, prev = null;
             blocks.forEach((b) => {
-                if (b.k === "gap") { y += lh * (prev && prev.k === "about" ? 0.2 : 0.45); prev = b; return; }
-                if (b.k === "h" && prev && prev.k !== "gap") y += lh * 0.35;
-                if (prev && prev.k === "code" && b.k !== "code") y += lh * 0.2;
-                noteWrap(b, room, b.k === "h" ? fs * 1.04 : b.k === "about" ? fs * 0.88 : fs).forEach((l) => { y += lh; l.y = y - lh * 0.28; all.push(l); });
+                if (b.k === "gap") { y += lh * 0.4; prev = b; return; }
+                if (prev && prev.k !== "gap") {
+                    if (b.k === "h") y += lh * 0.35;
+                    else if (prev.k === "sum") y += lh * 0.3;
+                    else if (prev.k === "code" && b.k !== "code") y += lh * 0.2;
+                    else if (b.k === "li" && prev.k === "li" && (b.lead || prev.lead)) y += lh * 0.16; // points with a lead term get a little air
+                }
+                const fz = fzOf(b);
+                noteWrap(b, b.k === "sum" ? room * 0.94 : room, fz).forEach((l) => { y += lh * (fz / fs); l.y = y - lh * 0.28; l.fz = fz; all.push(l); });
                 prev = b;
             });
-            let lines = all, more = 0;
-            if (all.length > NOTE_FOLD + 2) { more = open ? -1 : all.length - NOTE_FOLD; if (!open) lines = all.slice(0, NOTE_FOLD); }
+            let lines = all, more = 0, moreTxt = "";
+            if (all.length > NOTE_FOLD + 2) {
+                if (open) more = -1;
+                else {
+                    more = 1;
+                    const leads = blocks.filter((b) => b.k === "li" && b.lead);
+                    const sum = all.filter((l) => l.k === "sum"), sumL = sum.slice(0, 3);
+                    if (sum.length > sumL.length) { const l = sumL[2], r = l.runs[l.runs.length - 1]; l.runs = l.runs.slice(0, -1).concat(Object.assign({}, r, { t: r.t.replace(/\s*\S{0,12}$/, "") + "…" })); }
+                    if (leads.length >= 2) {
+                        // closed: the summary, then the first three points by their lead terms
+                        let yy = sumL.length ? sumL[sumL.length - 1].y + lh * 0.28 + lh * 0.3 : y0;
+                        const pts = leads.slice(0, 3).map((b) => { const l = noteWrap({ k: "li", mark: b.mark, depth: b.depth, runs: [{ t: b.lead, b: true, lead: true }] }, room, fs)[0]; yy += lh * 1.08; l.y = yy - lh * 0.28; l.fz = fs; return l; });
+                        lines = sumL.concat(pts);
+                        const n = leads.length - pts.length;
+                        moreTxt = n > 0 ? n + " more point" + (n === 1 ? "" : "s") : "the details";
+                    } else {
+                        lines = all.slice(0, NOTE_FOLD);
+                        moreTxt = all.length - NOTE_FOLD + " more lines";
+                    }
+                }
+            }
             let h = (lines.length ? lines[lines.length - 1].y + lh * 0.28 : y) + NOTE_PAD;
-            const row = more ? { y: h + lh * 0.1, h: lh * 1.25 } : null;
-            if (row) h = row.y + row.h + NOTE_PAD * 0.5;
-            const out = { fs, lh, lines, more, row, h };
+            const row = more ? { y: h - NOTE_PAD * 0.3, h: lh * 1.3 } : null;
+            if (row) h = row.y + row.h + NOTE_PAD * 0.6;
+            const out = { fs, lh, lines, more, moreTxt, row, h, head, tag };
             if (noteCache.size > 300) noteCache.clear();
             noteCache.set(key, out);
             return out;
@@ -1304,42 +1381,105 @@
             const pad = s.w / 2 + (s.k === "arrow" ? Math.max(10, s.w * 3.2) : 0);
             return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
         };
+        // A small copy of a part's own icon (its illustrated icon, logo or line icon), size px square at x, y; arrows and
+        // groups get a simple mark of their own
+        const SVGNS0 = "http://www.w3.org/2000/svg";
+        function miniIcon(info, pt, x, y, size) {
+            const g = document.createElementNS(SVGNS0, "g");
+            g.setAttribute("class", "qd-ink-tagi");
+            g.setAttribute("transform", "translate(" + x.toFixed(1) + " " + y.toFixed(1) + ")");
+            const src = info && info.el, art = src && src.querySelector(".qd-ia"), logo = src && src.querySelector("rect.qd-lt + path"), line = src && src.querySelector(".qd-ig");
+            const put = (node, unit) => { const c = node.cloneNode(true); c.removeAttribute("id"); c.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id")); c.setAttribute("transform", "scale(" + (size / unit).toFixed(4) + ")"); g.appendChild(c); };
+            if (art) put(art, 64);
+            else if (logo) put(logo, 24);
+            else if (line) { const c = document.createElementNS(SVGNS0, "circle"); c.setAttribute("cx", size / 2); c.setAttribute("cy", size / 2); c.setAttribute("r", size / 2); c.setAttribute("class", "qd-ink-tagd"); g.appendChild(c); put(line, 24 / 0.72); line && g.lastChild.setAttribute("transform", "translate(" + (size * 0.14).toFixed(1) + " " + (size * 0.14).toFixed(1) + ") scale(" + (size * 0.72 / 24).toFixed(4) + ")"); }
+            else {
+                const p = document.createElementNS(SVGNS0, "path"), u = size;
+                p.setAttribute("class", "qd-ink-tagm");
+                p.setAttribute("d", /^Arrow/.test(pt) ? "M" + u * 0.12 + " " + u / 2 + "H" + u * 0.86 + "M" + u * 0.6 + " " + u * 0.26 + "L" + u * 0.88 + " " + u / 2 + "L" + u * 0.6 + " " + u * 0.74 : /^Group/.test(pt) ? "M" + u * 0.14 + " " + u * 0.2 + "h" + u * 0.72 + "v" + u * 0.6 + "h" + -u * 0.72 + "Z" : "M" + u / 2 + " " + u * 0.2 + "a" + u * 0.3 + " " + u * 0.3 + " 0 1 0 0.01 0");
+                g.appendChild(p);
+            }
+            return g;
+        }
+        // After a note is on the page: its tag fits its name, and each part named in it gets a soft pill in that part's
+        // colour behind the words (a tap on it lights the part up), measured from the text as drawn
+        function notePolish(g) {
+            if (!g || !g.classList || !g.classList.contains("qd-ink-n")) return;
+            try {
+                const tt = g.querySelector(".qd-ink-tagt"), pill = g.querySelector(".qd-ink-tagb");
+                if (tt && pill) { const w = tt.getComputedTextLength(); if (w > 0) pill.setAttribute("width", Math.min(+pill.getAttribute("data-max"), +tt.getAttribute("x") - +pill.getAttribute("x") + w + 11).toFixed(1)); }
+            } catch (e) { /* not laid out */ }
+            const lay = g.querySelector(".qd-ink-pills");
+            if (!lay) return;
+            g.querySelectorAll(".qd-ink-nt .qd-ink-ref").forEach((sp) => {
+                let b = null;
+                try { b = sp.getBBox(); } catch (e) { b = null; }
+                if (!b || !b.width) return;
+                const r = document.createElementNS(SVGNS0, "rect");
+                r.setAttribute("x", (b.x - 3).toFixed(1)); r.setAttribute("y", (b.y - 0.5).toFixed(1));
+                r.setAttribute("width", (b.width + 6).toFixed(1)); r.setAttribute("height", (b.height + 1).toFixed(1));
+                r.setAttribute("rx", "5");
+                r.setAttribute("class", "qd-ink-pill " + (sp.getAttribute("data-c") || ""));
+                lay.appendChild(r);
+                sp.classList.add("has-pill");
+            });
+        }
         function inkEl(s, refs) {
             if (s.k === "text" && s.bw) {
                 const g = document.createElementNS(SVGNS, "g"), a = inkPts(s.p)[0] || [0, 0], L = noteLayout(s, refs);
                 const el = (tag, attrs, cls) => { const e = document.createElementNS(SVGNS, tag); Object.keys(attrs).forEach((k) => e.setAttribute(k, attrs[k])); if (cls) e.setAttribute("class", cls); return e; };
-                g.setAttribute("class", "qd-ink-n" + (s.c === "fg" ? " qd-ink-n--fg" : ""));
+                const info = (pt) => (refs && refs.info && refs.info.get(pt)) || null;
+                const tagInfo = L.tag ? info(L.tag.pt) : null;
+                g.setAttribute("class", "qd-ink-n" + (s.c === "fg" ? " qd-ink-n--fg" : "") + (tagInfo && tagInfo.cls ? " qd-ink-n--pt " + tagInfo.cls : ""));
                 if (s.id) g.setAttribute("data-id", s.id);
                 // what Pick a part calls it: the note's own words, the same whatever the layout or Read more shows
                 g.setAttribute("data-qp", "My note on the diagram: " + String(s.tx || "").replace(/[*`#>]+/g, "").replace(/\s+/g, " ").trim().slice(0, 260));
                 if (s.c !== "fg") g.style.setProperty("--nc", s.c);
-                g.appendChild(el("rect", { x: a[0], y: a[1], width: s.bw, height: L.h.toFixed(1), rx: 10 }, "qd-ink-nb"));
-                g.appendChild(el("rect", { x: a[0] + 5, y: a[1] + 9, width: 3.5, height: Math.max(4, L.h - 18).toFixed(1), rx: 1.75 }, "qd-ink-nbar"));
+                g.appendChild(el("rect", { x: a[0], y: a[1], width: s.bw, height: L.h.toFixed(1), rx: 12 }, "qd-ink-nb"));
+                if (L.head) {
+                    // the part it is about: its icon and name in a pill of its colour; a tap lights the part up
+                    const hh = L.head.h, px = a[0] + NOTE_LEFT - 4, py = a[1] + L.head.y, isz = Math.round(hh * 0.66), tfs = L.fs * 0.86;
+                    const maxW = s.bw - (NOTE_LEFT - 4) - NOTE_PAD + 4, roomT = maxW - isz - 22;
+                    let name = L.tag.name;
+                    while (name.length > 6 && runW(name, { b: true }) * tfs > roomT) name = pClip0(name, name.length - 3);
+                    const tg = el("g", {}, "qd-ink-tag" + (tagInfo && tagInfo.cls ? " " + tagInfo.cls : ""));
+                    tg.appendChild(el("rect", { x: px.toFixed(1), y: py.toFixed(1), width: Math.min(maxW, isz + 22 + runW(name, { b: true }) * tfs).toFixed(1), height: hh, rx: (hh / 2).toFixed(1), "data-max": maxW.toFixed(1) }, "qd-ink-tagb"));
+                    tg.appendChild(miniIcon(tagInfo, L.tag.pt, px + 7, py + (hh - isz) / 2, isz));
+                    const tt = el("text", { x: (px + 7 + isz + 6).toFixed(1), y: (py + hh * 0.66).toFixed(1), "font-size": tfs.toFixed(1), "data-ref": L.tag.pt }, "qd-ink-tagt qd-ink-ref");
+                    tt.textContent = name;
+                    tg.appendChild(tt);
+                    g.appendChild(tg);
+                }
+                g.appendChild(el("g", {}, "qd-ink-pills"));
                 const t = el("text", { "font-size": L.fs }, "qd-ink-nt");
                 L.lines.forEach((l) => {
                     const y = (a[1] + l.y).toFixed(1), x = a[0] + NOTE_LEFT;
                     if (l.mark) { const m = el("tspan", { x: (x + l.mark.x).toFixed(1), y }, "qd-ink-nm"); m.textContent = l.mark.t; t.appendChild(m); }
                     l.runs.forEach((r, i) => {
-                        const cls = (l.k === "h" ? "qd-ink-nh" : "") + (l.k === "about" ? " qd-ink-nab" : "") + (r.b ? " qd-ink-nb6" : "") + (r.c ? " qd-ink-nc" : "") + (l.q ? " qd-ink-nq" : "");
-                        const fsz = l.k === "h" ? (L.fs * 1.04).toFixed(1) : l.k === "about" ? (L.fs * 0.88).toFixed(1) : "";
-                        const span = (first, txt, c2) => { const e = el("tspan", first ? { x: (x + l.x).toFixed(1), y } : {}, cls + (c2 || "")); if (fsz) e.setAttribute("font-size", fsz); e.textContent = txt; t.appendChild(e); return e; };
+                        const cls = (l.k === "h" ? "qd-ink-nh" : "") + (l.k === "sum" ? " qd-ink-sum" : "") + (r.lead ? " qd-ink-lead" : r.b ? " qd-ink-nb6" : "") + (r.c ? " qd-ink-nc" : "") + (l.q ? " qd-ink-nq" : "");
+                        const fsz = l.fz && Math.abs(l.fz - L.fs) > 0.05 ? l.fz.toFixed(1) : "";
+                        const span = (first, txt, c2) => { const e = el("tspan", first ? { x: (x + l.x).toFixed(1), y } : {}, (cls + (c2 || "")).trim()); if (fsz) e.setAttribute("font-size", fsz); e.textContent = txt; t.appendChild(e); return e; };
                         if (r.ref) {
-                            // a part's name: a tspan of its own (its leading space apart, so the underline starts at the word),
+                            // a part's name: a tspan of its own (its leading space apart, so its pill starts at the word),
                             // which a tap or a pointer over it lights up on the diagram
-                            const lead = (/^\s+/.exec(r.t) || [""])[0];
+                            const lead = (/^\s+/.exec(r.t) || [""])[0], ri = info(r.ref);
                             if (lead) span(!i, lead);
-                            span(!i && !lead, r.t.slice(lead.length) || " ", " qd-ink-ref").setAttribute("data-ref", r.ref);
-                        } else span(!i, r.t || " ");
+                            const rc = ri && ri.cls ? ri.cls : "qd-ink-ref--plain";
+                            const e = span(!i && !lead, r.t.slice(lead.length) || " ", " qd-ink-ref " + rc);
+                            e.setAttribute("data-ref", r.ref);
+                            e.setAttribute("data-c", rc);
+                        } else span(!i, r.t || " ");
                     });
-                    if (!l.runs.length) { const sp = el("tspan", { x: (x + l.x).toFixed(1), y }); sp.textContent = " "; t.appendChild(sp); }
+                    if (!l.runs.length) { const sp = el("tspan", { x: (x + l.x).toFixed(1), y }); sp.textContent = " "; t.appendChild(sp); }
                 });
                 g.appendChild(t);
                 if (L.row) {
                     // Read more / Show less: a button on the card (a tap toggles it; it is never saved)
                     const r = el("g", { role: "button", tabindex: "0", "data-note": s.id || "", "aria-label": L.more > 0 ? "Read the whole note" : "Show less of the note" }, "qd-ink-more");
-                    r.appendChild(el("rect", { x: a[0] + 8, y: (a[1] + L.row.y).toFixed(1), width: s.bw - 16, height: L.row.h.toFixed(1), rx: 7 }, "qd-ink-moreb"));
-                    const mt = el("text", { x: a[0] + NOTE_LEFT, y: (a[1] + L.row.y + L.row.h * 0.68).toFixed(1), "font-size": (L.fs * 0.92).toFixed(1) }, "qd-ink-moret");
-                    mt.textContent = L.more > 0 ? "Read more  ▾   " + L.more + " more line" + (L.more === 1 ? "" : "s") : "Show less  ▴";
+                    r.appendChild(el("line", { x1: a[0] + 12, x2: a[0] + s.bw - 12, y1: (a[1] + L.row.y).toFixed(1), y2: (a[1] + L.row.y).toFixed(1) }, "qd-ink-morel"));
+                    r.appendChild(el("rect", { x: a[0] + 4, y: (a[1] + L.row.y).toFixed(1), width: s.bw - 8, height: L.row.h.toFixed(1), rx: 8 }, "qd-ink-moreb"));
+                    const mt = el("text", { x: a[0] + NOTE_LEFT, y: (a[1] + L.row.y + L.row.h * 0.64).toFixed(1), "font-size": (L.fs * 0.9).toFixed(1) }, "qd-ink-moret");
+                    mt.textContent = L.more > 0 ? "Read more ▾  ·  " + L.moreTxt : "Show less ▴";
                     r.appendChild(mt);
                     g.appendChild(r);
                 }
@@ -1414,13 +1554,13 @@
         };
         // One per diagram: its strokes, the svgs that show them, undo and redo, and the pen's handlers
         function diagramInk(pid, n) {
-            let all = [], ready = false, pending = 0, failed = false, busy = 0, note = 0;
+            let all = [], ready = false, pending = 0, failed = false, busy = 0, note = 0, chatN = {}; // chatN: answers in each part's chat ({line: n}), for the markers
             const views = new Set(), undo = [], redo = [], changed = new Set();
             // Comments on parts (k "cm") ride in the same saved list but are never drawn, erased, moved or cleared as ink
             const live = () => all.filter((s) => !s.del && s.k !== "cm");
             const cms = () => all.filter((s) => !s.del && s.k === "cm");
             const layer = (svg) => { let g = svg.querySelector(":scope > g.qd-inkg"); if (!g) { g = document.createElementNS(SVGNS, "g"); g.setAttribute("class", "qd-inkg"); svg.appendChild(g); } return g; };
-            const paint = (svg) => { const g = layer(svg), refs = noteRefs(svg); [...g.children].forEach((c) => { if (!c.classList.contains("qd-ink-ring") && !c.classList.contains("is-live")) c.remove(); }); const ring = g.querySelector(".qd-ink-ring, .is-live"); live().forEach((s) => g.insertBefore(inkEl(s, refs), ring)); noteLinks(svg, g, live()); fitBox(svg, live()); cmMarks(svg, cms()); };
+            const paint = (svg) => { const g = layer(svg), refs = noteRefs(svg); [...g.children].forEach((c) => { if (!c.classList.contains("qd-ink-ring") && !c.classList.contains("is-live")) c.remove(); }); const ring = g.querySelector(".qd-ink-ring, .is-live"); const ls = live(); ls.filter((s) => !noteOpen.has(s.id)).concat(ls.filter((s) => noteOpen.has(s.id))).forEach((s) => { /* a note opened with Read more sits on top of its neighbours */ const e = inkEl(s, refs); g.insertBefore(e, ring); notePolish(e); }); noteLinks(svg, g, live()); fitBox(svg, live()); cmMarks(svg, cms(), chatN); };
             // Listeners (the tools and the count) hear about a change once per moment, not once per pointer move
             const tell = () => { if (note) return; note = 1; Promise.resolve().then(() => { note = 0; changed.forEach((f) => f()); }); };
             const paintAll = () => { views.forEach(paint); tell(); };
@@ -1451,7 +1591,7 @@
                 // "saved", "saving", "error", or "local" in a preview that keeps nothing
                 saved: () => (!api ? "local" : failed ? "error" : pending ? "saving" : "saved"),
                 onChange: (f) => { changed.add(f); return () => changed.delete(f); },
-                show: (svg) => { views.add(svg); paint(svg); const off = refHover(svg); return () => { views.delete(svg); off(); }; },
+                show: (svg) => { views.add(svg); paint(svg); if (!svg.isConnected) requestAnimationFrame(() => { if (views.has(svg)) paint(svg); }); /* pills and tag widths need it laid out */ const off = refHover(svg); return () => { views.delete(svg); off(); }; },
                 refresh: () => paintAll(),
                 // Read more / Show less on a long note: only how it shows here, so nothing is saved and Undo skips it
                 toggleNote: (id) => { if (!id || !live().some((x) => x.id === id && x.bw)) return false; if (noteOpen.has(id)) noteOpen.delete(id); else noteOpen.add(id); paintAll(); return noteOpen.has(id); },
@@ -1461,6 +1601,9 @@
                 // Comments on one part of the diagram (pt: its line from partLine). Not part of the drawing's Undo: each has
                 // its own Edit and Delete in the part's sheet
                 comments: () => cms().slice().sort((a, b) => a.ct - b.ct || a.t - b.t),
+                // How many answers each part's chat holds (components.js reads the page's chats): markers and cards show them
+                chats: () => chatN,
+                setChats: (o) => { const nx = o && typeof o === "object" ? o : {}; if (JSON.stringify(nx) === JSON.stringify(chatN)) return; chatN = nx; views.forEach(paint); tell(); },
                 ready: () => ready,
                 addComment: (pt, tx, c, by) => {
                     const words = String(tx || "").trim().slice(0, 12000), part = String(pt || "").trim().slice(0, 300);
@@ -1480,10 +1623,13 @@
                     const words = String(tx || "").trim().slice(0, NOTE_MAX);
                     if (!svg || !words || !ready) return false;
                     const vb = vbOf(svg), w = 2.5;
-                    let bw = Math.max(120, Math.min(320, vb.w - 24));
+                    const part0 = pt ? String(pt).slice(0, 300) : "";
+                    // notes already about this part: the new one joins them, in a column of the same width
+                    const sibs = part0 ? live().filter((x) => x.k === "text" && x.bw && x.pt === part0) : [];
+                    let bw = sibs.length ? sibs[sibs.length - 1].bw : Math.max(120, Math.min(320, vb.w - 24));
                     const probe = (b) => noteH({ tx: words, bw: b, w, pt: pt ? String(pt).slice(0, 300) : "" });
                     const wMax = Math.max(bw, Math.min(vb.w - 24, 520)); // folded notes stay a readable column, never a banner across the diagram
-                    while (bw < wMax && probe(bw) > vb.h * 0.7) bw = Math.min(wMax, bw + 60); // a long note gets wider before it gets taller
+                    while (!sibs.length && bw < wMax && probe(bw) > vb.h * 0.7) bw = Math.min(wMax, bw + 60); // a long note gets wider before it gets taller
                     const nh = probe(bw);
                     const boxes = [];
                     svg.querySelectorAll("g.qd-n, .qd-grp, rect.qd-elb, text.qd-et, rect.qd-glb, text.qd-gl, text.qd-note").forEach((el) => { try { const r = el.getBBox(); if (r.width && r.height) boxes.push([r.x, r.y, r.x + r.width, r.y + r.height, el.matches(".qd-grp") ? 0.15 : 1]); } catch (x) { /* not drawn */ } });
@@ -1502,6 +1648,16 @@
                         const o = score(x, y);
                         if (!best || o.sc < best.sc - 1) best = { x, y, sc: o.sc, cv: o.cv };
                     }
+                    // Beside its part's other notes: under the lowest of them, or next to one, when that covers almost nothing
+                    sibs.forEach((x) => {
+                        const b = inkBox(x);
+                        [[b[0], b[3] + 12], [b[2] + 12, b[1]], [b[0] - bw - 12, b[1]]].forEach(([cx, cy]) => {
+                            const cv = cover(cx, cy);
+                            if (cv > bw * nh * 0.03) return;
+                            const sc = cv * 6 + gap(cx, cy) * nh * 0.25 + (outside(cx, cy) ? bw * nh * 0.04 : 0) - bw * nh * 0.2;
+                            if (!best || sc < best.sc) best = { x: cx, y: cy, sc, cv };
+                        });
+                    });
                     // Nowhere free inside: under the diagram, where it covers nothing (the diagram grows to hold it)
                     if (!best || best.cv > bw * nh * 0.08) { let bot = vb.y + vb.h; live().forEach((x) => { if (x.k === "text" && x.bw) bot = Math.max(bot, inkBox(x)[3]); }); best = { x: vb.x + 8, y: Math.min(vb.y + vb.h + INK_GROW - nh, bot + 10) }; }
                     const s = { id: inkUid(), t: Date.now(), c: c || "fg", w, k: "text", tx: words, bw: Math.round(bw), p: inkFmt([[best.x, best.y]]) };
@@ -1799,11 +1955,11 @@
         const partName = (pt) => String(pt).replace(/^(Box|Arrow labelled|Arrow|Group|Note|My note on the diagram):\s*/, "");
         // The part under a tap: what was touched, or the nearest box, label or arrow within a finger's width. A group only
         // when nothing closer was meant, because its area lies behind everything in it
-        function partAt(svg, e) {
+        function partAt(svg, e, near) {
             const own = (el) => el && svg.contains(el) && partLine(el) ? el : null;
             let hit = own(e.target && e.target.closest ? e.target.closest(PART_SEL) : null);
             if (hit && !hit.matches("g.qd-grp")) return hit;
-            let best = null, bd = 26;
+            let best = null, bd = near || 26;
             const m = svg.getScreenCTM && svg.getScreenCTM();
             svg.querySelectorAll("g.qd-n, g.qd-lab, g.qd-e, g.qd-nt, g.qd-ink-n").forEach((el) => {
                 if (!partLine(el)) return;
@@ -1850,7 +2006,8 @@
                 const ex = cl(px, nb[0], nb[2]), ey = cl(py, nb[1], nb[3]);
                 if (Math.hypot(px - ex, py - ey) < 6) return;
                 const ln = document.createElementNS(SVGNS, "g");
-                ln.setAttribute("class", "qd-ink-link" + (s.c === "fg" ? " qd-ink-link--fg" : ""));
+                const inf = (noteRefs(svg) || {}).info, pc = inf && inf.get(s.pt) ? inf.get(s.pt).cls : "";
+                ln.setAttribute("class", "qd-ink-link" + (s.c === "fg" ? " qd-ink-link--fg" : "") + (pc ? " qd-ink-link--pt " + pc : ""));
                 ln.setAttribute("data-for", s.id || "");
                 if (s.c !== "fg") ln.style.setProperty("--nc", s.c);
                 const pa = document.createElementNS(SVGNS, "path");
@@ -1903,11 +2060,15 @@
             return () => { svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerleave", leave); if (raf) cancelAnimationFrame(raf); off(); };
         }
         // A small round marker with the number of comments at the top right of each part that has some
-        function cmMarks(svg, list) {
+        // A part with comments or a chat gets a marker (the count of both), and the part itself opens its card on a tap
+        function cmMarks(svg, list, chats) {
             svg.querySelectorAll(":scope > g.qd-cmks").forEach((g) => g.remove());
-            if (!list.length) return;
-            const by = new Map();
-            list.forEach((c) => by.set(c.pt, (by.get(c.pt) || 0) + 1));
+            svg.querySelectorAll(".qd-has").forEach((el) => el.classList.remove("qd-has"));
+            const by = new Map(), cn = new Map(), an = new Map();
+            list.forEach((c) => { by.set(c.pt, (by.get(c.pt) || 0) + 1); cn.set(c.pt, (cn.get(c.pt) || 0) + 1); });
+            Object.keys(chats || {}).forEach((pt) => { const k = +chats[pt] || 0; if (k > 0) { by.set(pt, (by.get(pt) || 0) + k); an.set(pt, k); } });
+            if (!by.size) return;
+            svg.querySelectorAll(PART_SEL).forEach((el) => { if (!el.matches(".qd-ink-n") && by.has(partLine(el))) el.classList.add("qd-has"); });
             const g = document.createElementNS(SVGNS, "g");
             g.setAttribute("class", "qd-cmks");
             by.forEach((n, pt) => {
@@ -1926,8 +2087,10 @@
                 mk.setAttribute("data-pt", pt);
                 mk.setAttribute("role", "button");
                 mk.setAttribute("tabindex", "0");
-                mk.setAttribute("aria-label", n + (n === 1 ? " comment on " : " comments on ") + (pt === WHOLE ? "the whole diagram" : partName(pt)));
+                const nc = cn.get(pt) || 0, na = an.get(pt) || 0;
+                mk.setAttribute("aria-label", [nc ? nc + (nc === 1 ? " comment" : " comments") : "", na ? na + (na === 1 ? " answer in its chat" : " answers in its chat") : ""].filter(Boolean).join(" and ") + " on " + (pt === WHOLE ? "the whole diagram" : partName(pt)));
                 if (pt === WHOLE) mk.classList.add("qd-cmk--all");
+                if (!nc) mk.classList.add("qd-cmk--chat"); // only a chat: drawn in outline
                 mk.setAttribute("transform", "translate(" + Math.round(x) + " " + Math.round(y) + ")");
                 const c = document.createElementNS(SVGNS, "circle");
                 c.setAttribute("r", "12");
@@ -1942,16 +2105,25 @@
             svg.appendChild(g);
         }
 
+        // A tap on a part that has comments or a chat opens its card (no need to pick it first); near: how close counts, in px
+        const hasCard = (fig, pt) => { const ink = fig.__ink; return !!(ink && pt && ((ink.chats()[pt] || 0) > 0 || ink.comments().some((c) => c.pt === pt))); };
+        const cardAt = (fig, svg, e) => { const el = partAt(svg, e, 12), pt = el && !el.matches(".qd-ink-n") ? partLine(el) : ""; return pt && hasCard(fig, pt) ? pt : ""; };
         let sheet = null;
         const AI_INK = { 1: "#f59e0b", 2: "#16a34a", 3: "#3b82f6", 4: "#db2777", 5: "#8b5cf6" }; // Ask AI's five colours
         const CM_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
         const cmColour = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : "var(--accent)");
         const cmDay = (t) => { const d = new Date(t || Date.now()); return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
-        // A part's card: a small window right beside the part (on the diagram, in full screen too), with quick asks, its
-        // comments (a short preview that opens to read in full, Copy, Edit, Ask more, Delete) and a box to write one.
-        // Under 600px wide it is a sheet from the bottom and the part is moved into view above it. With no part it lists
-        // every comment on the diagram. It follows the part when the page scrolls, the view pans or zooms, or the screen turns
-        function partSheet(fig, pt, reg) {
+        // A part's card: a small window right beside the part (on the diagram, in full screen too), with two tabs. Comments
+        // shows every comment on the part in full (Copy, Ask more, Edit, Delete, and a box to write one). Chat shows the
+        // questions and answers saved in the part's own chat, each answer with Save as comment, Copy and Ask about this,
+        // plus quick asks and Continue in chat. Under 600px wide it is a sheet from the bottom and the part is moved into
+        // view above it. With no part it lists every comment on the diagram. It follows the part when the page scrolls,
+        // the view pans or zooms, or the screen turns. want: "comments" or "chat" to open on that tab
+        let lastUp = { x: -99, y: -99, t: 0 };
+        document.addEventListener("pointerup", (e) => { lastUp = { x: e.clientX, y: e.clientY, t: Date.now() }; }, true);
+        const cmNorm = (t) => String(t || "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 12000);
+        const mdInto = (el, t) => { if (window.__mdRender) { try { window.__mdRender(el, t); return; } catch (e) { /* plain text below */ } } el.textContent = t; };
+        function partSheet(fig, pt, reg, want) {
             const ink = fig.__ink;
             if (!ink) return;
             if (sheet) sheet.close();
@@ -1965,19 +2137,30 @@
             });
             mark(true);
             const title = ((fig.querySelector(".qd-cap span") || {}).textContent || "Diagram").trim();
-            const open = new Set(); // comments opened to read in full
             let editing = "", colour = 3, writing = false, draft = "", moved = null, side = "";
             const kind = pt === WHOLE ? "Diagram" : pt ? partKind(pt) : "";
+            const what = pt === WHOLE ? "diagram" : (kind || "part").toLowerCase();
+            // The part's chat, read when the card opens and again whenever the page's chats change
+            const canChat = !!(pt && reg && reg.chat);
+            let chat = null, chatBad = false, chatAsk = 0, toEnd = false;
+            const myCms = () => ink.comments().filter((c) => !pt || c.pt === pt);
+            const nAns = () => (chat ? chat.filter((m) => m.r === "a").length : +(ink.chats()[pt] || 0));
+            let tab = !canChat ? "comments" : want === "chat" || want === "comments" ? want : myCms().length ? "comments" : "chat"; // comments first; a part with none opens on its chat and quick asks
             const box = h("section", { class: "qd-ps qd-pop", role: "dialog", "aria-label": pt ? "About " + partName(pt) : "Comments on " + title });
             box.__qd = { fig, pt: pt || "" }; // asking about words picked in here stays in this part's chat (components.js)
             const tip = h("span", { class: "qd-pop__tip", "aria-hidden": "true" });
-            const body = h("div", { class: "qd-ps__body" });
+            const body = h("div", { class: "qd-ps__body", role: canChat ? "tabpanel" : null });
+            const foot = h("footer", { class: "qd-ps__foot", hidden: true });
+            const tabs = canChat ? h("div", { class: "qd-ps__tabs", role: "tablist", "aria-label": "Show" }) : null;
             const head = h("header", { class: "qd-ps__head" },
                 h("div", { class: "qd-ps__tt" },
                     h("p", { class: "qd-ps__k", text: pt ? kind + " · " + title : "All comments · " + title }),
                     h("h2", { class: "qd-ps__t", text: pt === WHOLE ? "The whole diagram" : pt ? partName(pt) : "Comments on this diagram" })),
                 h("button", { type: "button", class: "qd-ps__x", "aria-label": "Close", title: "Close (Esc)", onclick: () => close() }, "×"));
-            add(box, [tip, h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, body]);
+            add(box, [tip, h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, tabs, body, foot]);
+            // the click that follows the tap which opened the card can land on it (the card may open where the finger was): ignored
+            const born = Date.now(), up0 = lastUp;
+            box.addEventListener("click", (e) => { if (Date.now() - born < 700 && born - up0.t < 1000 && Math.hypot(e.clientX - up0.x, e.clientY - up0.y) < 14) { e.preventDefault(); e.stopPropagation(); } }, true);
             const anchorRect = () => {
                 const g = curSvg();
                 if (!g) return null;
@@ -1986,64 +2169,137 @@
                 return r.width || r.height ? r : null;
             };
             const askRect = () => { const r = anchorRect(); return r || fig.getBoundingClientRect(); };
-            const draw = () => {
-                const list = ink.comments().filter((c) => !pt || c.pt === pt);
-                const top = body.scrollTop;
-                body.textContent = "";
-                if (pt) {
-                    // Quick asks: each opens this part's chat and sends at once; the whole diagram and the question go too
-                    const tasks = pt !== WHOLE && reg && reg.partTasks ? reg.partTasks() : [];
-                    const chips = h("div", { class: "qd-ps__chips" }, tasks.map(([k, label]) => h("button", { type: "button", class: "qd-ps__chip", onclick: () => ask(k) }, label)),
-                        h("button", { type: "button", class: "qd-ps__chip qd-ps__chip--own", title: "This " + (kind || "part").toLowerCase() + "'s chat: your saved questions and answers, and a box to ask", onclick: () => ask("") }, "Open chat"));
-                    add(body, reg ? chips : h("p", { class: "qd-ps__none", text: "Unlock the library to ask the AI." }));
+            const setTab = (t) => { if (t === tab) return; tab = t; writing = false; editing = ""; body.scrollTop = 0; toEnd = t === "chat"; draw(); const b = tabs && tabs.querySelector('[aria-selected="true"]'); if (b) b.focus({ preventScroll: true }); };
+            const drawTabs = () => {
+                if (!tabs) return;
+                tabs.textContent = "";
+                [["comments", "Comments", myCms().length], ["chat", "Chat", nAns()]].forEach(([k, label, n]) => {
+                    const on = tab === k;
+                    tabs.appendChild(h("button", { type: "button", role: "tab", class: "qd-ps__tab", "aria-selected": String(on), tabindex: on ? "0" : "-1", "data-tab": k, onclick: () => setTab(k) },
+                        h("span", { text: label }), h("span", { class: "qd-ps__n" + (n ? "" : " is-zero"), text: String(n), "aria-label": n + (k === "chat" ? (n === 1 ? " answer" : " answers") : n === 1 ? " comment" : " comments") })));
+                });
+            };
+            if (tabs) tabs.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); setTab(tab === "chat" ? "comments" : "chat"); } });
+            // One comment, in full, with its actions (or its edit box)
+            const cmCard = (c) => {
+                const card = h("article", { class: "qd-cm", style: "--cm-c:" + cmColour(c.c), "data-pt": c.pt });
+                if (editing === c.id) {
+                    const ta = h("textarea", { class: "qd-cm__ta", rows: "6", maxlength: "12000", "aria-label": "Edit comment" });
+                    ta.value = c.tx;
+                    add(card, [ta, h("div", { class: "qd-cm__row" },
+                        h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (ink.editComment(c.id, ta.value)) { editing = ""; toast("Comment saved"); } else toast("A comment can't be empty"); } }, "Save"),
+                        h("button", { type: "button", class: "qd-ps__btn", onclick: () => { editing = ""; draw(); } }, "Cancel"))]);
+                    setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { /* gone */ } }, 0);
+                    return card;
                 }
-                add(body, h("p", { class: "qd-ps__h", text: list.length ? (list.length === 1 ? "1 comment" : list.length + " comments") : "Comments" }));
-                if (!list.length) body.appendChild(h("p", { class: "qd-ps__none", text: pt ? "None yet. Save an answer from its chat with Save as comment, or write your own." : "No comments on this diagram yet. Tap Pick a part, then a box or arrow, to add one." }));
-                let lastPt = "";
-                list.forEach((c) => {
-                    if (!pt && c.pt !== lastPt) { lastPt = c.pt; body.appendChild(h("button", { type: "button", class: "qd-ps__part", title: "Open this part", onclick: () => partSheet(fig, c.pt, reg) }, h("span", { text: c.pt === WHOLE ? "Diagram" : partKind(c.pt) }), " " + (c.pt === WHOLE ? "The whole diagram" : partName(c.pt)) + (c.pt === WHOLE || partEl(curSvg(), c.pt) ? "" : " (not on the diagram now)"))); }
-                    const card = h("article", { class: "qd-cm" + (open.has(c.id) ? " is-open" : ""), style: "--cm-c:" + cmColour(c.c), "data-pt": c.pt });
-                    if (editing === c.id) {
-                        const ta = h("textarea", { class: "qd-cm__ta", rows: "6", maxlength: "12000", "aria-label": "Edit comment" });
-                        ta.value = c.tx;
-                        add(card, [ta, h("div", { class: "qd-cm__row" },
-                            h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (ink.editComment(c.id, ta.value)) { editing = ""; toast("Comment saved"); } else toast("A comment can't be empty"); } }, "Save"),
-                            h("button", { type: "button", class: "qd-ps__btn", onclick: () => { editing = ""; draw(); } }, "Cancel"))]);
-                        body.appendChild(card);
-                        setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { /* gone */ } }, 0);
-                        return;
-                    }
-                    const txt = h("div", { class: "qd-cm__b prose" });
-                    if (window.__mdRender) { try { window.__mdRender(txt, c.tx); } catch (e) { txt.textContent = c.tx; } } else txt.textContent = c.tx;
-                    const long = c.tx.length > 260 || c.tx.split("\n").length > 4;
-                    const more = long ? h("button", { type: "button", class: "qd-cm__more", "aria-expanded": String(open.has(c.id)), onclick: () => { open.has(c.id) ? open.delete(c.id) : open.add(c.id); draw(); } }, open.has(c.id) ? "Show less" : "Read more") : null;
-                    if (!long) card.classList.add("is-open");
-                    add(card, [txt, h("div", { class: "qd-cm__row" },
-                        h("span", { class: "qd-cm__by", text: (c.by || "My note") + " · " + cmDay(c.ct || c.t) }),
-                        more,
+                const txt = h("div", { class: "qd-cm__b prose" });
+                mdInto(txt, c.tx);
+                add(card, [txt, h("div", { class: "qd-cm__row" },
+                    h("span", { class: "qd-cm__by", text: (c.by || "My note") + " · " + cmDay(c.ct || c.t) }),
+                    h("span", { class: "qd-cm__acts" },
                         h("button", { type: "button", class: "qd-cm__act", onclick: (e) => copyText(c.tx, e.currentTarget) }, "Copy"),
                         reg ? h("button", { type: "button", class: "qd-cm__act", title: "Ask a follow-up about this comment in the part's chat", onclick: () => ask("", c.tx, c.pt) }, "Ask more") : null,
                         h("button", { type: "button", class: "qd-cm__act", onclick: () => { editing = c.id; draw(); } }, "Edit"),
-                        h("button", { type: "button", class: "qd-cm__act qd-cm__act--del", onclick: () => { if (window.confirm("Delete this comment?")) { ink.delComment(c.id); toast("Comment deleted"); } } }, "Delete"))]);
-                    body.appendChild(card);
+                        h("button", { type: "button", class: "qd-cm__act qd-cm__act--del", onclick: () => { if (window.confirm("Delete this comment?")) { ink.delComment(c.id); toast("Comment deleted"); } } }, "Delete")))]);
+                return card;
+            };
+            const drawComments = () => {
+                const list = myCms();
+                if (!list.length) body.appendChild(h("p", { class: "qd-ps__none", text: pt ? (canChat ? "No comments yet. Keep an answer from the Chat tab with Save as comment, or write your own." : "No comments yet. Write your own below.") : "No comments on this diagram yet. Tap Pick a part, then a box or arrow, to add one." }));
+                // Every comment, under the part it is on; a part's chat is one tap away from its name
+                const chats = ink.chats(), partHead = (p, on) => {
+                    const n = +(chats[p] || 0);
+                    return h("div", { class: "qd-ps__ph" },
+                        h("button", { type: "button", class: "qd-ps__part", title: "Open this part's card", onclick: () => partSheet(fig, p, reg, on) }, h("span", { text: p === WHOLE ? "Diagram" : partKind(p) }), " " + (p === WHOLE ? "The whole diagram" : partName(p)) + (p === WHOLE || partEl(curSvg(), p) ? "" : " (not on the diagram now)")),
+                        n && reg ? h("button", { type: "button", class: "qd-ps__chatn", title: "Its saved chat", onclick: () => partSheet(fig, p, reg, "chat") }, "Chat · " + n) : null);
+                };
+                let lastPt = "";
+                list.forEach((c) => {
+                    if (!pt && c.pt !== lastPt) { lastPt = c.pt; body.appendChild(partHead(c.pt, "comments")); }
+                    body.appendChild(cmCard(c));
                 });
-                if (pt) {
-                    // Your own comment, in one of Ask AI's colours: a button until you want to write, so the card stays short
-                    if (!writing) body.appendChild(h("button", { type: "button", class: "qd-ps__write", onclick: () => { writing = true; draw(); } }, "+ Write a comment"));
-                    else {
-                        const ta = h("textarea", { class: "qd-cm__ta", rows: "3", maxlength: "12000", placeholder: "Write a comment on this " + (kind || "part").toLowerCase() + ". Markdown works", "aria-label": "New comment" });
-                        ta.value = draft;
-                        ta.addEventListener("input", () => { draft = ta.value; });
-                        const dots = h("div", { class: "qd-ps__dots", role: "radiogroup", "aria-label": "Colour" }, CM_NAMES.map((n, i) => h("button", { type: "button", role: "radio", class: "qd-ps__dot", style: "--cm-c:" + AI_INK[i + 1], "aria-checked": String(colour === i + 1), "aria-label": n, title: n, onclick: () => { colour = i + 1; dots.querySelectorAll(".qd-ps__dot").forEach((d, j) => d.setAttribute("aria-checked", String(j === i))); } })));
-                        add(body, h("div", { class: "qd-ps__new" }, ta, h("div", { class: "qd-cm__row" }, dots,
-                            h("button", { type: "button", class: "qd-ps__btn", onclick: () => { writing = false; draft = ""; draw(); } }, "Cancel"),
-                            h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (!ta.value.trim()) return toast("Write something first"); if (ink.addComment(pt, ta.value, AI_INK[colour], "My note")) { writing = false; draft = ""; toast("Comment saved"); } else toast("Comments load in a moment. Try again"); } }, "Add"))));
-                        setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { /* gone */ } }, 0);
-                    }
+                if (!pt) {
+                    const only = Object.keys(chats).filter((p) => +chats[p] > 0 && !list.some((c) => c.pt === p));
+                    if (only.length && reg) { body.appendChild(h("p", { class: "qd-ps__h", text: "Parts with only a chat" })); only.forEach((p) => body.appendChild(partHead(p, "chat"))); }
+                    return;
                 }
-                body.scrollTop = top;
+                // Your own comment, in one of Ask AI's colours: a button until you want to write, so the card stays short
+                if (!writing) { body.appendChild(h("button", { type: "button", class: "qd-ps__write", onclick: () => { writing = true; draw(); } }, "+ Write a comment")); return; }
+                const ta = h("textarea", { class: "qd-cm__ta", rows: "3", maxlength: "12000", placeholder: "Write a comment on this " + what + ". Markdown works", "aria-label": "New comment" });
+                ta.value = draft;
+                ta.addEventListener("input", () => { draft = ta.value; });
+                const dots = h("div", { class: "qd-ps__dots", role: "radiogroup", "aria-label": "Colour" }, CM_NAMES.map((n, i) => h("button", { type: "button", role: "radio", class: "qd-ps__dot", style: "--cm-c:" + AI_INK[i + 1], "aria-checked": String(colour === i + 1), "aria-label": n, title: n, onclick: () => { colour = i + 1; dots.querySelectorAll(".qd-ps__dot").forEach((d, j) => d.setAttribute("aria-checked", String(j === i))); } })));
+                add(body, h("div", { class: "qd-ps__new" }, ta, h("div", { class: "qd-cm__row" }, dots,
+                    h("button", { type: "button", class: "qd-ps__btn", onclick: () => { writing = false; draft = ""; draw(); } }, "Cancel"),
+                    h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main", onclick: () => { if (!ta.value.trim()) return toast("Write something first"); if (ink.addComment(pt, ta.value, AI_INK[colour], "My note")) { writing = false; draft = ""; toast("Comment saved"); } else toast("Comments load in a moment. Try again"); } }, "Add"))));
+                setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { /* gone */ } }, 0);
+            };
+            // The part's chat as a conversation: your questions on the right, the answers in full under them
+            const drawChat = () => {
+                const tasks = pt !== WHOLE && reg.partTasks ? reg.partTasks() : [];
+                if (tasks.length) add(body, h("div", { class: "qd-ps__chips", role: "group", "aria-label": "Quick asks" }, h("span", { class: "qd-ps__ql", text: "Quick ask" }), tasks.map(([k, label]) => h("button", { type: "button", class: "qd-ps__chip", onclick: () => ask(k) }, label))));
+                if (!chat) body.appendChild(h("p", { class: "qd-ps__none", text: chatBad ? "This chat can't be read right now. Continue in chat opens it." : "Loading the chat…" }));
+                else if (!chat.length) body.appendChild(h("p", { class: "qd-ps__none", text: "No questions about this " + what + " yet. " + (tasks.length ? "Tap a quick ask, or ask your own in its chat." : "Ask your own in its chat.") }));
+                else {
+                    const saved = new Set(ink.comments().filter((c) => c.pt === pt).map((c) => cmNorm(c.tx)));
+                    const log = h("div", { class: "qd-ch", role: "log", "aria-label": "Saved chat about this " + what });
+                    chat.forEach((m) => {
+                        if (m.r === "q") {
+                            log.appendChild(h("div", { class: "qd-ch__q" + (m.task ? " qd-ch__q--task" : "") },
+                                m.quote ? h("p", { class: "qd-ch__quote", text: m.quote }) : null,
+                                h("p", { class: "qd-ch__qt", text: m.t || (m.quote ? "About these words" : "Asked as is") }),
+                                h("span", { class: "qd-ch__when", text: cmDay(m.ts) })));
+                            return;
+                        }
+                        const b = h("div", { class: "qd-ch__b prose" });
+                        mdInto(b, m.t);
+                        const has = saved.has(cmNorm(m.t));
+                        log.appendChild(h("article", { class: "qd-ch__a" }, b, h("div", { class: "qd-cm__row" },
+                            h("span", { class: "qd-cm__by", text: (m.by || "AI") + " · " + cmDay(m.ts) }),
+                            h("span", { class: "qd-cm__acts" },
+                                h("button", { type: "button", class: "qd-cm__act qd-cm__act--keep" + (has ? " is-done" : ""), disabled: has, title: has ? "Already a comment on this " + what : "Keep this answer as a comment on this " + what, onclick: () => { if (ink.addComment(pt, cmNorm(m.t), AI_INK[3], m.by || "AI answer")) toast("Saved as a comment. It's in the Comments tab"); else toast("Comments load in a moment. Try again"); } }, has ? "Saved ✓" : "Save as comment"),
+                                h("button", { type: "button", class: "qd-cm__act", onclick: (e) => copyText(m.t, e.currentTarget) }, "Copy"),
+                                h("button", { type: "button", class: "qd-cm__act", title: "Ask a follow-up about this answer", onclick: () => ask("", m.t) }, "Ask about this")))));
+                    });
+                    body.appendChild(log);
+                }
+            };
+            const drawFoot = () => {
+                foot.textContent = "";
+                foot.hidden = !(canChat && tab === "chat");
+                if (foot.hidden) return;
+                add(foot, h("button", { type: "button", class: "qd-ps__btn qd-ps__btn--main qd-ps__go", onclick: () => ask("") }, chat && chat.length ? "Continue in chat" : "Ask in chat"));
+            };
+            const draw = () => {
+                const top = body.scrollTop;
+                body.textContent = "";
+                drawTabs();
+                if (tabs) body.setAttribute("aria-label", tab === "chat" ? "Chat" : "Comments");
+                if (pt && !reg && !canChat) body.appendChild(h("p", { class: "qd-ps__none", text: "Unlock the library to ask the AI." }));
+                if (tab === "chat") drawChat(); else drawComments();
+                drawFoot();
+                box.setAttribute("data-tab", tab);
+                if (toEnd && chat && chat.length) {
+                    // the newest question at the top, so its answer reads from the start
+                    toEnd = false;
+                    const qs = body.querySelectorAll(".qd-ch__q"), q = qs[qs.length - 1];
+                    body.scrollTop = q ? Math.max(0, body.scrollTop + q.getBoundingClientRect().top - body.getBoundingClientRect().top - 8) : body.scrollHeight;
+                } else body.scrollTop = top;
                 place();
             };
+            const loadChat = () => {
+                if (!canChat) return;
+                const n = ++chatAsk;
+                reg.chat(pt).then((m) => {
+                    if (n !== chatAsk || !box.isConnected) return;
+                    const was = chat ? chat.length : -1, first = was < 0;
+                    chat = m || null; chatBad = !m;
+                    if (tab === "chat" && chat && chat.length > was && was >= 0 && body.scrollHeight - body.scrollTop - body.clientHeight < 80) toEnd = true; // a new answer while at the end: follow it
+                    if (!editing && !writing) draw(); else drawTabs();
+                    if (first || toEnd) reveal(); // the card grew: on a phone the part moves up above it again
+                }, () => { if (n === chatAsk && box.isConnected) { chatBad = true; if (tab === "chat") draw(); } });
+            };
+            const onChat = () => { if (box.isConnected) loadChat(); };
             // Opens the chat (a chip sends at once; quote: words the follow-up is about). The card closes, the part stays lit
             function ask(k, quote, about) {
                 const p = about || pt, rect = askRect();
@@ -2126,6 +2382,7 @@
             head.addEventListener("pointerup", dragEnd);
             head.addEventListener("pointercancel", dragEnd);
             const off = ink.onChange(() => { if (!editing) draw(); });
+            window.addEventListener("qd-chat", onChat);
             const onKey = (e) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ai-card:not([hidden])")) { e.preventDefault(); close(); } };
             // A tap on the page outside the card and the diagram closes it, unless something is being written in it
             const onDown = (e) => {
@@ -2144,6 +2401,8 @@
                 if (!sheet || sheet.box !== box) return;
                 sheet = null;
                 off();
+                window.removeEventListener("qd-chat", onChat);
+                chatAsk++;
                 document.removeEventListener("keydown", onKey);
                 document.removeEventListener("pointerdown", onDown, true);
                 window.removeEventListener("scroll", later, true);
@@ -2154,7 +2413,9 @@
             }
             document.body.appendChild(box);
             sheet = { box, close, place: () => { mark(true); place(); }, reveal, fig, pt };
+            toEnd = tab === "chat";
             draw();
+            loadChat();
             reveal();
             place();
             head.querySelector(".qd-ps__x").focus({ preventScroll: true });
@@ -2162,6 +2423,8 @@
 
         // The Ask AI button on a diagram's caption, Pick a part, and the comments. Its description comes with the page
         // (data-qd-desc); a page locked before that existed falls back to the diagram's title and its boxes, from the svg's label
+        const chatFigs = new Set();
+        window.addEventListener("qd-chat", () => { chatFigs.forEach((f) => { if (!f.isConnected) chatFigs.delete(f); else f.__chatSync(); }); });
         function diagramAsk(fig, hl, ctx) {
             const cap = fig.querySelector(".qd-cap"), svg = fig.querySelector(".qd-scroll svg");
             if (!cap || !svg || cap.querySelector(".qd-ask")) return;
@@ -2180,6 +2443,10 @@
                 return !!ink.addComment(p, t, AI_INK[c] || "fg", by);
             } }) : null;
             fig.__qdReg = reg;
+            // How many answers each part's chat holds, read again whenever this page's chats change
+            fig.__chatSync = () => { if (!reg || !reg.chatCounts || !ink || !ink.setChats || !fig.isConnected) return; reg.chatCounts().then((o) => { if (fig.isConnected) ink.setChats(o); }, () => {}); };
+            chatFigs.add(fig);
+            fig.__chatSync();
             fig.__askAll = () => { if (reg) reg.open(); else toast("Unlock the library to ask the AI"); };
             const btn = h("button", { type: "button", class: "qd-full qd-ask", title: "Ask AI about this diagram. It reads the boxes, arrows and labels, and knows the question this answer is for" }, "Ask AI");
             btn.addEventListener("click", fig.__askAll);
@@ -2209,7 +2476,13 @@
             svg.addEventListener("click", (e) => {
                 const mk = e.target.closest && e.target.closest(".qd-cmk");
                 if (mk) { e.stopImmediatePropagation(); partSheet(fig, mk.getAttribute("data-pt"), reg); return; }
-                if (!fig.classList.contains("is-picking") || fig.classList.contains("is-drawing")) return;
+                if (fig.classList.contains("is-drawing")) return;
+                if (!fig.classList.contains("is-picking")) {
+                    // a part with comments or a chat: its card, in place of full screen
+                    const pt = cardAt(fig, svg, e);
+                    if (pt) { e.stopImmediatePropagation(); partSheet(fig, pt, reg); }
+                    return;
+                }
                 e.stopImmediatePropagation();
                 const el = partAt(svg, e);
                 if (el) openPart(el); else toast("Tap a box, an arrow, its label or a note");
@@ -2327,7 +2600,7 @@
             }
             function zoomBy(f) { const r = area.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2); }
             const pts = new Map();
-            let last = null, lastTap = 0;
+            let last = null, lastTap = 0, softT = 0;
             const local = (e) => { const r = area.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
             // The S Pen always draws here; a mouse draws in Draw mode; fingers move and zoom
             const inks = (e) => pen && !picking && (e.pointerType === "pen" || (drawing && e.pointerType === "mouse") || (drawing && ink.mode === "move" && e.pointerType === "touch" && pen.hitAt(e)));
@@ -2340,13 +2613,16 @@
                 const mk = !drawing && e.target.closest && e.target.closest(".qd-cmk");
                 // a part's name in a note: a tap lights the part up (opens it while picking); a finger may still drag the view
                 const ref = !drawing && !mk && refAt(copy, e), rp = ref ? ref.getAttribute("data-ref") : "";
-                tap = !pts.size && (mk || picking || ref) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), pt: mk ? mk.getAttribute("data-pt") : rp && picking ? rp : picking ? partLine(partAt(copy, e)) : "", ref: rp } : null;
+                clearTimeout(softT); // a second tap: the double tap zooms, the card waits
+                // a finger or mouse on a part with comments or a chat opens its card (after a moment, so a double tap can still zoom)
+                const soft = !drawing && !picking && !mk && !ref && !pts.size && !inks(e) ? cardAt(fig, copy, e) : "";
+                tap = !pts.size && (mk || picking || ref || soft) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), pt: mk ? mk.getAttribute("data-pt") : rp && picking ? rp : picking ? partLine(partAt(copy, e)) : soft, ref: rp, soft: !!soft } : null;
                 if (!ref && inks(e) && !pts.size && pen.start(e)) return;
                 area.setPointerCapture(e.pointerId);
                 pts.set(e.pointerId, local(e));
                 if (pts.size === 1) {
                     const now = Date.now();
-                    if (now - lastTap < 300) { const [x, y] = local(e); const fitSc = Math.min(area.clientWidth / W, area.clientHeight / H) * 0.96; if (sc > fitSc * 1.3) fit(); else zoomAt(2.2, x, y); lastTap = 0; }
+                    if (now - lastTap < 300) { const [x, y] = local(e); const fitSc = Math.min(area.clientWidth / W, area.clientHeight / H) * 0.96; if (sc > fitSc * 1.3) fit(); else zoomAt(2.2, x, y); lastTap = 0; if (tap && tap.soft) tap = null; } // a double tap zooms and opens no card
                     else lastTap = now;
                 }
                 last = null;
@@ -2382,6 +2658,7 @@
                         return;
                     }
                 }
+                if (tp.soft) { const pt = tp.pt; softT = setTimeout(() => { if (viewer && viewer.fig === fig && fig.__openPart) fig.__openPart(pt); }, 280); return; }
                 if (tp.pt && fig.__openPart) fig.__openPart(tp.pt);
                 else if (picking) toast("Tap a box, an arrow, its label or a note");
             };

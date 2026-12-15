@@ -182,8 +182,9 @@ setTimeout(async () => {
             nNotes = 4;
             const pn = svg.querySelector('g.qd-ink-n[data-id="' + ptn + '"]');
             const refs = pn ? [...pn.querySelectorAll("tspan.qd-ink-ref")] : [];
-            ok(pn && pn.querySelector("tspan.qd-ink-nab") && /^About /.test(pn.querySelector("tspan.qd-ink-nab").parentNode.textContent), "a note about a part opens with an About line");
-            ok(refs.length === 2 && refs[0].getAttribute("data-ref") === boxes[0].getAttribute("data-qp") && refs[1].getAttribute("data-ref") === other.getAttribute("data-qp"), "the part's name and the first mention of another part are links, code is not (" + refs.length + ")");
+            const tag = pn && pn.querySelector("text.qd-ink-tagt.qd-ink-ref");
+            ok(tag && tag.getAttribute("data-ref") === boxes[0].getAttribute("data-qp") && tag.textContent.length >= 2 && pn.querySelector("g.qd-ink-tag .qd-ink-tagi"), "a note about a part opens with that part's name and icon as a tag");
+            ok(refs.length === 1 && refs[0].getAttribute("data-ref") === other.getAttribute("data-qp"), "the first mention of another part is a link, code is not (" + refs.length + ")");
             if (typeof boxes[0].getBBox === "function") ok(!!svg.querySelector("g.qd-ink-link path"), "a dashed line joins the note to its part");
             else ok(true, "(jsdom measures nothing, so the line to the part is checked in a browser)");
         } else ok(true, "(no two named boxes to test note links on)");

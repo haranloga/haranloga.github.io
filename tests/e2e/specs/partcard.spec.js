@@ -343,6 +343,7 @@ test("diagram part card: bigger, resize, phone sheet drag, turning the screen, s
     // Closed: the page gets its width back; opened again: docked, at the same size
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
+    await page.waitForTimeout(400); // in landscape from 1000 px the page slides back over 0.2 s
     f = await page.evaluate(() => ({ cls: document.documentElement.className, mr: parseFloat(getComputedStyle(document.body).marginRight) || 0, pb: parseFloat(getComputedStyle(document.body).paddingBottom) || 0 }));
     expect(f.cls).not.toMatch(/qd-dock/);
     expect(f.mr).toBe(0);

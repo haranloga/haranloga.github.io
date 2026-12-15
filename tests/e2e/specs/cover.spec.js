@@ -53,7 +53,9 @@ for (const where of ["/locked/test-notebook/", "/locked/test-book/01-chapter-1/"
                 if (!r.width || !r.height) return null;
                 const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
                 const f = [...document.querySelectorAll(sel)].find((el) => { const q = el.getBoundingClientRect(); const st = getComputedStyle(el); return st.display !== "none" && st.visibility !== "hidden" && cx > q.left && cx < q.right && cy > q.top && cy < q.bottom; });
-                return f ? f.className + " hides focused " + (a.textContent || a.getAttribute("aria-label") || a.tagName).trim().slice(0, 30) : null;
+                if (!f) return null;
+                const q = f.getBoundingClientRect(), de = document.documentElement;
+                return f.className + " hides focused " + (a.textContent || a.getAttribute("aria-label") || a.tagName).trim().slice(0, 30) + " [y " + Math.round(scrollY) + "/" + (de.scrollHeight - innerHeight) + " el " + Math.round(r.top) + "-" + Math.round(r.bottom) + " float " + Math.round(q.top) + "-" + Math.round(q.bottom) + " vh " + innerHeight + " pb " + getComputedStyle(document.body).paddingBottom + " fv " + a.matches(":focus-visible") + " " + de.className.slice(0, 80) + "]";
             }, FLOAT);
             if (h) hidden.push(h);
         }

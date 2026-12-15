@@ -195,6 +195,13 @@
             at: "", // the round on screen
         };
         const savePref = () => writePref({ sec: view.sec, sort: view.sort });
+        // My target: the roles and companies you are preparing for, picked once (kept with your progress, so it syncs).
+        // The rounds page then opens on the rounds that have questions for them, with the rest under All rounds.
+        const TARGET_KEY = "qb:target";
+        const target = () => { const t = read(TARGET_KEY, null) || {}; return { roles: Array.isArray(t.roles) ? t.roles.map(String) : [], cos: Array.isArray(t.cos) ? t.cos.map(String) : [] }; };
+        const setTarget = (t) => write(TARGET_KEY, { roles: t.roles, cos: t.cos, t: Date.now() });
+        const hasTarget = (t) => t.roles.length > 0 || t.cos.length > 0;
+        const forTarget = (q, t) => q.roles.some((r) => t.roles.includes(r)) || q.companies.some((c) => t.cos.includes(c));
 
         // Routes: #s=<sec> (rounds), #t=<sec> (tracking), #r=<sec>/<round slug>, #c=<sec>/<id> (practise a coding question),
         // #q=<id> (one question's own page: its full answer when it has one; the id is the progress id, the same in every
@@ -265,7 +272,15 @@
             if (rt.page === "answer") { drawAnswer(rt.q); return; }
             if (rt.page === "question") { drawQuestion(rt.q); return; }
             if (rt.page === "gone") { drawGone(rt.id); return; }
-            if (rt.page === "round") { if (view.at !== rt.round) { view.at = rt.round; view.rq = ""; } drawRound(rt.round); }
+            if (rt.page === "round") {
+                if (view.at !== rt.round) {
+                    view.at = rt.round; view.rq = "";
+                    // A round opens on your target role when it has questions for it
+                    const tr = target().roles.find((r) => qs[view.sec].some((q) => q.round === rt.round && q.roles.includes(r)));
+                    view.role = tr || "";
+                }
+                drawRound(rt.round);
+            }
             else { drawHome(rt.page); }
         }
 
@@ -2759,8 +2774,47 @@
             wrap.appendChild(tabs);
             if (page === "tracking") { drawTracking(); return; }
 
+            const tg = target();
+            const tgBtn = h("button", { type: "button", class: "qb-tgbtn", "aria-expanded": "false", "aria-controls": "qb-target" }, hasTarget(tg) ? "My target: " + [tg.roles.length ? plural(tg.roles.length, "role") : "", tg.cos.length ? plural(tg.cos.length, "company", "companies") : ""].filter(Boolean).join(", ") : "Set my target");
+            const tgBox = h("section", { class: "qb-target", id: "qb-target", hidden: true, "aria-label": "My target" });
+            tgBtn.addEventListener("click", () => { const open = tgBox.hidden; tgBox.hidden = !open; tgBtn.setAttribute("aria-expanded", String(open)); if (open) drawTarget(); });
+            wrap.appendChild(h("div", { class: "qb-tgrow" }, tgBtn, hasTarget(tg) ? h("span", { class: "qb-tgrow__note", text: "Rounds with questions for your target come first." }) : h("span", { class: "qb-tgrow__note", text: "Pick your roles and companies once, and the bank opens on their rounds." })));
+            wrap.appendChild(tgBox);
+            function drawTarget() {
+                const t = target();
+                tgBox.textContent = "";
+                const roleN = {}, coN = {};
+                list.forEach((q) => { q.roles.forEach((r) => { roleN[r] = (roleN[r] || 0) + 1; }); q.companies.forEach((c) => { coN[c] = (coN[c] || 0) + 1; }); });
+                const byN = (o) => Object.keys(o).sort((a, b) => o[b] - o[a] || a.localeCompare(b));
+                const toggle = (kind, v, b) => { const tt = target(); const arr = tt[kind]; const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); setTarget(tt); b.setAttribute("aria-pressed", String(i < 0)); };
+                const chip = (kind, v, n) => { const b = h("button", { type: "button", class: "qb-chip qb-chip--filter", "aria-pressed": String(t[kind].includes(v)) }, v, h("span", { class: "qb-chip__n", text: fmt(n) })); b.addEventListener("click", () => toggle(kind, v, b)); return b; };
+                const roles = byN(roleN);
+                if (roles.length) { tgBox.appendChild(h("h2", { class: "qb-h qb-h--sm", text: "Roles" })); tgBox.appendChild(h("div", { class: "qb-roles", role: "group", "aria-label": "Roles" }, roles.map((r) => chip("roles", r, roleN[r])))); }
+                const cos = byN(coN);
+                tgBox.appendChild(h("h2", { class: "qb-h qb-h--sm", text: "Companies" }));
+                const coList = h("div", { class: "qb-roles qb-target__cos", role: "group", "aria-label": "Companies" });
+                const find = h("input", { type: "search", class: "qb-target__find", placeholder: "Find a company", "aria-label": "Find a company", autocomplete: "off" });
+                const showCos = () => {
+                    const w = find.value.trim().toLowerCase();
+                    const tt = target();
+                    const pick = cos.filter((c) => tt.cos.includes(c) || (w ? c.toLowerCase().includes(w) : false));
+                    const rest = w ? [] : cos.filter((c) => !tt.cos.includes(c)).slice(0, 30);
+                    coList.textContent = "";
+                    add(coList, pick.concat(rest).slice(0, 80).map((c) => chip("cos", c, coN[c])));
+                    if (!coList.children.length) coList.appendChild(h("p", { class: "qb-note", text: "No company by that name in this section." }));
+                };
+                find.addEventListener("input", showCos);
+                tgBox.appendChild(find);
+                tgBox.appendChild(coList);
+                showCos();
+                tgBox.appendChild(h("div", { class: "qb-target__acts" },
+                    h("button", { type: "button", class: "btn", onclick: () => { tgBox.hidden = true; draw(); } }, "Done"),
+                    h("button", { type: "button", class: "btn btn-ghost", onclick: () => { setTarget({ roles: [], cos: [] }); draw(); } }, "Clear my target")));
+            }
             const results = h("div", { class: "qb-results", hidden: true });
             const grid = h("div", { class: "qb-rounds" });
+            const restBox = h("details", { class: "qb-allrounds" });
+            const restGrid = h("div", { class: "qb-rounds" });
             wrap.appendChild(searchBox("Search every question, company or role", view.q, (v) => { view.q = v; search(); }));
             wrap.appendChild(results);
             wrap.appendChild(grid);
@@ -2769,29 +2823,39 @@
                 results.textContent = "";
                 results.hidden = !words.length;
                 grid.hidden = !!words.length;
+                restBox.hidden = !!words.length;
                 if (!words.length) return;
                 const found = list.filter((q) => matches(q, words));
                 results.appendChild(h("p", { class: "qb-count", "aria-live": "polite", text: found.length ? plural(found.length, "question") + " match" + (found.length === 1 ? "es" : "") + (found.length > 100 ? ". The first 100 are shown." : ".") : "No question matches. Try fewer words." }));
                 results.appendChild(h("ol", { class: "qb-list" }, found.slice(0, 100).map((q) => card(q, true, q.rank))));
             }
+            let restN = 0;
             rounds[view.sec].forEach((r) => {
                 const inR = list.filter((q) => q.round === r);
                 const topN = inR.filter((q) => !q.pick).length, picks = inR.length - topN;
+                const mine = hasTarget(tg) ? inR.filter((q) => forTarget(q, tg)).length : -1;
+                const into = mine === 0 ? (restN++, restGrid) : grid;
                 const k = counts(inR);
                 const fresh = inR.filter(isNew).length;
                 const aiN = view.sec === "main" ? inR.filter((q) => q.ai && !q.pick).length : 0;
-                grid.appendChild(h("a", { class: "qb-round", href: "#r=" + view.sec + "/" + slug(r) },
+                into.appendChild(h("a", { class: "qb-round", href: "#r=" + view.sec + "/" + slug(r) },
                     h("span", { class: "qb-round__head" },
                         h("span", { class: "qb-round__name", text: r }),
-                        h("span", { class: "qb-round__n", title: picks ? fmt(topN) + " top questions, and " + fmt(picks) + " more picked for single roles" : "", text: fmt(topN) })),
+                        h("span", { class: "qb-round__n", title: picks ? fmt(topN) + " top questions, and " + fmt(picks) + " more picked for single roles" : fmt(topN) + " questions", text: fmt(topN) + (topN === 1 ? " question" : " questions") })),
+                    mine > 0 ? h("span", { class: "qb-round__mine", text: fmt(mine) + " for your target" }) : null,
                     bar(k),
                     h("span", { class: "qb-round__meta" },
                         fmt(k.p) + " practised · " + fmt(k.n) + " nailed",
                         fresh ? h("span", { class: "qb-badge qb-badge--new", text: fresh + " new" }) : null,
-                        aiN && aiN < topN ? h("span", { class: "qb-round__ai", text: aiN + " AI" }) : null,
-                        picks ? h("span", { text: "+" + fmt(picks) + " by role" }) : null,
+                        aiN && aiN < topN ? h("span", { class: "qb-round__ai", text: fmt(aiN) + " about AI" }) : null,
+                        picks ? h("span", { title: "Shown when you pick that role in the round", text: fmt(picks) + " more for single roles" }) : null,
                         inR.some((q) => q.ans) ? h("span", { class: "qb-round__ans", text: plural(inR.filter((q) => q.ans).length, "answer") }) : null)));
             });
+            if (restN) {
+                restBox.appendChild(h("summary", null, "All rounds", h("span", { class: "qb-chip__n", text: fmt(restN) + " more" })));
+                restBox.appendChild(restGrid);
+                wrap.appendChild(restBox);
+            }
             if (view.q) search();
         }
 

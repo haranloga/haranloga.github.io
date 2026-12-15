@@ -621,8 +621,8 @@
                 parts.push({ k, id, det, label: SEC_NAME[k] || x.t, count: x.c });
                 if (k === "related") drawRelated(box, A.rel, q);
                 if (k === "spoken") spokenTools(box, sum);
-                if (k === "follow") followTools(box);
-                if (k === "check") checkTools(box);
+                if (k === "follow") followTools(box, q.pid);
+                if (k === "check") checkTools(box, q.pid);
                 if (k === "try") box.querySelectorAll('input[type="checkbox"]').forEach((c) => {
                     c.disabled = false; c.setAttribute("aria-label", "Done");
                     // The words go in their own box, so ticking strikes them out and an AI note added under them (in the same item) stays plain
@@ -986,7 +986,11 @@
             sum.addEventListener("click", (e) => { if (e.target.closest(".qa-say")) e.preventDefault(); });
         }
         // Follow-ups: answer out loud, open, then say whether you had it. The count is for this visit only.
-        function followTools(box) {
+        // Your follow-up marks and self-check picks are kept per answer (numbers only, no text), in the synced study data
+        const resKey = (pid) => "qb:res:" + pid;
+        const resGet = (pid) => { try { const v = JSON.parse(store().getItem(resKey(pid)) || "null"); return v && typeof v === "object" ? { f: v.f && typeof v.f === "object" ? v.f : {}, c: v.c && typeof v.c === "object" ? v.c : {}, t: +v.t || 0 } : { f: {}, c: {}, t: 0 }; } catch (e) { return { f: {}, c: {}, t: 0 }; } };
+        const resSet = (pid, fn) => { if (!pid) return; const v = resGet(pid); fn(v); v.t = Date.now(); try { store().setItem(resKey(pid), JSON.stringify(v)); } catch (e) { /* full */ } };
+        function followTools(box, pid) {
             const fus = [...box.querySelectorAll(".qa-fu")];
             if (!fus.length) return;
             const rated = new Map();
@@ -1004,19 +1008,24 @@
                 const a = d.querySelector(".qa-fu__a");
                 if (!a) return;
                 d.querySelector("summary").prepend(h("span", { class: "qa-fu__n", text: String(i + 1) }));
-                const mk = (val, label) => h("button", { type: "button", class: "qa-rate qa-rate--" + (val ? "yes" : "no"), "aria-pressed": "false", onclick: (e) => {
+                const set = (btn, val, save) => {
                     rated.set(i, val);
-                    e.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+                    btn.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
                     d.classList.toggle("is-got", val === 1);
                     d.classList.toggle("is-miss", val === 0);
+                    if (save) resSet(pid, (v) => { v.f[i] = val; });
                     draw();
-                } }, label);
-                a.appendChild(h("div", { class: "qa-rate__row" }, h("span", { class: "qa-rate__q", text: "Did you have it?" }), mk(1, "Got it"), mk(0, "Not yet")));
+                };
+                const mk = (val, label) => h("button", { type: "button", class: "qa-rate qa-rate--" + (val ? "yes" : "no"), "aria-pressed": "false", "data-v": String(val), onclick: (e) => set(e.currentTarget, val, true) }, label);
+                const row = h("div", { class: "qa-rate__row" }, h("span", { class: "qa-rate__q", text: "Did you have it?" }), mk(1, "Got it"), mk(0, "Not yet"));
+                a.appendChild(row);
+                const was = pid ? resGet(pid).f[i] : undefined;
+                if (was === 0 || was === 1) set(row.querySelector('[data-v="' + was + '"]'), was, false);
             });
             draw();
         }
         // Self-check: pick an option, see whether it was right and why
-        function checkTools(box) {
+        function checkTools(box, pid) {
             const qsx = [...box.querySelectorAll("[data-mc]")];
             if (!qsx.length) return;
             const score = h("p", { class: "qa-score" });
@@ -1027,14 +1036,13 @@
                 again.hidden = !done.length;
             };
             again.addEventListener("click", () => {
+                resSet(pid, (v) => { v.c = {}; });
                 qsx.forEach((x) => { x.classList.remove("is-done", "is-right", "is-wrong"); x.querySelectorAll(".qa-mc__b").forEach((b) => { b.disabled = false; b.classList.remove("is-pick", "is-ok", "is-bad"); }); const w = x.querySelector(".qa-mc__why"); if (w) { w.hidden = true; const v = w.querySelector(".qa-mc__v"); if (v) v.remove(); } });
                 draw();
             });
-            qsx.forEach((x) => {
-                x.addEventListener("click", (e) => {
-                    const b = e.target.closest(".qa-mc__b");
-                    if (!b || x.classList.contains("is-done")) return;
+            const pickIt = (x, b, save) => {
                     const ok = b.dataset.ok === "1";
+                    if (save) { const j = qsx.indexOf(x), n = [...x.querySelectorAll(".qa-mc__b")].indexOf(b); resSet(pid, (v) => { v.c[j] = n; }); }
                     x.classList.add("is-done", ok ? "is-right" : "is-wrong");
                     x.querySelectorAll(".qa-mc__b").forEach((o) => { o.disabled = true; if (o.dataset.ok === "1") o.classList.add("is-ok"); });
                     b.classList.add("is-pick");
@@ -1042,8 +1050,17 @@
                     const w = x.querySelector(".qa-mc__why");
                     if (w) { w.hidden = false; w.prepend(h("strong", { class: "qa-mc__v", text: ok ? "Right. " : "Not quite. " })); }
                     draw();
+            };
+            qsx.forEach((x) => {
+                x.addEventListener("click", (e) => {
+                    const b = e.target.closest(".qa-mc__b");
+                    if (!b || x.classList.contains("is-done")) return;
+                    pickIt(x, b, true);
                 });
             });
+            // the picks from last time, shown as they were (Try again clears them)
+            const was = pid ? resGet(pid).c : {};
+            qsx.forEach((x, j) => { const n = was[j]; const b = Number.isInteger(n) ? x.querySelectorAll(".qa-mc__b")[n] : null; if (b) pickIt(x, b, false); });
             box.prepend(h("div", { class: "qa-score__row" }, score, again));
             draw();
         }

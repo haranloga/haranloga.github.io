@@ -48,5 +48,16 @@ test("question bank: list, answer page, folding, diagram full screen and back", 
         await cap.locator(".qd-draw").click();
         await expect(cap.locator(".qd-draw")).toBeHidden();
     }
+    // Self-check picks are kept: pick one, reload, it is still picked
+    const mc = page.locator("[data-mc]").first();
+    if (await mc.count()) {
+        await mc.scrollIntoViewIfNeeded();
+        await mc.locator(".qa-mc__b").nth(1).click();
+        await expect(mc).toHaveClass(/is-done/);
+        await page.reload();
+        await expect(page.locator("[data-locked-content]")).toBeVisible({ timeout: 30000 });
+        await expect(page.locator("[data-mc]").first()).toHaveClass(/is-done/, { timeout: 10000 });
+        await expect(page.locator(".qa-score").first()).toContainText("1 of 1 right");
+    }
     expect(errors).toEqual([]);
 });

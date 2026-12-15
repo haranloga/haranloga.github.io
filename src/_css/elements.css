@@ -4606,9 +4606,14 @@ mark.hl.hl--ai, [data-theme="dark"] mark.hl.hl--ai { padding: 0; border: 0; back
 @media (hover: none) { .locked-app .lib-card:hover { transform: none; box-shadow: none; } }
 /* The unlock form waits a moment before it shows, so a remembered key opens the page with no flash of the form */
 .locked-app .locked__form { animation: app-late 0.2s ease 0.35s both; }
+/* No password flash: until the page knows whether a kept key opens it (study.js adds is-ready), the form stays
+   hidden under a page skeleton; if the script never runs it shows after 3 s anyway */
+@keyframes lk-reveal { from { visibility: hidden; } to { visibility: visible; } }
+@keyframes lk-gone { to { height: 0; margin: 0; visibility: hidden; } }
+.locked-app .locked:not(.is-ready) .locked__form { animation: lk-reveal 0s linear 3s both; }
 @keyframes app-late { from { opacity: 0; } }
 /* While a remembered key opens the page: quiet placeholder lines, not an empty screen */
-.locked-app .locked.is-resuming::after { content: ""; display: block; height: 9rem; margin-top: 1.5rem; border-radius: var(--radius); background: linear-gradient(90deg, var(--bg-elev) 0%, var(--bg-hover) 50%, var(--bg-elev) 100%) 0 0 / 200% 100%; animation: app-shimmer 1.2s linear infinite; }
+.locked-app .locked:is(.is-resuming, :not(.is-ready)):not(:has(> [data-locked-content]:not([hidden])))::after { content: ""; display: block; height: 9rem; margin-top: 1.5rem; border-radius: var(--radius); background: linear-gradient(90deg, var(--bg-elev) 0%, var(--bg-hover) 50%, var(--bg-elev) 100%) 0 0 / 200% 100%; animation: app-shimmer 1.2s linear infinite, lk-gone 0s linear 3s forwards; -webkit-mask: linear-gradient(#000 0 0) 0 0 / 55% 1.7rem no-repeat, repeating-linear-gradient(#000 0 0.8rem, transparent 0.8rem 1.55rem) 0 2.9rem / 100% calc(100% - 2.9rem) no-repeat; mask: linear-gradient(#000 0 0) 0 0 / 55% 1.7rem no-repeat, repeating-linear-gradient(#000 0 0.8rem, transparent 0.8rem 1.55rem) 0 2.9rem / 100% calc(100% - 2.9rem) no-repeat; }
 @keyframes app-shimmer { to { background-position: -200% 0; } }
 /* Page changes: the header, chapter list, pager, Pen button and tab bar stay put while the chapter slides */
 .locked-app .bk-side { view-transition-name: bk-side; }
@@ -4640,7 +4645,7 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
     html.ink-on .locked-app .app-tabs, html.fc-open .locked-app .app-tabs, html.rp-open .locked-app .app-tabs, html.pal-open .locked-app .app-tabs { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .locked-app .kb-help__box, .locked-app .pal__box, .locked-app .locked__form, .locked-app .locked.is-resuming::after { animation: none; }
+    .locked-app .kb-help__box, .locked-app .pal__box, .locked-app .locked__form { animation: none; } .locked-app .locked:is(.is-resuming, :not(.is-ready)):not(:has(> [data-locked-content]:not([hidden])))::after { animation: lk-gone 0s linear 3s forwards; }
     .locked-app .lib-tool:active, .locked-app .ink-fab:active, .locked-app .fc-chip:active, .locked-app .lib-card:active { transform: none; }
     ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
@@ -5397,3 +5402,5 @@ html:has(> body.locked-app) { scroll-padding-top: 4.75rem; scroll-padding-bottom
     .locked-app .rp-tab__t { display: none; }
     body.locked-app:has(.rp-tab) .site-main > .container { padding-right: calc(var(--gutter) + 8px); }
 }
+/* A library card's title grows into the page's title (study.js names both lib-hero for that one change) */
+::view-transition-group(lib-hero) { animation-duration: var(--dur-3, 0.32s); animation-timing-function: var(--ease-spring, ease); }

@@ -69,7 +69,9 @@ jobs:
         if: always()
         run: |
           d="${{ runner.temp }}/pw-shots/thumbs"; [ -d "$d" ] || exit 0
-          for f in "$d"/*.jpg; do echo "SHOT $(basename "$f" .jpg) $(base64 -w0 "$f")"; done
+          ls "$d" | wc -l
+          # In lines of 3000 characters (one very long line per picture gets cut from the log)
+          for f in "$d"/*.jpg; do n=$(basename "$f" .jpg); base64 -w 3000 "$f" | sed "s|^|SHOT $n |"; done
 
       - name: Upload screenshots and report
         if: always()

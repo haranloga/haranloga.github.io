@@ -752,7 +752,26 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         const dir = ss(() => sessionStorage.getItem("vt-dir"));
         ss(() => sessionStorage.removeItem("vt-dir"));
         if (e.viewTransition && (dir === "next" || dir === "prev")) ss(() => e.viewTransition.types.add(dir));
+        // A library card grows into its page: the card's title and the page's title share one transition name
+        const card = ss(() => sessionStorage.getItem("vt-card"));
+        ss(() => sessionStorage.removeItem("vt-card"));
+        if (e.viewTransition && card === location.pathname) {
+            const t = [...document.querySelectorAll("[data-locked-content] h1, .locked h1, h1")].find((x) => x.getClientRects().length);
+            if (t) { t.style.viewTransitionName = "lib-hero"; e.viewTransition.finished.finally(() => { t.style.viewTransitionName = ""; }); }
+        }
     });
+    // The card that was tapped: its title is named for the transition just before the page is left
+    let tapped = null;
+    document.addEventListener("click", (e) => { const a = e.target.closest && e.target.closest(".lib-card a[href]"); tapped = a || null; }, true);
+    window.addEventListener("pageswap", (e) => {
+        if (!e.viewTransition || !tapped || !e.activation || !e.activation.entry || e.activation.entry.url !== tapped.href) return;
+        const t = tapped.closest(".lib-card__title") || tapped;
+        t.style.viewTransitionName = "lib-hero";
+        ss(() => sessionStorage.setItem("vt-card", new URL(tapped.href).pathname));
+        tapped = null;
+    });
+    // Back from the page (back/forward cache): the old name must not linger on the card
+    window.addEventListener("pageshow", (e) => { if (e.persisted) document.querySelectorAll(".lib-card__title").forEach((x) => { x.style.viewTransitionName = ""; }); });
     // Phones: Library, Search, Flashcards (with how many are due) and My notes, always one tap away
     const I = {
         lib: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4zM16.5 5.5l3.5 1-3 12.5-3.5-1z"/></svg>',
@@ -10114,9 +10133,28 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { id = ""; } // a malformed link like #%E0
             const t = id && document.getElementById(id);
             if (t && out.contains(t)) t.scrollIntoView();
-            if (rp) rp.resume(!!id);
+            // Back to this page: the same scroll and the same sections open as when you left it
+            const snap = !id && !qbPage() && wentBack() ? backSnap() : null;
+            if (snap) restoreSnap(snap);
+            if (rp) rp.resume(!!id || !!snap);
         });
     }
+    // Scroll and open sections, kept per page in this tab when you leave, used only when you come back with Back
+    const SNAP = "page-snap:";
+    const qbPage = () => !!out.querySelector("script[data-qbank]");
+    const wentBack = () => { try { const n = performance.getEntriesByType("navigation")[0]; return !!((n && n.type === "back_forward") || (window.navigation && navigation.activation && navigation.activation.navigationType === "traverse")); } catch (e) { return false; } };
+    const backSnap = () => { try { return JSON.parse(sessionStorage.getItem(SNAP + location.pathname) || "null"); } catch (e) { return null; } };
+    function restoreSnap(snap) {
+        const dets = [...out.querySelectorAll("details")];
+        if (Array.isArray(snap.open) && snap.n === dets.length) dets.forEach((d, i) => { d.open = snap.open.indexOf(i) >= 0; });
+        requestAnimationFrame(() => window.scrollTo({ top: Math.max(0, +snap.y || 0), behavior: "instant" }));
+    }
+    window.addEventListener("pagehide", () => {
+        if (out.hidden || document.prerendering || qbPage()) return;
+        const dets = [...out.querySelectorAll("details")];
+        const open = []; dets.forEach((d, i) => { if (d.open) open.push(i); });
+        try { sessionStorage.setItem(SNAP + location.pathname, JSON.stringify({ y: Math.round(window.scrollY), n: dets.length, open })); } catch (e) { /* storage full or blocked */ }
+    });
 
     function show(plain, key) {
         if (window.__studyUnlocked && key) window.__studyUnlocked(key, payload.s, () => olderKeys(key));
@@ -10137,7 +10175,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     // Unlock with a remembered key, if there is one. A key that no longer
     // fits (the page was re-encrypted) is dropped and the form shows
     async function resume() {
-        if (!payload || !out.hidden || !window.crypto || !crypto.subtle) return;
+        if (!payload || !out.hidden || !window.crypto || !crypto.subtle) { root.classList.add("is-ready"); return; }
         root.classList.add("is-resuming");
         try {
             await migrated;
@@ -10158,6 +10196,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             }
         } catch (e) { /* show the form */ }
         root.classList.remove("is-resuming");
+        root.classList.add("is-ready"); // the form or the page may show now (no password flash before this)
         // No kept key: offer the fingerprint, and ask for it once by itself when the page is in front
         if (out.hidden) bioDraw().then((on) => {
             if (!on || bioTried || document.prerendering || document.visibilityState !== "visible") return;

@@ -700,7 +700,7 @@ window.__enhanceProse = enhanceProse;
         if (isGuard()) { skipPop++; try { history.back(); } catch (e) { skipPop--; } }
         scan();
     };
-    if (window.navigation && navigation.addEventListener) navigation.addEventListener("navigate", (e) => { if (e.navigationType !== "traverse" && !e.hashChange) leaving = Date.now(); });
+    if (window.navigation && navigation.addEventListener) navigation.addEventListener("navigate", (e) => { if (e.navigationType !== "traverse" && !e.hashChange && !(e.destination && e.destination.sameDocument)) leaving = Date.now(); }); // our own pushState is same-document
     window.addEventListener("pageshow", () => { leaving = 0; later(); });
     window.addEventListener("popstate", () => {
         if (skipPop > 0) { skipPop--; guard = isGuard(); later(); return; }
@@ -2927,7 +2927,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 <div class="lib-stat"><span class="lib-stat__n">${sum((n) => n.questions)}</span><span class="lib-stat__l">Revise questions</span></div>
 <button type="button" class="lib-stat lib-stat--due" data-due-tile><span class="lib-stat__n" data-due-count>0</span><span class="lib-stat__l">Due for review</span></button>
 </div>
-<div class="lib-tools"><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
+<div class="lib-tools"><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-reminders>Study reminders</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
 </section>
 <div class="lib-search" role="search">
 ${ICON.search}
@@ -3163,6 +3163,8 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
                 try { await LS.exportFile(); b.remove(); if (window.__toast) window.__toast("Copy downloaded. Keep the file somewhere safe."); } catch (err) { if (window.__toast) window.__toast((err && err.message) || "Could not make a copy."); }
             });
         })();
+        const remBtn = $("[data-reminders]");
+        if (remBtn) remBtn.addEventListener("click", () => { if (window.__openReminders) window.__openReminders(); });
         const dataBtn = $("[data-data-dialog]");
         if (dataBtn) dataBtn.addEventListener("click", () => { if (window.__openData) window.__openData(); });
         // Install as an app (Chrome, Edge and Android offer a prompt; iPhone and iPad use Share > Add to Home Screen)
@@ -10003,6 +10005,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (document.querySelector(".locked__cards")) E.push({ k: "act", t: "Flashcards", sub: "The revise questions on this page", run: () => { const b = document.querySelector(".locked__cards"); if (b) b.click(); } });
         E.push({ k: "act", t: "Search my notes", sub: "Highlights, notes, cards and sticky notes", run: () => window.__openNotesSearch && window.__openNotesSearch() });
         E.push({ k: "act", t: "Scratch pages", sub: "Blank pages to draw and write on", run: () => window.__openScratchList && window.__openScratchList() });
+        E.push({ k: "act", t: "Study reminders", sub: "A daily study time and your exam date in your calendar", run: () => window.__openReminders && window.__openReminders() });
         E.push({ k: "act", t: "Keyboard shortcuts", sub: "Press ? any time", run: () => openHelp() });
         E.push({ k: "act", t: "Lock", sub: "Lock now and forget the key on this device", run: () => window.__lockedLockNow && window.__lockedLockNow() });
         document.querySelectorAll("[data-locked-content] h2[id], [data-locked-content] h3[id]").forEach((h) => { const t = headText(h); if (t) E.push({ k: "here", t, sub: "", href: "#" + encodeURIComponent(h.id) }); });
@@ -10356,6 +10359,119 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         };
     };
     const saveSettings = (set) => save("fc-settings", { newPerDay: set.newPerDay, revPerDay: set.revPerDay, ret: set.ret, exam: set.exam, kinds: Object.fromEntries(Object.entries(set.kinds).map(([a, b]) => [a, b ? 1 : 0])) });
+    // ── Study reminders: a daily study time and the exam date in the calendar, and cards due on the app icon ──
+    // No server: the calendar gets an .ics file or Google Calendar's own "add event" page; the icon count uses the
+    // Badging API where the browser has it (installed app on Chrome and Edge for desktop; most Android launchers show
+    // no number). Only counts go to the icon, never names.
+    window.__cardsDueAll = () => {
+        const now = Date.now();
+        let n = 0;
+        for (const k of LS.keys()) {
+            if (k.indexOf("cards:") !== 0) continue;
+            const v = load(k, {});
+            if (v && typeof v === "object") for (const c of Object.values(v)) if (c && c.t && c.due <= now && isLive(c, now)) n++;
+        }
+        return n;
+    };
+    const REM = "study-reminder";
+    const badgeOff = () => safe(() => localStorage.getItem("badge-off")) === "1";
+    let badgeT = 0;
+    const setBadge = () => {
+        clearTimeout(badgeT);
+        badgeT = setTimeout(() => {
+            if (!navigator.setAppBadge || document.prerendering) return;
+            const n = badgeOff() ? 0 : window.__cardsDueAll();
+            (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+        }, 400);
+    };
+    if (/^\/locked\//.test(location.pathname) && navigator.setAppBadge) {
+        LS.ready().then(setBadge).catch(() => {});
+        if (LS.watch) LS.watch((k) => { if (k && k.indexOf("cards:") === 0) setBadge(); });
+        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setBadge(); });
+        setInterval(() => { if (document.visibilityState === "visible") setBadge(); }, 10 * 60000);
+    }
+    const p2 = (n) => String(n).padStart(2, "0");
+    const ymd = (d) => d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate());
+    const LIB_URL = location.origin + "/locked/";
+    const remTime = () => { const v = safe(() => localStorage.getItem(REM)); return /^\d{2}:\d{2}$/.test(v || "") ? v : "19:00"; };
+    function icsText(time, exam) {
+        const now = new Date(), [hh, mm] = time.split(":");
+        const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+        const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("") + "@study-library";
+        const L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Study library//Reminders//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+            "BEGIN:VEVENT", "UID:" + uid(), "DTSTAMP:" + stamp, "DTSTART:" + ymd(now) + "T" + hh + mm + "00", "DURATION:PT30M", "RRULE:FREQ=DAILY",
+            "SUMMARY:Study time", "DESCRIPTION:Flashcards and reading in your study library", "URL:" + LIB_URL,
+            "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Study time", "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"];
+        if (exam) {
+            const d = new Date(exam + "T12:00:00"), next = new Date(d.getTime() + 864e5);
+            L.push("BEGIN:VEVENT", "UID:" + uid(), "DTSTAMP:" + stamp, "DTSTART;VALUE=DATE:" + ymd(d), "DTEND;VALUE=DATE:" + ymd(next), "SUMMARY:Exam day", "TRANSP:TRANSPARENT",
+                "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Exam tomorrow", "TRIGGER:-PT15H", "END:VALARM", "END:VEVENT");
+        }
+        L.push("END:VCALENDAR");
+        return L.join("\r\n") + "\r\n";
+    }
+    const gcal = (q) => "https://calendar.google.com/calendar/render?" + Object.entries(Object.assign({ action: "TEMPLATE" }, q)).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+    function gcalDaily(time) {
+        const now = new Date(), [hh, mm] = time.split(":").map(Number);
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm + 30);
+        return gcal({ text: "Study time", dates: ymd(now) + "T" + p2(hh) + p2(mm) + "00/" + ymd(end) + "T" + p2(end.getHours()) + p2(end.getMinutes()) + "00", recur: "RRULE:FREQ=DAILY", details: "Flashcards and reading in your study library: " + LIB_URL });
+    }
+    const gcalExam = (exam) => { const d = new Date(exam + "T12:00:00"), n = new Date(d.getTime() + 864e5); return gcal({ text: "Exam day", dates: ymd(d) + "/" + ymd(n), details: "Good luck. Revise in your study library: " + LIB_URL }); };
+    window.__openReminders = function () {
+        if (document.querySelector(".rmd")) return;
+        const prev = document.activeElement;
+        const set = fcSettings();
+        const el = document.createElement("div");
+        el.className = "kb-help ldb rmd";
+        const badgeLine = navigator.setAppBadge
+            ? `<label class="ldb__rem"><input type="checkbox" data-badge${badgeOff() ? "" : " checked"}> Show the number of cards due on the app icon</label><p class="kb-help__note">The number shows on the installed app's icon where the device supports it. Many Android home screens show only a dot or nothing.</p>`
+            : `<p class="kb-help__note">This browser can't put a number on the app's icon. Install the app in Chrome or Edge on a computer to see cards due there.</p>`;
+        el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="dialog" aria-modal="true" aria-labelledby="rmd-h" tabindex="-1"><div class="kb-help__head"><h2 id="rmd-h">Study reminders</h2><button type="button" class="fc__x" aria-label="Close">✕</button></div>
+<p class="ldb__p">Pick a time to study each day and your exam date, then add them to your calendar. Your calendar app sends the reminders, so they arrive even when the library is closed.</p>
+<div class="rmd__grid"><label>Study every day at <input type="time" value="${esc(remTime())}" data-time></label><label>Exam date <input type="date" value="${esc(set.exam)}" data-exam></label></div>
+<div class="ldb__acts rmd__acts"><a class="lib-tool rmd__go" data-gcal target="_blank" rel="noopener noreferrer" href="#">Add to Google Calendar</a><button type="button" class="lib-tool" data-ics>Download calendar file</button></div>
+<p class="kb-help__note">Google Calendar opens a new tab for each event: the daily study time first, then the exam day. The calendar file adds both at once in most calendar apps, including Samsung Calendar and Outlook.</p>
+${badgeLine}
+<p class="ldb__msg" role="status"></p></div>`;
+        document.body.appendChild(el);
+        const box = el.querySelector(".kb-help__box"), msg = el.querySelector(".ldb__msg");
+        const say = (t) => { msg.textContent = t; };
+        const timeIn = el.querySelector("[data-time]"), examIn = el.querySelector("[data-exam]"), go = el.querySelector("[data-gcal]");
+        let examStep = false;
+        const close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); };
+        const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+        document.addEventListener("keydown", onKey, true);
+        el.querySelector(".pal__scrim").addEventListener("click", close);
+        el.querySelector(".fc__x").addEventListener("click", close);
+        const keep = () => {
+            const t = /^\d{2}:\d{2}$/.test(timeIn.value) ? timeIn.value : "19:00";
+            safe(() => localStorage.setItem(REM, t));
+            const ex = /^\d{4}-\d{2}-\d{2}$/.test(examIn.value) ? examIn.value : "";
+            const s = fcSettings();
+            if (s.exam !== ex) { s.exam = ex; saveSettings(s); } // the same exam date the flashcards plan around
+            return { t, ex };
+        };
+        const point = () => { const { t, ex } = keep(); go.href = examStep && ex ? gcalExam(ex) : gcalDaily(t); go.textContent = examStep && ex ? "Add the exam day to Google Calendar" : "Add to Google Calendar"; };
+        point();
+        timeIn.addEventListener("change", () => { examStep = false; point(); });
+        examIn.addEventListener("change", () => { examStep = false; point(); });
+        go.addEventListener("click", () => {
+            const { ex } = keep();
+            setTimeout(() => { if (!examStep && ex) { examStep = true; point(); say("Study time sent to Google Calendar. Tap again to add the exam day."); } else { examStep = false; point(); say("Sent to Google Calendar. Save it there to finish."); } }, 50);
+        });
+        el.querySelector("[data-ics]").addEventListener("click", () => {
+            const { t, ex } = keep();
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([icsText(t, ex)], { type: "text/calendar" }));
+            a.download = "study-reminders.ics";
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+            say("Calendar file downloaded. Open it to add " + (ex ? "the daily study time and the exam day" : "the daily study time") + " to your calendar.");
+        });
+        const bx = el.querySelector("[data-badge]");
+        if (bx) bx.addEventListener("change", () => { safe(() => (bx.checked ? localStorage.removeItem("badge-off") : localStorage.setItem("badge-off", "1"))); setBadge(); say(bx.checked ? "The app icon shows the cards due." : "The app icon shows no number."); });
+        box.focus({ preventScroll: true });
+    };
 
     // FSRS: the next memory state after answering g (1 Again, 2 Hard, 3 Good, 4 Easy)
     const d0 = (g) => clampN(FSRS_W[4] - Math.exp(FSRS_W[5] * (g - 1)) + 1, 1, 10);

@@ -41,11 +41,13 @@ async function expectFits(page) {
 // Screenshots for a person to look at (uploaded by the workflow), light and dark
 async function shots(page, testInfo, name) {
     const dir = path.join(process.env.RESULTS || "/tmp/pw-results", "shots");
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.join(dir, "thumbs"), { recursive: true });
     for (const theme of ["dark", "light"]) {
         await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
         await page.waitForTimeout(150);
         await page.screenshot({ path: path.join(dir, `${testInfo.project.name}--${name}--${theme}.png`) });
+        // A small copy for the log (the workflow prints these), at CSS pixel size
+        await page.screenshot({ path: path.join(dir, "thumbs", `${testInfo.project.name}--${name}--${theme}.jpg`), type: "jpeg", quality: 38, scale: "css" });
     }
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
 }

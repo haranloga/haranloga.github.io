@@ -5376,3 +5376,11 @@ html:has(> body.locked-app), body.locked-app { touch-action: manipulation; }
 @media (max-width: 760px) { .locked-app .brand__last { display: none; } }
 @media (max-width: 600px) { .locked-app .site-nav__link { display: none; } }
 @media print { .home-btn { display: none !important; } }
+
+/* Study reminders dialog (window.__openReminders) */
+.rmd__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--space-3, 0.75rem); margin: var(--space-3, 0.75rem) 0; }
+.rmd__grid label { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-muted); }
+.rmd__grid input { min-height: var(--tap, 44px); padding: 0.4rem 0.6rem; font: inherit; font-weight: 400; color: var(--fg); background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color-scheme: light dark; }
+.rmd__grid input:focus-visible { outline: var(--focus-ring, 2px solid var(--accent)); outline-offset: 1px; }
+.rmd__acts { flex-wrap: wrap; }
+.rmd__go { text-decoration: none; }

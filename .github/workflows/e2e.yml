@@ -67,11 +67,8 @@ jobs:
       - name: Print screenshot thumbnails
         if: always()
         run: |
-          d="${{ runner.temp }}/pw-results/shots"; [ -d "$d" ] || exit 0
-          for f in "$d"/*.png; do
-            n=$(basename "$f" .png)
-            convert "$f" -resize '520x520>' -strip -quality 50 "/tmp/t.jpg" && echo "SHOT $n $(base64 -w0 /tmp/t.jpg)"
-          done
+          d="${{ runner.temp }}/pw-results/shots/thumbs"; [ -d "$d" ] || exit 0
+          for f in "$d"/*.jpg; do echo "SHOT $(basename "$f" .jpg) $(base64 -w0 "$f")"; done
 
       - name: Upload screenshots and report
         if: always()

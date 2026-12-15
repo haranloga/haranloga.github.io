@@ -664,8 +664,10 @@
                 }, p.label, p.count && p.k === "follow" ? h("span", { class: "qa-toc__n", text: String(p.count) }) : null));
             });
             const dets = () => [...body.querySelectorAll("details")];
-            const allLabel = () => { allBtn.textContent = dets().every((d) => d.open) ? "Fold all" : "Open all"; };
-            allBtn.addEventListener("click", () => { const open = !dets().every((d) => d.open); dets().forEach((d) => { if (!(open && d.classList.contains("is-locked"))) d.open = open; }); allLabel(); });
+            // Parts still behind the try-first gate can't open, so they don't count: Open all then reads Fold all
+            const openable = () => dets().filter((d) => !d.classList.contains("is-locked"));
+            const allLabel = () => { allBtn.textContent = openable().every((d) => d.open) ? "Fold all" : "Open all"; };
+            allBtn.addEventListener("click", () => { const open = !openable().every((d) => d.open); dets().forEach((d) => { if (!(open && d.classList.contains("is-locked"))) d.open = open; }); allLabel(); });
             // A locked part stays shut: opening it points you back to the gate
             body.addEventListener("click", (e) => {
                 const sm = e.target.closest(".qa-sec.is-locked > summary");

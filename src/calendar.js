@@ -64,6 +64,8 @@
     const hashOf = (v, d) => "#cal=" + v + "/" + keyOf(v, d);
 
     let S = null; // the open calendar
+    // The calendar button while the calendar is open: back to today, in the view you are in
+    window.__calToday = () => { if (!S) return false; go(S.v, today(), "replace"); window.scrollTo(0, 0); return true; };
     window.__calendar = function (host, spec) {
         const want = fromHash(spec && spec.charAt(0) === "#" ? spec : "#" + (spec || "cal")) || fromHash("#cal");
         if (S && S.sec.isConnected) { go(want.v, want.d, "replace"); return; }
@@ -77,7 +79,7 @@
         sec.setAttribute("aria-label", "Calendar");
         sec.innerHTML = `<div class="cal-bar">
 <div class="cal-bar__top"><button type="button" class="cal-ib cal-back" data-a="close" aria-label="Back to the library" title="Back to the library">${I.back}</button><button type="button" class="cal-title" data-a="jump" title="Go to a date"><span class="cal-title__t"></span><span class="cal-title__c" aria-hidden="true">&#9662;</span></button><input class="cal-jump" type="date" tabindex="-1" aria-hidden="true"><div class="cal-nav"><button type="button" class="cal-ib" data-a="prev" aria-label="Previous">${I.prev}</button><button type="button" class="cal-today" data-a="today">Today</button><button type="button" class="cal-ib" data-a="next" aria-label="Next">${I.next}</button></div></div>
-<div class="cal-bar__row"><div class="cal-seg" role="tablist" aria-label="View">${VIEWS.map(([v, n]) => `<button type="button" role="tab" data-v="${v}" aria-selected="false">${n}</button>`).join("")}</div><div class="cal-chips"></div><div class="cal-tools"><button type="button" class="cal-pen" data-a="pen" aria-pressed="false" title="Write and draw on this page">${I.pen}<span>Pen</span></button><button type="button" class="cal-ib" data-a="search" aria-label="Search the calendar" title="Search the calendar">${I.find}</button><button type="button" class="cal-ib" data-a="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">${I.more}</button><div class="cal-menu" role="menu" hidden><button type="button" role="menuitem" data-a="png">Save as picture</button><button type="button" role="menuitem" data-a="pdf">Save as PDF</button><button type="button" role="menuitem" data-a="erase">Erase all drawing here</button><button type="button" role="menuitem" data-a="pick">Go to a date</button></div></div></div>
+<div class="cal-bar__row"><div class="cal-seg" role="tablist" aria-label="View">${VIEWS.map(([v, n]) => `<button type="button" role="tab" data-v="${v}" aria-selected="false">${n}</button>`).join("")}</div><div class="cal-chips"></div><div class="cal-tools"><button type="button" class="cal-ib" data-a="search" aria-label="Search the calendar" title="Search the calendar">${I.find}</button><button type="button" class="cal-ib" data-a="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">${I.more}</button><div class="cal-menu" role="menu" hidden><button type="button" role="menuitem" data-a="png">Save as picture</button><button type="button" role="menuitem" data-a="pdf">Save as PDF</button><button type="button" role="menuitem" data-a="erase">Erase all drawing here</button><button type="button" role="menuitem" data-a="pick">Go to a date</button></div></div></div>
 </div><div class="cal-body"></div>`;
         host.hidden = true;
         host.after(sec);
@@ -87,15 +89,7 @@
         // The library's own pen steps aside while the calendar is open (one page pen at a time), and comes back after
         const held = window.__pagePen;
         if (held) held.api.cleanup();
-        const from = window.__calFrom ? window.__calFrom() : null;
-        if (from) {
-            const b = sec.querySelector(".cal-back"), nm = (St().title && St().title(from.path)) || nameOf(from.path);
-            b.classList.add("has-from");
-            b.setAttribute("aria-label", "Back to " + nm);
-            b.title = "Back to " + nm + ", where you were";
-            b.insertAdjacentHTML("beforeend", `<span class="cal-back__t">${esc(nm)}</span>`);
-        }
-        S = { sec, host, held, from, body: sec.querySelector(".cal-body"), v: want.v, d: want.d, ink: null, penOn: false, docs: new Map(), acts: new Map(), drawn: new Set(), study: {}, day: ymd(today()), seq: 0, saveT: 0, offs: [] };
+        S = { sec, host, held, from: null, body: sec.querySelector(".cal-body"), v: want.v, d: want.d, ink: null, penOn: false, docs: new Map(), acts: new Map(), drawn: new Set(), study: {}, day: ymd(today()), seq: 0, saveT: 0, offs: [] };
         sec.addEventListener("click", onClick);
         sec.addEventListener("input", onInput);
         sec.addEventListener("change", onChange);
@@ -119,19 +113,37 @@
             if (!S) return;
             if (k.startsWith("ink:/locked/calendar/") && k === "ink:" + S.path) return;
             if (!remote && (k.startsWith("cal:") || k.startsWith("ink:/locked/calendar/"))) return;
-            if (!remote && k.startsWith("calact:")) { clearTimeout(S.sT); S.sT = setTimeout(() => { if (S) { S.acts = new Map(); draw(true); } }, 1500); return; }
+            // What is read once is kept while you move between days and views; a change from elsewhere is read again
+            if (/^cal:\d{4}$/.test(k)) S.docs.delete(+k.slice(4));
+            if (k.startsWith("cards-log:") || k.startsWith("nc:") || k === "qb:state") S.studyAt = 0;
+            if (!remote && k.startsWith("calact:")) { clearTimeout(S.sT); S.sT = setTimeout(() => { if (S) { S.acts.delete(k.slice(7)); draw(true); } }, 1500); return; }
+            if (k.startsWith("calact:")) S.acts.delete(k.slice(7));
             clearTimeout(S.wT); S.wT = setTimeout(() => { if (S && !busyTyping()) draw(true); }, 350);
         });
         if (un) S.offs.push(un);
-        // The pen's own Done button (and its keys) turn it off too: keep the bar's Pen button in step
-        const mo = new MutationObserver((l) => { if (l.some((r) => r.target.classList && r.target.classList.contains("ink-fab"))) penSync(); });
-        mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
-        S.offs.push(() => mo.disconnect());
         S.offs.push(St().onLock(() => close(false)));
+        fromSet();
+        // Opened ahead of time (the calendar button prepares it while you press it): the page you came from is only known
+        // once it is shown
+        if (document.prerendering) { const onShow = () => { if (S && S.sec === sec) fromSet(); }; document.addEventListener("prerenderingchange", onShow, { once: true }); S.offs.push(() => document.removeEventListener("prerenderingchange", onShow)); }
         aiReady();
         tick();
         go(want.v, want.d, "replace");
         window.scrollTo(0, 0);
+    }
+
+    // The back button names the page you came from (and goes back to it, where you were)
+    function fromSet() {
+        const from = window.__calFrom ? window.__calFrom() : null, b = S.sec.querySelector(".cal-back");
+        S.from = from;
+        b.classList.toggle("has-from", !!from);
+        const old = b.querySelector(".cal-back__t");
+        if (old) old.remove();
+        if (!from) { b.setAttribute("aria-label", "Back to the library"); b.title = "Back to the library"; return; }
+        const nm = (St().title && St().title(from.path)) || nameOf(from.path);
+        b.setAttribute("aria-label", "Back to " + nm);
+        b.title = "Back to " + nm + ", where you were";
+        b.insertAdjacentHTML("beforeend", `<span class="cal-back__t">${esc(nm)}</span>`);
     }
 
     // The AI helpers (keys, reading writing) live with the library's highlight tools, which the library home doesn't start.
@@ -171,6 +183,7 @@
         document.querySelectorAll(".app-tabs__cal, .cal-btn").forEach((x) => x.removeAttribute("aria-current"));
         if (s.held && s.held.box.isConnected && window.__ink) window.__ink(s.held.box, s.held.opt);
         if (back !== false && /^#cal/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+        if (window.__libShow) window.__libShow(); // the library, when the calendar opened before it was drawn
         window.scrollTo(0, 0);
     }
 
@@ -182,7 +195,9 @@
         S.v = v; S.d = d;
         lsSet("cal-view", v);
         const h = hashOf(v, d);
-        if (location.hash !== h) { if (how === "push") history.pushState(null, "", h); else history.replaceState(null, "", h); }
+        // Each view you step into is one more entry in the tab's history (calN counts them), so the back button can go
+        // straight back past them to the page you came from
+        if (location.hash !== h) { const st = history.state && typeof history.state === "object" ? history.state : {}; if (how === "push") history.pushState(Object.assign({}, st, { calN: (+st.calN || 0) + 1 }), "", h); else history.replaceState(st, "", h); }
         draw(false);
     }
     const step = (n) => { const { v, d } = S; go(v, v === "d" ? addD(d, n) : v === "w" ? addD(d, 7 * n) : v === "m" ? addM(d, n) : new Date(d.getFullYear() + n, d.getMonth(), 1), "replace"); };
@@ -202,15 +217,6 @@
     function onVis() { if (S && document.visibilityState === "visible" && S.day !== ymd(today())) { S.day = ymd(today()); draw(true); tick(); } }
     const busyTyping = () => { const a = document.activeElement; return !!(a && S && S.sec.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "date"); };
     const penOn = () => !!(S && S.ink && S.ink.isOn());
-    // The Pen button in the calendar's own bar shows whether the pen is on (the pen's floating button is hidden here)
-    function penSync() {
-        const b = S && S.sec.querySelector(".cal-pen");
-        if (!b) return;
-        const on = penOn();
-        b.setAttribute("aria-pressed", String(on));
-        b.querySelector("span").textContent = on ? "Pen on" : "Pen";
-        b.disabled = !S.ink;
-    }
 
     function onKey(e) {
         if (!S || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -252,7 +258,8 @@
         const t = today();
         months.add(ym(t)); months.add(ym(addM(t, -1)));
         await Promise.all([...years].map(docOf).concat([...months].map(actOf)));
-        S.study = St().study();
+        // Study counts look through every deck and book: worked out again at most every 20 seconds, or when they changed
+        if (!S.studyAt || Date.now() - S.studyAt > 20000) { S.study = St().study(); S.studyAt = Date.now(); }
         S.drawn = St().drawn();
     }
     // Keeps today's (and yesterday's) study counts with the day, so a later re-mark elsewhere doesn't change them
@@ -288,7 +295,6 @@
     async function draw(keep) {
         if (!S) return;
         const seq = ++S.seq;
-        if (!keep) { S.docs = new Map(); S.acts = new Map(); }
         await load();
         if (!S || seq !== S.seq) return;
         if (await carry()) { if (!S || seq !== S.seq) return; }
@@ -320,7 +326,6 @@
             if (S.ink && was) S.ink.setOn(true);
         }
         S.penOn = false;
-        penSync();
         keepCounts();
     }
     function weekTitle(a) {
@@ -469,6 +474,7 @@
         const b = e.target.closest("button, a");
         if (!b || !S || !S.sec.contains(b)) return;
         if (b.dataset.tdA) { tdAct(b.closest("[data-td]"), b.dataset.tdA); return; }
+        if (b.dataset.tdTo !== undefined) { const li = b.closest("[data-td]"); if (!b.dataset.tdTo) { const p = b.closest(".cal-tdmv"); if (p) p.remove(); } else if (li) tdMoveTo(li.dataset.td, b.dataset.tdTo); return; }
         if (b.dataset.go) { e.preventDefault(); const [v, k] = b.dataset.go.split("/"); const w = fromHash("#cal=" + v + "/" + k); if (w) go(w.v, w.d, "push"); return; }
         if (b.dataset.v) { go(b.dataset.v, S.d, "push"); return; }
         if (b.dataset.tag !== undefined) { setTag(b.dataset.tag); return; }
@@ -479,7 +485,7 @@
         if (a !== "menu") menu(false);
         if (a === "close") {
             // Came from a page: go back to it, at the same spot, once the note is saved
-            if (S.from && window.__calGoBack) { const s = S; Promise.resolve(saveNow(s)).then(() => { if (S === s) window.__calGoBack(); }); return; }
+            if (S.from && window.__calGoBack) { const s = S; b.classList.add("is-busy"); Promise.resolve(saveNow(s)).then(() => { if (S === s) window.__calGoBack(); }); return; }
             close();
         }
         else if (a === "prev") step(-1);
@@ -493,7 +499,6 @@
             if (!x.trim()) toast("Select some words in your note first.");
             else tdAdd(x).then(() => { toast("Added to the to-do list."); if (ta) ta.setSelectionRange(ta.selectionEnd, ta.selectionEnd); hxBar(); });
         }
-        else if (a === "pen") { if (S.ink) { S.ink.setOn(!S.ink.isOn()); penSync(); } }
         else if (a === "png") picture("png");
         else if (a === "pdf") picture("pdf");
         else if (a === "erase") { if (S.ink && S.ink.count()) S.ink.clear(); else toast("Nothing is drawn on this page."); }
@@ -608,16 +613,41 @@
         const id = li.dataset.td, k = ymd(S.d);
         if (a === "done") { const on = li.querySelector("input").checked; li.classList.toggle("is-done", on); tdEdit((td) => { const x = td.find((e) => e.id === id); if (x) { x.t = Date.now(); if (on) x.d = Date.now(); else delete x.d; } }); }
         else if (a === "del") { tdEdit((td) => { const i = td.findIndex((e) => e.id === id); if (i >= 0) td[i] = { id, t: Date.now(), del: 1 }; }).then(() => toast("To-do deleted.")); }
-        else if (a === "move") {
-            const inp = document.createElement("input");
-            inp.type = "date"; inp.className = "cal-jump"; inp.tabIndex = -1; inp.setAttribute("aria-hidden", "true");
-            inp.value = ymd(addD(S.d < today() ? today() : S.d, 1));
-            li.appendChild(inp);
-            const done = () => { const to = inp.value; inp.remove(); if (!parseDay(to) || to === k) return; tdMove([{ k, id }], to).then((ok) => { if (!S) return; todoDraw(); drawChips(); if (ok) toast("Moved to " + fmt(parseDay(to), { weekday: "short", day: "numeric", month: "short" }) + "."); }); };
-            inp.addEventListener("change", done, { once: true });
-            inp.addEventListener("blur", () => setTimeout(() => inp.remove(), 300), { once: true });
-            try { inp.showPicker(); } catch (e) { inp.removeAttribute("aria-hidden"); inp.classList.add("is-shown"); inp.focus(); }
-        }
+        else if (a === "move") tdMovePanel(li);
+    }
+    // Move a to-do: a small panel under it with Tomorrow, Next Monday and a date field. Picking any of them takes it off
+    // this day at once and puts it on that day. The date field stays on the page while its picker is open (a field that
+    // was taken away when the picker opened never got the picked date).
+    function tdMovePanel(li) {
+        const old = S.sec.querySelector(".cal-tdmv");
+        if (old) { const mine = old.closest("[data-td]") === li; old.remove(); if (mine) return; }
+        const k = ymd(S.d), t = today(), base = S.d > t ? S.d : t, nx = addD(base, 1), mon = addD(monday(base), 7);
+        const short = (d) => fmt(d, { weekday: "short", day: "numeric", month: "short" });
+        const p = document.createElement("div");
+        p.className = "cal-tdmv";
+        p.setAttribute("role", "group");
+        p.setAttribute("aria-label", "Move this to-do to another day");
+        p.innerHTML = `<span class="cal-tdmv__h">Move to</span><button type="button" data-td-to="${ymd(nx)}">${same(nx, addD(t, 1)) ? "Tomorrow" : "Next day"}<small>${esc(short(nx))}</small></button>${ymd(mon) !== ymd(nx) ? `<button type="button" data-td-to="${ymd(mon)}">Next Monday<small>${esc(short(mon))}</small></button>` : ""}<label class="cal-tdmv__d"><span>Pick a date</span><input type="date" class="cal-tdmv__in" aria-label="Pick a date to move it to"></label><button type="button" class="cal-tdmv__x" data-td-to="">Cancel</button>`;
+        li.appendChild(p);
+        const inp = p.querySelector("input");
+        const pick = () => { const to = inp.value; if (parseDay(to) && to !== k) tdMoveTo(li.dataset.td, to); };
+        inp.addEventListener("change", pick);
+        inp.addEventListener("input", pick);
+        const f = p.querySelector("button");
+        if (f) f.focus({ preventScroll: true });
+        p.scrollIntoView({ block: "nearest" });
+    }
+    function tdMoveTo(id, to) {
+        const k = ymd(S.d), d = parseDay(to), panel = S.sec.querySelector(".cal-tdmv");
+        if (panel) panel.remove();
+        if (!d || to === k) return;
+        const li = S.sec.querySelector(`[data-td="${CSS.escape(id)}"]`);
+        if (li) li.classList.add("is-leaving"); // gone from this day straight away; saved just after
+        tdMove([{ k, id }], to).then((ok) => {
+            if (!S) return;
+            todoDraw(); drawChips();
+            toast(ok ? "Moved to " + fmt(d, { weekday: "short", day: "numeric", month: "short" }) + "." : "That to-do could not be moved. Try again.");
+        });
     }
 
     // ── Saving a day ──

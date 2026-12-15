@@ -15,7 +15,7 @@ self.addEventListener("activate", (e) => {
         .then(() => self.clients.claim()));
 });
 
-const isAsset = (p) => /^\/(style\.css|extras\.css|components\.js|katex\.css|glossary\.json)$/.test(p) || p.startsWith("/fonts/") || p.startsWith("/vendor/");
+const isAsset = (p) => /^\/(style\.css|extras\.css|components\.js|calendar\.js|katex\.css|glossary\.json)$/.test(p) || p.startsWith("/fonts/") || p.startsWith("/vendor/");
 
 self.addEventListener("fetch", (e) => {
     const req = e.request;
@@ -30,10 +30,17 @@ self.addEventListener("fetch", (e) => {
 async function page(req, url) {
     const key = url.origin + url.pathname; // one copy per page, whatever the #hash or ?query
     const c = await caches.open(PAGES);
-    try {
-        const r = await fetch(req);
+    const net = fetch(req).then(async (r) => {
         if (r.ok && r.type === "basic" && !r.redirected) await c.put(key, r.clone());
         return r;
+    });
+    net.catch(() => {});
+    try {
+        // A slow connection: after 3 seconds the saved copy opens instead (the fresh one is still saved for next time)
+        const slow = new Promise((res) => setTimeout(res, 3000, null));
+        const r = await Promise.race([net, slow.then(() => c.match(key))]);
+        if (r) return r;
+        return await net;
     } catch (err) {
         const hit = await c.match(key);
         if (hit) return hit;

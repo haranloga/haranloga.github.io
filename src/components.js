@@ -2752,6 +2752,19 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         };
     }
 
+    // Page names alone, for the calendar when it opens before the library is drawn (in memory only)
+    window.__libNames = function (json) {
+        let data;
+        try { data = JSON.parse(json); } catch (e) { return; }
+        const names = new Map();
+        (data && Array.isArray(data.notebooks) ? data.notebooks : []).forEach((n) => {
+            if (!n || !okSlug(n.slug)) return;
+            const t = String(n.title || n.slug);
+            names.set("/locked/" + n.slug + "/", t);
+            (Array.isArray(n.chapters) ? n.chapters : []).forEach((c) => { if (c && okSlug(c.slug)) names.set("/locked/" + n.slug + "/" + c.slug + "/", t + " \u203a " + String(c.title || c.slug)); });
+        });
+        window.__libTitleOf = (p) => names.get(String(p).replace(/[?#].*$/, "").replace(/\/?$/, "/")) || "";
+    };
     window.__renderLibrary = function (out, json) {
         let data;
         try { data = JSON.parse(json); } catch (e) { data = null; }
@@ -6784,21 +6797,38 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     document.addEventListener("click", (e) => {
         const a = e.target.closest && e.target.closest("a.cal-btn, a.app-tabs__cal, a[data-cal-link]");
         if (!a || !/^\/locked\//.test(location.pathname)) return;
-        if (location.pathname === "/locked/" && !/^#(q|a|c)=/.test(location.hash)) { if (!document.querySelector(".cal")) safe(() => sessionStorage.removeItem(CAL_FROM)); return; }
+        if (location.pathname === "/locked/" && !/^#(q|a|c)=/.test(location.hash)) {
+            if (!document.querySelector(".cal")) { safe(() => sessionStorage.removeItem(CAL_FROM)); return; }
+            if (window.__calToday && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__calToday(); }
+            return;
+        }
         safe(() => sessionStorage.setItem(CAL_FROM, JSON.stringify({ u: calHere().slice(0, 600), y: Math.round(window.scrollY), t: Date.now() })));
+        if (!e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { a.classList.add("is-busy"); setTimeout(() => a.classList.remove("is-busy"), 8000); } // shows at once that the tap landed while the calendar opens
     }, true);
     window.__calFrom = () => {
         const o = safe(() => JSON.parse(sessionStorage.getItem(CAL_FROM) || "null"));
         if (!o || typeof o.u !== "string" || !/^\/locked\/[^\s<>"'`\\]*$/.test(o.u) || Date.now() - (+o.t || 0) > 12 * 3600e3) return null;
-        return { u: o.u, y: Math.max(0, +o.y || 0), path: o.u.replace(/[?#].*$/, "") };
+        return { u: o.u, y: Math.max(0, +o.y || 0), path: o.u.replace(/[?#].*$/, ""), fresh: Date.now() - (+o.t || 0) < 60e3 };
     };
+    // Back to the page: through the tab's history when the calendar was opened from it (the browser often still has the
+    // page, scrolled where it was, so it shows at once), otherwise by opening it again (it then scrolls to the same spot)
     window.__calGoBack = () => {
         const f = window.__calFrom();
         if (!f) return false;
         safe(() => { sessionStorage.setItem(CAL_BACK, JSON.stringify({ u: f.u, y: f.y, t: Date.now() })); sessionStorage.removeItem(CAL_FROM); });
+        const st = history.state && typeof history.state === "object" ? history.state : {}, n = st.calBack ? (+st.calN || 0) + 1 : 0;
+        if (n > 0 && n < 50 && n < history.length) {
+            const here = calHere();
+            const t = setTimeout(() => { if (calHere() === here && document.visibilityState === "visible") location.href = f.u; }, 2500);
+            window.addEventListener("pagehide", () => clearTimeout(t), { once: true });
+            history.go(-n);
+            return true;
+        }
         location.href = f.u;
         return true;
     };
+    // Back on a page the browser kept: it is already where you were
+    window.addEventListener("pageshow", (e) => { if (!e.persisted) return; const o = safe(() => JSON.parse(sessionStorage.getItem(CAL_BACK) || "null")); if (o && o.u === calHere()) safe(() => sessionStorage.removeItem(CAL_BACK)); document.querySelectorAll(".cal-btn.is-busy, .app-tabs__cal.is-busy, .cal-back.is-busy").forEach((x) => x.classList.remove("is-busy")); });
     // On the page you came back to: scroll to where you were, as the content grows, until you scroll yourself
     window.__calReturn = () => {
         const o = safe(() => JSON.parse(sessionStorage.getItem(CAL_BACK) || "null"));
@@ -6816,21 +6846,44 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         };
         tryIt();
     };
+    // The library drawn late (the calendar opened first): drawn when the calendar closes, unless the library was locked
+    window.__libShow = () => { const f = window.__libLater; window.__libLater = null; if (f && palKey) f(); };
+    // calendar.js is fetched as soon as the page knows it is for the calendar, while the library is still being opened
+    const calJs = () => {
+        let sc = document.querySelector("script[data-cal-js]");
+        if (sc) return sc;
+        const me = document.querySelector('script[src*="/components.js"]');
+        const v = me && me.src.indexOf("?") > 0 ? me.src.slice(me.src.indexOf("?")) : "";
+        sc = document.createElement("script");
+        sc.src = "/calendar.js" + v;
+        sc.dataset.calJs = "1";
+        sc.addEventListener("load", () => { sc.dataset.ok = "1"; });
+        sc.addEventListener("error", () => { sc.dataset.ok = "0"; });
+        document.head.appendChild(sc);
+        return sc;
+    };
+    if (location.pathname === "/locked/" && /^#cal(=|$)/.test(location.hash)) calJs();
+    // Any other locked page: once it is idle, calendar.js is fetched once per version, so the offline copy has it ready
+    // and the calendar button opens it without a download
+    else if (/^\/locked\//.test(location.pathname)) (window.requestIdleCallback || ((f) => setTimeout(f, 3000)))(() => {
+        const me = document.querySelector('script[src*="/components.js"]'), v = me && me.src.indexOf("?") > 0 ? me.src.slice(me.src.indexOf("?")) : "";
+        if (!v || safe(() => localStorage.getItem("cal-warm")) === v) return;
+        fetch("/calendar.js" + v).then((r) => { if (r.ok) safe(() => localStorage.setItem("cal-warm", v)); }).catch(() => {});
+    }, { timeout: 8000 });
     window.__calOpen = function (spec) {
         if (!palKey) return false;
         const host = document.querySelector("[data-locked-content]");
         if (!host) return false;
-        const go = () => { if (window.__calendar) window.__calendar(host, String(spec || "")); };
+        // Arrived from a page by the calendar button: this history entry is the calendar's first, so its back button can
+        // return through the tab's history (instant when the browser kept that page)
+        const mark = () => { const f = window.__calFrom && window.__calFrom(); const st = history.state && typeof history.state === "object" ? history.state : {}; if (f && f.fresh && !st.calBack) history.replaceState(Object.assign({}, st, { calBack: 1, calN: 0 }), "", location.href); };
+        const go = () => { if (!window.__calendar) return; window.__calendar(host, String(spec || "")); if (document.prerendering) document.addEventListener("prerenderingchange", mark, { once: true }); else mark(); };
         if (window.__calendar) { go(); return true; }
-        if (document.querySelector("script[data-cal-js]")) return true;
-        const me = document.querySelector('script[src*="/components.js"]');
-        const v = me && me.src.indexOf("?") > 0 ? me.src.slice(me.src.indexOf("?")) : "";
-        const sc = document.createElement("script");
-        sc.src = "/calendar.js" + v;
-        sc.dataset.calJs = "1";
-        sc.onload = go;
-        sc.onerror = () => { sc.remove(); if (window.__toast) window.__toast("The calendar could not load. Check the connection and try again."); };
-        document.head.appendChild(sc);
+        const sc = calJs();
+        const failed = () => { sc.remove(); window.__libShow(); if (window.__toast) window.__toast("The calendar could not load. Check the connection and try again."); };
+        if (sc.dataset.ok === "1") go();
+        else if (sc.dataset.ok === "0") failed();
+        else { sc.addEventListener("load", go, { once: true }); sc.addEventListener("error", failed, { once: true }); }
         return true;
     };
 
@@ -7030,8 +7083,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const place = (el, which) => {
                 const q = posAll()[which];
                 if (!q || !(q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1)) { el.style.left = el.style.top = el.style.right = el.style.bottom = ""; el.classList.remove("is-placed"); return; }
+                if (el.hidden) return; // has no size while hidden: placed again when it shows (a guessed size left it half off the screen)
                 const vw = (document.documentElement.clientWidth || window.innerWidth || 1), vh = window.innerHeight, r = el.getBoundingClientRect();
-                const w = r.width || 60, h = r.height || 42;
+                const w = r.width || el.offsetWidth || 120, h = r.height || el.offsetHeight || 42;
                 el.style.left = Math.round(Math.max(4, Math.min(vw - w - 4, q.x * vw))) + "px";
                 el.style.top = Math.round(Math.max(4, Math.min(vh - h - 4, q.y * vh))) + "px";
                 el.style.right = el.style.bottom = "auto";
@@ -7079,7 +7133,10 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             if (grip) drag(bar, grip, "bar");
             const replace = () => { place(fab, "fab"); if (!bar.hidden) place(bar, "bar"); };
             requestAnimationFrame(replace);
-            new MutationObserver(() => { if (!bar.hidden) place(bar, "bar"); }).observe(bar, { attributes: true, attributeFilter: ["hidden"] });
+            const shownMo = new MutationObserver(() => { if (!bar.hidden) place(bar, "bar"); if (!fab.hidden) place(fab, "fab"); });
+            shownMo.observe(bar, { attributes: true, attributeFilter: ["hidden"] });
+            shownMo.observe(fab, { attributes: true, attributeFilter: ["hidden"] });
+            floatOff.push(() => shownMo.disconnect());
             const onR = () => requestAnimationFrame(replace);
             window.addEventListener("resize", onR);
             floatOff.push(() => window.removeEventListener("resize", onR));
@@ -7301,15 +7358,21 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const adopt = (list) => list.forEach((s) => { if (s.a) { truth.set(s, Object.assign({}, s.a, { h: s.h, pts: s.pts.map((p) => p.slice()) })); delete s.a; } });
 
         // ── Drawing ──
+        let fitWas = "";
         const fit = () => {
             view = vRect();
             const dpr = Math.min(3, window.devicePixelRatio || 1), w = view.width, h = view.height;
+            // The same size as before: the canvas is kept (making a full-screen canvas again is what made the pen slow to turn on)
+            const sig = [w, h, view.left, view.top, dpr].join(",");
+            if (sig === fitWas && cv.width) return false;
+            fitWas = sig;
             cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
             cv.style.left = view.left + "px"; cv.style.top = view.top + "px";
             cv.style.width = w + "px"; cv.style.height = h + "px";
             ctx.setTransform(dpr, 0, 0, dpr, -view.left * dpr, -view.top * dpr); // drawing stays in page-client coordinates
             if (scr) { const s = notesLayer.style; s.left = view.left + "px"; s.top = view.top + "px"; s.width = w + "px"; s.height = h + "px"; s.overflow = "hidden"; }
             dirty = true;
+            return true;
         };
         const widthAt = (s, p) => (s.k === "h" ? s.w : s.w * (0.35 + 1.3 * p));
         function drawStroke(s, g, P0) {
@@ -7808,7 +7871,16 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             document.documentElement.classList.toggle("ink-on", v || !!document.querySelector(".ink-cv.is-on:not(.ink-cv--x)"));
             cv.classList.toggle("is-on", v);
             if (v) document.dispatchEvent(new CustomEvent("ink-on", { detail: uid })); // only one pen at a time (page or rough paper)
-            if (v) { if (window.getSelection) window.getSelection().removeAllRanges(); fit(); dirty = true; if (!loaded) reload(); }
+            // Turning it on only shows the tools: the page is measured again only if the window changed (measuring every block
+            // of a long chapter on each tap is what made the pen slow, and on a tablet sometimes stuck)
+            if (v) {
+                const sl = window.getSelection && window.getSelection();
+                if (sl && sl.rangeCount && !sl.isCollapsed) sl.removeAllRanges();
+                fit();
+                if (!loaded) reload();
+                // A page with no writing yet isn't watched for changes, so it is measured once the tap has been answered
+                else if (!strokes.length && !notes.length) (window.requestIdleCallback || ((f) => setTimeout(f, 200)))(() => { if (on && box.isConnected && !strokes.length && !notes.length) { dirty = true; measure(); } });
+            }
             schedule(); refresh();
             if (v) { const b = bar.querySelector(`[data-tool="${prefs.tool}"]`); if (b) b.focus({ preventScroll: true }); } else fab.focus({ preventScroll: true });
         }
@@ -11517,8 +11589,16 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         if (libJson && window.__renderLibrary) {
             out.classList.remove("prose");
             root.classList.add("is-library");
-            window.__renderLibrary(out, libJson.textContent);
-            pagePen(out);
+            const libText = libJson.textContent;
+            const full = () => { window.__renderLibrary(out, libText); pagePen(out); };
+            // Coming for the calendar (#cal): it opens first, and the library behind it is drawn only when you close it
+            if (/^#cal(=|$)/.test(location.hash) && window.__calOpen) {
+                window.__libNames(libText);
+                window.__libLater = full;
+                if (window.__calOpen(location.hash.slice(1))) return;
+                window.__libLater = null;
+            }
+            full();
             return;
         }
         // The interview question bank: its renderer is a file of its own (src/qbank.js), loaded only here

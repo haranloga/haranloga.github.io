@@ -5443,3 +5443,19 @@ html:has(> body.locked-app) { scroll-padding-top: 4.75rem; scroll-padding-bottom
     .qa-facts { column-gap: 0.75rem; }
     .qa-facts span + span::before { content: none; }
 }
+
+/* Text size (Data dialog, /locked/ pages): the whole page scales, because sizes are in rem */
+html[data-text="s"] { font-size: 93.75%; }
+html[data-text="l"] { font-size: 112.5%; }
+html[data-text="xl"] { font-size: 125%; }
+/* More contrast: chosen in the Data dialog, or asked for by the system */
+html[data-contrast="more"] { --fg-muted: var(--fg); --fg-subtle: color-mix(in oklab, var(--fg) 82%, var(--bg)); --border: color-mix(in oklab, var(--fg) 45%, var(--bg)); --border-strong: color-mix(in oklab, var(--fg) 70%, var(--bg)); }
+html[data-contrast="more"] :focus-visible { outline: 3px solid var(--fg) !important; outline-offset: 2px; }
+@media (prefers-contrast: more) {
+    body.locked-app { --fg-muted: var(--fg); --fg-subtle: color-mix(in oklab, var(--fg) 82%, var(--bg)); --border: color-mix(in oklab, var(--fg) 45%, var(--bg)); --border-strong: color-mix(in oklab, var(--fg) 70%, var(--bg)); }
+}
+
+/* Hide pen marks (Pen bar: Hide marks). Page pen only; the paper panel keeps its own */
+html.ink-marks-off .ink-cv--page,
+html.ink-marks-off .ink-notes--page { visibility: hidden; }
+.ink-fab.is-hid::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-muted); box-shadow: 0 0 0 2px var(--bg); }

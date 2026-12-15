@@ -577,6 +577,10 @@ const LS = (() => {
 ${window.__wake ? `<label class="ldb__rem">Keep the screen on for <select data-wake aria-label="Keep the screen on">${[[0, "off (sleeps as usual)"], [10, "10 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [-1, "as long as a page is open"]].map(([v, t]) => `<option value="${v}"${window.__wake.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select> after my last touch</label>` : ""}
 ${window.__lockIdle ? `<label class="ldb__rem">Lock the library when I'm away for <select data-idle aria-label="Lock when away">${[[0, "never"], [5, "5 minutes"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"]].map(([v, t]) => `<option value="${v}"${window.__lockIdle.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
 ${window.__bio ? `<p class="ldb__p ldb__bio" data-bio hidden></p>` : ""}
+${window.__display ? (() => { const d = window.__display.get(); return `<label class="ldb__rem">Text size <select data-textsize aria-label="Text size">${[["s", "smaller"], ["m", "normal"], ["l", "larger"], ["xl", "largest"]].map(([v, t]) => `<option value="${v}"${d.text === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+<label class="ldb__rem"><input type="checkbox" data-contrast${d.contrast ? " checked" : ""}> More contrast (stronger text, borders and focus)</label>
+<label class="ldb__rem"><input type="checkbox" data-savedata${d.saveData ? " checked" : ""}> Save mobile data: don't open pages ahead of time${!d.saveData && d.saving ? " (your browser already asks for this)" : ""}</label>`; })() : ""}
+${window.__problems ? `<div class="ldb__probs" data-problems></div>` : ""}
 <label class="ldb__rem">Remind me to download a copy <select data-rem aria-label="Backup reminder">${[[7, "every week"], [14, "every 2 weeks"], [30, "every month"], [0, "never"]].map(([v, t]) => `<option value="${v}"${LS.backupEvery() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
 <p class="ldb__p">${LS.backupLast() ? "Last copy downloaded " + esc(new Date(LS.backupLast()).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "." : "No copy downloaded from this device yet."}</p>
 <p class="ldb__msg" role="status"></p>
@@ -585,6 +589,16 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 <section class="ldb__sync" data-sync aria-labelledby="ldb-sync-h"></section>`;
             drawSync().catch(() => {});
             drawBio().catch(() => {});
+            drawProblems();
+        }
+        // Problems log: script errors kept on this device, to copy into a report
+        function drawProblems() {
+            const el = body.querySelector("[data-problems]");
+            if (!el || !window.__problems) return;
+            const l = window.__problems.list();
+            el.innerHTML = l.length
+                ? `<p class="ldb__p">${l.length} problem${l.length === 1 ? "" : "s"} noted on this device, the newest ${esc(new Date(l[l.length - 1].t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }))}. <button type="button" class="lib-tool" data-act="probs-copy">Copy them</button> <button type="button" class="lib-tool" data-act="probs-clear">Clear</button></p>`
+                : `<p class="ldb__p">No problems noted on this device.</p>`;
         }
         // Fingerprint or face unlock: on or off on this device (set up from the unlock form, with the password)
         async function drawBio() {
@@ -671,6 +685,12 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         body.addEventListener("click", (e) => {
             const b = e.target.closest("button");
             if (!b) return;
+            if (b.dataset.act === "probs-copy") {
+                const text = window.__problems.list().map((x) => new Date(x.t).toISOString() + " " + x.k + " " + x.p + " " + x.m + (x.w ? " (" + x.w + ")" : "")).join("\n");
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => say("Copied. Paste it into your report."), () => say("Copy did not work here.", true)); else say("Copy did not work here.", true);
+                return;
+            }
+            if (b.dataset.act === "probs-clear") { window.__problems.clear(); drawProblems(); say("The problems log is empty."); return; }
             if (b.dataset.act === "bio-off") { run(async () => { await window.__bio.off(); await drawBio(); say("Fingerprint unlock is off on this device. The passkey it used can be removed in your password manager."); }); return; }
             if (b.dataset.act === "export") run(() => LS.exportFile(), "Copy downloaded. Keep the file somewhere safe.");
             else if (b.dataset.act === "json") run(async () => { const n = await LS.exportJson(); await draw(); say(`Downloaded ${n} saved item${n === 1 ? "" : "s"}. Restore the file on the other device from this dialog.`); });
@@ -687,6 +707,12 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             if (gx && window.__glossary) { if (gx.checked) { window.__glossary.on(); window.__glossary.mark(document); say("Terms are underlined again: hover, tap or press Enter on one to see what it means."); } else { try { localStorage.setItem("gl-off", "1"); } catch (er) { /* blocked */ } window.__glossary.unmark(document); say("Term definitions are off."); } return; }
             const wk = e.target.closest("[data-wake]");
             if (wk && window.__wake) { window.__wake.set(+wk.value); say(+wk.value > 0 ? "The screen stays on until " + wk.options[wk.selectedIndex].text + " pass with no touch, key, pen or scroll." : +wk.value < 0 ? "The screen stays on while a library page is open and showing." : "The screen sleeps as usual."); return; }
+            const ts = e.target.closest("[data-textsize]");
+            if (ts && window.__display) { window.__display.set({ text: ts.value }); say("Text size is " + ts.options[ts.selectedIndex].text + " on this device."); return; }
+            const ct = e.target.closest("[data-contrast]");
+            if (ct && window.__display) { window.__display.set({ contrast: ct.checked }); say(ct.checked ? "More contrast is on." : "Normal contrast."); return; }
+            const sd = e.target.closest("[data-savedata]");
+            if (sd && window.__display) { window.__display.set({ saveData: sd.checked }); say(sd.checked ? "Pages open only when you tap them. Reload for this page to stop opening the next one." : "The next chapter opens ahead of time again."); return; }
             const idle = e.target.closest("[data-idle]");
             if (idle && window.__lockIdle) { window.__lockIdle.set(+idle.value); say(+idle.value ? "The library locks itself after " + idle.options[idle.selectedIndex].text + " with no touch, key or scroll." : "The library stays unlocked until you lock it or the time you picked at unlock runs out."); return; }
             const rem = e.target.closest("[data-rem]");
@@ -5348,7 +5374,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 
         // ── Layers ──
         const cv = document.createElement("canvas");
-        cv.className = "ink-cv" + (scr ? " ink-cv--panel" : "");
+        cv.className = "ink-cv" + (scr ? " ink-cv--panel" : (!opt.path || opt.main) ? " ink-cv--page" : "");
         cv.setAttribute("aria-hidden", "true");
         document.body.appendChild(cv);
         const ctx = cv.getContext("2d");
@@ -5360,7 +5386,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 <div class="ink-grp ink-selgrp" role="group" aria-label="Selection" hidden><button type="button" data-i="seldel">Delete</button><button type="button" data-i="selcard" title="Turn the selected drawing into a flashcard">Card</button><button type="button" data-i="selnone">Deselect</button></div>
 <div class="ink-grp ink-colors" role="group" aria-label="Colour">${INK_COLORS.concat(["#facc15"]).map((c) => `<button type="button" class="ink-sw" data-c="${c}" style="--sw:${c}" aria-label="Colour ${c}"></button>`).join("")}<label class="ink-sw ink-sw--custom" title="Pick any colour"><input type="color" aria-label="Custom colour" value="#ef4444"></label></div>
 <label class="ink-grp ink-size" title="Thickness"><span class="ink-dot" aria-hidden="true"></span><input type="range" min="1" max="24" step="0.5" value="3" aria-label="Thickness"></label>
-<div class="ink-grp"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button><button type="button" data-i="pentest" title="Check whether the S Pen side button reaches this page. When it does, a click while the pen hovers turns Pen mode on or off">Pen button</button></div>
+<div class="ink-grp"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button><button type="button" data-i="pentest" title="Check whether the S Pen side button reaches this page. When it does, a click while the pen hovers turns Pen mode on or off">Pen button</button>${!scr && (!opt.path || opt.main) ? '<button type="button" data-i="vis" title="Hide your pen marks and sticky notes on every page until Pen is turned on again">Hide marks</button>' : ""}</div>
 <div class="ink-grp"><button type="button" data-i="pagecard" title="Turn what you drew on screen into a flashcard">Card</button></div>
 <div class="ink-grp"><button type="button" data-i="undo" aria-label="Undo" title="Undo (Ctrl+Z)">&#8630;</button><button type="button" data-i="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button><button type="button" data-i="clear" aria-label="Clear this page's ink" title="Clear this page's ink">Clear</button></div>
 <button type="button" class="ink-done" data-i="toggle" aria-label="Done">Done</button>
@@ -5368,6 +5394,15 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 </div>`;
         (opt.uiHost || document.body).appendChild(ui);
         const bar = ui.querySelector(".ink-bar"), fab = ui.querySelector(".ink-fab"), range = ui.querySelector('input[type="range"]'), custom = ui.querySelector('input[type="color"]'), msg = ui.querySelector(".ink-msg");
+        // Show or hide your marks (page pen only): kept per device, shown again when Pen turns on
+        function marksHidden(h) {
+            if (scr || !(!opt.path || opt.main)) return;
+            document.documentElement.classList.toggle("ink-marks-off", h);
+            try { if (h) localStorage.setItem("ink-hide", "1"); else localStorage.removeItem("ink-hide"); } catch (e) { /* storage blocked */ }
+            fab.title = h ? "Your pen marks are hidden. Turn Pen on to show them again" : "Write and draw on this page";
+            fab.classList.toggle("is-hid", h);
+        }
+        if (!scr && (!opt.path || opt.main)) { let h0 = false; try { h0 = localStorage.getItem("ink-hide") === "1"; } catch (e) { /* storage blocked */ } if (h0) marksHidden(true); }
         const say = (t) => { msg.textContent = t; };
         const savePrefs = () => save("ink-prefs", prefs);
 
@@ -5707,7 +5742,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const recolor = (col) => changeStrokes(sel, (s) => Object.assign({}, s, { c: col.toLowerCase() }));
         // Sticky notes: small text boxes anchored like strokes (a heading and a width fraction)
         const notesLayer = document.createElement("div");
-        notesLayer.className = "ink-notes" + (scr ? " ink-notes--panel" : "");
+        notesLayer.className = "ink-notes" + (scr ? " ink-notes--panel" : (!opt.path || opt.main) ? " ink-notes--page" : "");
         document.body.appendChild(notesLayer);
         const noteEls = new Map();
         const noteById = (id) => notes.find((n) => n.id === id);
@@ -6077,6 +6112,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const mainPen = !scr && (!opt.path || opt.main); // the page's own pen (a chapter, or a view of the question bank): its on/off carries to the next page in this tab
         function setOn(v) {
             on = v;
+            if (v && mainPen) marksHidden(false);
             if (mainPen) try { if (v) sessionStorage.setItem("ink-pen", "1"); else sessionStorage.removeItem("ink-pen"); } catch (e) { /* storage blocked */ }
             if (!v) { leveling = false; sel = new Set(); }
             bar.hidden = !v;
@@ -6100,6 +6136,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (b.dataset.i === "pagecard") inkCard(strokes.filter(visible));
             else if (b.dataset.i === "toggle") setOn(!on);
             else if (b.dataset.i === "snap") { prefs.snap = !prefs.snap; savePrefs(); refresh(); }
+            else if (b.dataset.i === "vis") { marksHidden(true); setOn(false); }
             else if (b.dataset.i === "pentest") penTest();
             else if (b.dataset.i === "level") { leveling = !leveling; refresh(); say(leveling ? "Drag a box round the writing to level it" : stat()); }
             else if (b.dataset.i === "undo") doUndo();

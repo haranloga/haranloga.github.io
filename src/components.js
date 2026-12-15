@@ -1558,3 +1558,51 @@ document.addEventListener("DOMContentLoaded", () => {
     document.addEventListener("visibilitychange", beat);
 })();
 
+
+// Display and data choices for the library (/locked/ pages, set in the Data dialog), applied as early as this
+// script runs: text size, more contrast, and saving mobile data (no pages opened ahead of time). Device only.
+(function () {
+    if (!/^\/locked\//.test(location.pathname)) return;
+    const get = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
+    const set = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* storage blocked */ } };
+    const root = document.documentElement;
+    const saving = () => get("save-data") === "1" || !!(navigator.connection && navigator.connection.saveData);
+    const apply = () => {
+        const fs = get("text-size");
+        if (/^(s|l|xl)$/.test(fs)) root.setAttribute("data-text", fs); else root.removeAttribute("data-text");
+        if (get("contrast") === "more") root.setAttribute("data-contrast", "more"); else root.removeAttribute("data-contrast");
+        // Save data: drop the speculation rules, so no page is opened ahead of time
+        if (saving()) document.querySelectorAll('script[type="speculationrules"]').forEach((s) => s.remove());
+    };
+    apply();
+    window.__display = {
+        get: () => ({ text: get("text-size") || "m", contrast: get("contrast") === "more", saveData: get("save-data") === "1", saving: saving() }),
+        set: (o) => { if ("text" in o) set("text-size", o.text === "m" ? "" : o.text); if ("contrast" in o) set("contrast", o.contrast ? "more" : ""); if ("saveData" in o) set("save-data", o.saveData ? "1" : ""); apply(); },
+        saving,
+    };
+    addEventListener("storage", (e) => { if (e.key === "text-size" || e.key === "contrast" || e.key === "save-data") apply(); });
+})();
+
+// Problems log (/locked/ pages): script errors are kept on this device only (the newest 50), so a problem can be
+// copied from the Data dialog and reported. Nothing is sent anywhere.
+(function () {
+    if (!/^\/locked\//.test(location.pathname)) return;
+    const K = "problems-log";
+    const read = () => { try { const l = JSON.parse(localStorage.getItem(K) || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+    const add = (kind, msg, where) => {
+        try {
+            const l = read(), m = String(msg || "").slice(0, 300), last = l[l.length - 1];
+            if (!m || (last && last.m === m && Date.now() - last.t < 10000)) return;
+            l.push({ t: Date.now(), k: kind, m, w: String(where || "").replace(location.origin, "").slice(0, 160), p: location.pathname });
+            while (l.length > 50) l.shift();
+            localStorage.setItem(K, JSON.stringify(l));
+        } catch (e) { /* storage blocked or full */ }
+    };
+    addEventListener("error", (e) => { if (e && e.message) add("error", e.message, (e.filename || "") + ":" + (e.lineno || 0)); });
+    addEventListener("unhandledrejection", (e) => {
+        const r = e && e.reason;
+        if (r && (r.name === "AbortError")) return; // a request we stopped ourselves
+        add("promise", r ? r.message || r.name || String(r) : "unknown", r && r.stack ? String(r.stack).split("\n").slice(1, 2).join("").trim() : "");
+    });
+    window.__problems = { list: read, clear: () => { try { localStorage.removeItem(K); } catch (e) { /* blocked */ } }, add };
+})();

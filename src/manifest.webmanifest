@@ -31,6 +31,40 @@
   ],
   "shortcuts": [
     {
+      "name": "Today",
+      "short_name": "Today",
+      "description": "What is due and your target for today",
+      "url": "/locked/#today",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Question bank",
+      "short_name": "Questions",
+      "url": "/locked/questions/",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Cards due",
+      "short_name": "Cards",
+      "url": "/locked/#due",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
       "name": "Search",
       "url": "/locked/#search",
       "icons": [
@@ -70,5 +104,9 @@
   "display_override": [
     "standalone",
     "minimal-ui"
+  ],
+  "categories": [
+    "education",
+    "productivity"
   ]
 }

@@ -242,6 +242,7 @@
         const wrap = h("div", { class: "qb" });
         out.appendChild(wrap);
 
+        const baseTitle = document.title;
         function draw() {
             const rt = route();
             if (rt.sec !== view.sec) { view.sec = rt.sec; view.role = ""; savePref(); }
@@ -255,6 +256,9 @@
             swipe = null;
             drawView(rt);
             penFor(rt);
+            // The tab and the app switcher name what is open, not just "Question bank"
+            const qt = rt.q ? (rt.q.ans && rt.q.ans.q) || rt.q.title : rt.round || "";
+            document.title = (qt ? String(qt).replace(/\s+/g, " ").trim().slice(0, 90) + " · " : "") + baseTitle;
         }
         function drawView(rt) {
             if (rt.page === "practice") { drawPractice(rt.q); return; }

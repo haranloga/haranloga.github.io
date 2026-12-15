@@ -3681,7 +3681,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         if (!ncPractice(book) || !main || !c || !okSlug(c.slug)) return;
         const key = ceKey(book, c.slug);
         const root = document.documentElement;
-        let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null;
+        let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null, attrComp = null;
         let tSave = 0, writing = false, dirty = new Set(), gone = new Set(), mode = "code", writeMode = false, coach = safe(() => localStorage.getItem("ce-coach")) === "1", coachT = 0, coachLast = 0, coachKey = "", coachHold = 0, coachOff = false, lineAuto = false;
         let lineCtl = null, unwatch = null, closed = true, failed = "";
         // The problem on LeetCode and NeetCode: a link the page itself gives wins; LeetCode falls back to its usual address,
@@ -3919,6 +3919,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         const fs = () => Math.min(24, Math.max(11, +safe(() => localStorage.getItem("ce-fs")) || (innerWidth < 600 ? 14 : 15)));
         const wrapOn = () => { const v = safe(() => localStorage.getItem("ce-wrap")); return v ? v === "1" : innerWidth < 600; };
         const theme = (n) => CM.EditorView.theme({ "&": { fontSize: n + "px" } });
+        const attrsFor = (L) => CM.EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", autocomplete: "off", spellcheck: "false", "data-gramm": "false", "aria-label": L.name + " code" });
         const makeState = (t) => {
             const L = CE_LANGS[t.lang];
             return CM.EditorState.create({
@@ -3931,7 +3932,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                     CM.EditorState.tabSize.of(4),
                     unitComp.of(CM.indentUnit.of(L.unit)), comp.of(extsFor(t.lang)), wrapComp.of(wrapOn() ? CM.EditorView.lineWrapping : []), fsComp.of(theme(fs())),
                     // Code must reach the editor as written: no capitals, corrections or spelling marks from the keyboard or handwriting
-                    CM.EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", autocomplete: "off", spellcheck: "false", "data-gramm": "false", "aria-label": L.name + " code" }),
+                    attrComp.of(attrsFor(L)),
                     CM.EditorView.clipboardInputFilter ? CM.EditorView.clipboardInputFilter.of((txt) => ceNorm(txt)) : [],
                     hintField,
                     CM.EditorView.updateListener.of(onUpdate),
@@ -4073,6 +4074,15 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             // The menu sets this tab's language. An empty tab gets that language's starter; code already written is kept as it is
             const was = t.lang;
             if (writeMode || !view) { clearTimeout(taT); taSync(); }
+            else {
+                // In the editor the tab keeps its undo history: the language is switched in place, and a new starter is one undo step
+                const L2 = CE_LANGS[lang], swap = isStarter(t) && t.code !== L2.start;
+                t.lang = lang;
+                view.dispatch({ changes: swap ? { from: 0, to: view.state.doc.length, insert: L2.start } : [], effects: [comp.reconfigure(extsFor(lang)), unitComp.reconfigure(CM.indentUnit.of(L2.unit)), attrComp.reconfigure(attrsFor(L2))] });
+                if (!swap && !isStarter(t) && window.__toast) window.__toast("This tab is now " + L2.name + ". Your " + CE_LANGS[was].name + " code was kept as it is; + starts a new tab.");
+                touch(t); drawTabs(); status();
+                return;
+            }
             if (isStarter(t)) { if (t.code !== CE_LANGS[lang].start) { wRec(t); t.code = CE_LANGS[lang].start; } }
             else if (window.__toast) window.__toast("This tab is now " + CE_LANGS[lang].name + ". Your " + CE_LANGS[was].name + " code was kept as it is; + starts a new tab.");
             t.lang = lang; states.delete(t.id); touch(t); showTab();
@@ -4959,7 +4969,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             st = ceClean(doc);
             if (!st.tabs.length) { const t = newTab(safe(() => localStorage.getItem("ce-lang")) in CE_LANGS ? localStorage.getItem("ce-lang") : "python"); st.tabs.push(t); st.act = t.id; }
             if (!CM) { drawTabs(); setWrite(true); return; }
-            comp = new CM.Compartment(); wrapComp = new CM.Compartment(); unitComp = new CM.Compartment(); fsComp = new CM.Compartment();
+            comp = new CM.Compartment(); wrapComp = new CM.Compartment(); unitComp = new CM.Compartment(); fsComp = new CM.Compartment(); attrComp = new CM.Compartment();
             makeHintField();
             const ed = $(".ce-ed");
             ed.innerHTML = "";

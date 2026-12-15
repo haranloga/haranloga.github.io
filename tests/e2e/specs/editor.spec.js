@@ -41,7 +41,7 @@ test("Write box: the cursor comes back to its line, Ln and Col show, and the las
     expect(errors).toEqual([]);
 });
 
-test("Text size and wrap keep the undo history of other solutions", async ({ page }) => {
+test("Text size, wrap and language keep the undo history of every solution", async ({ page }) => {
     const errors = watchErrors(page);
     await openEditor(page);
     await setCode(page, "first = 1\n");
@@ -51,6 +51,9 @@ test("Text size and wrap keep the undo history of other solutions", async ({ pag
     await menu(page, "wrap");
     await page.locator(".ce-tab").first().click();
     expect(await docNow(page)).toContain("first = 1");
+    // changing the language keeps it too
+    await page.locator(".ce-lang").selectOption("java");
+    await expect(page.locator(".ce-tab[aria-selected=true]")).toContainText(/java/i);
     await tool(page, "undo").click();
     await expect.poll(() => docNow(page)).not.toContain("first = 1");
     expect(errors).toEqual([]);

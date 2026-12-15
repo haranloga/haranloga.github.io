@@ -1293,6 +1293,18 @@ document.addEventListener("DOMContentLoaded", () => {
         return open ? n.children.reduce((s, c) => s + visibleLeaves(c, depth + 1, maxDepth), 0) : 1;
     }
 
+    // Nothing but headings (or the chapter's own bars) before it in its section of the page
+    function atTop(pre) {
+        const box = pre.closest("[data-locked-content], .prose, article, main");
+        if (!box) return false;
+        for (let el = pre; el && el !== box; el = el.parentElement) {
+            for (let p = el.previousElementSibling; p; p = p.previousElementSibling) {
+                if (/^(P|UL|OL|TABLE|PRE|BLOCKQUOTE|FIGURE|DL)$/.test(p.tagName) && p.textContent.trim()) return false;
+            }
+        }
+        return true;
+    }
+
     // Only one map can fill the window at a time
     let filled = null;
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && filled) filled(); });
@@ -1305,8 +1317,38 @@ document.addEventListener("DOMContentLoaded", () => {
         for (const code of blocks) {
             const pre = code.parentElement;
             if (!pre || !pre.isConnected) continue;
+            if (pre.closest("details.mindmap-fold:not([open])")) continue; // drawn when opened
             const data = parse(code.textContent);
             if (!data) continue; // empty: leave the block as it is
+            // A map above the page's first paragraph starts as one line that opens it, so the text starts near the
+            // top. Opening one keeps the next ones open (localStorage mm-top-open), closing one folds them again.
+            if (!pre.closest("details.mindmap-fold, .bk-map") && atTop(pre)) {
+                let n = 0;
+                walk(data, () => n++);
+                const tmp0 = document.createElement("div");
+                tmp0.innerHTML = data.content;
+                const fold = document.createElement("details");
+                fold.className = "mindmap-fold";
+                const sum = document.createElement("summary");
+                const t = document.createElement("span");
+                t.className = "mindmap-fold__t";
+                t.textContent = "Mind map";
+                const k = document.createElement("span");
+                k.className = "mindmap-fold__k";
+                k.textContent = (tmp0.textContent.trim() ? tmp0.textContent.trim().slice(0, 60) + " · " : "") + (n - 1) + " topics";
+                sum.append(t, k);
+                pre.replaceWith(fold);
+                fold.append(sum, pre);
+                let keep = null;
+                try { keep = localStorage.getItem("mm-top-open"); } catch (e) { /* storage blocked */ }
+                fold.addEventListener("toggle", () => {
+                    try { localStorage.setItem("mm-top-open", fold.open ? "1" : "0"); } catch (e) { /* storage blocked */ }
+                    if (fold.open && fold.querySelector("pre > code.language-markmap")) render(fold);
+                });
+                if (keep !== "1") continue;
+                fold.open = true; // toggle fires and draws it
+                continue;
+            }
             let count = 0;
             walk(data, () => count++);
             const expandLevel = count > 80 ? 3 : -1; // everything open for review, unless huge

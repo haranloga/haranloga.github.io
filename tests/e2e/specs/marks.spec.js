@@ -17,3 +17,30 @@ test("Hide marks hides the page ink until Pen is turned on again", async ({ page
     await expect(page.locator("html")).not.toHaveClass(/ink-marks-off/);
     expect(errors).toEqual([]);
 });
+
+// My marks: a stroke drawn on a page is listed with a picture, and the link opens the page at that spot
+test("My marks lists a page with writing and jumps back to it", async ({ page }) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-notebook/");
+    await page.locator(".ink-ui:not(.ink-ui--panel) .ink-fab").click();
+    const p = page.locator("[data-locked-content] p").nth(2);
+    await p.scrollIntoViewIfNeeded();
+    const b = await p.boundingBox();
+    await page.mouse.move(b.x + 20, b.y + b.height + 6);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) await page.mouse.move(b.x + 20 + i * 12, b.y + b.height + 6 + (i % 3) * 4);
+    await page.mouse.up();
+    await page.locator(".ink-ui:not(.ink-ui--panel) .ink-fab").click();
+    await page.waitForTimeout(1500);
+    await page.goto("/locked/");
+    await page.locator(".lib-tools [data-marks]").click();
+    const it = page.locator(".mks__it").first();
+    await expect(it).toBeVisible();
+    await expect(it).toContainText("stroke");
+    const href = await it.getAttribute("href");
+    expect(href).toMatch(/test-notebook\/#mark=/);
+    await it.click();
+    await expect(page).toHaveURL(/#mark=/);
+    await expect(page.locator(".ink-ping")).toHaveCount(1, { timeout: 8000 });
+    expect(errors).toEqual([]);
+});

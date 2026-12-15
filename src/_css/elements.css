@@ -5491,3 +5491,28 @@ html.ink-marks-off .ink-notes--page { visibility: hidden; }
 .lib-tools > .btn, .lib-tools > a, .lib-tools > button { font-size: var(--fs-sm); }
 /* Pen bar: the highlighter shows its own colours in place of the pen colours (is-hl, set in __ink's refresh) */
 .ink-ui:not(.is-hl) .ink-sw--hl, .ink-ui.is-hl .ink-sw--pen { display: none; }
+
+/* A mind map above a page's first paragraph starts as one line (components.js, mindmap-fold) */
+.mindmap-fold { margin: 1rem 0 1.4rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); }
+.mindmap-fold > summary { display: flex; align-items: center; gap: 0.6rem; min-height: var(--tap, 44px); padding: 0.4rem 0.9rem; cursor: pointer; list-style: none; }
+.mindmap-fold > summary::-webkit-details-marker { display: none; }
+.mindmap-fold > summary::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--fg-muted); border-bottom: 2px solid var(--fg-muted); transform: rotate(-45deg); transition: transform var(--dur-1, 0.12s) ease; }
+.mindmap-fold[open] > summary::before { transform: rotate(45deg); }
+.mindmap-fold__t { font-weight: 650; }
+.mindmap-fold__k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--fg-muted); }
+.mindmap-fold > .mindmap { margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); }
+@media (prefers-reduced-motion: reduce) { .mindmap-fold > summary::before { transition: none; } }
+
+/* My marks: every page with handwriting or sticky notes, with a small picture of the writing */
+.mks__list { display: grid; gap: var(--space-2); margin-top: var(--space-3); max-height: min(62vh, 640px); overflow: auto; overscroll-behavior: contain; }
+.mks__it { display: grid; grid-template-columns: 96px 1fr; gap: var(--space-3); align-items: center; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: inherit; text-decoration: none; min-height: var(--tap); }
+.mks__it:hover, .mks__it:focus-visible { border-color: var(--accent); background: var(--bg-hover); }
+.mks__pic { width: 96px; height: 60px; border-radius: var(--radius-xs); background: var(--bg-elev); border: 1px solid var(--border); }
+.mks__tx { display: grid; gap: 2px; min-width: 0; }
+.mks__tx strong { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.mks__m, .mks__q { font-size: var(--fs-xs); color: var(--fg-muted); }
+.mks__q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The spot a My marks link opened */
+.ink-ping { position: fixed; z-index: 130; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 3px solid var(--accent); pointer-events: none; animation: ink-ping 0.9s ease-out 2; }
+@keyframes ink-ping { from { transform: scale(0.4); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ink-ping { animation: none; opacity: 0.8; } }

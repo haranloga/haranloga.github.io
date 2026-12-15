@@ -1482,7 +1482,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 <div class="lib-stat"><span class="lib-stat__n">${sum((n) => n.questions)}</span><span class="lib-stat__l">Revise questions</span></div>
 <button type="button" class="lib-stat lib-stat--due" data-due-tile><span class="lib-stat__n" data-due-count>0</span><span class="lib-stat__l">Due for review</span></button>
 </div>
-<div class="lib-tools"><a class="lib-tool lib-tool--cal" href="#cal" data-cal-link>Calendar</a><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-reminders>Study reminders</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
+<div class="lib-tools"><a class="lib-tool lib-tool--cal" href="#cal" data-cal-link>Calendar</a><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-marks>My marks</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-reminders>Study reminders</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
 </section>
 <section class="lib-today" id="today" aria-labelledby="lib-today-h">
 <div class="lib-today__head"><h2 class="lib-h" id="lib-today-h">Today</h2><button type="button" class="lib-today__set" data-target-set>My target</button></div>
@@ -1748,6 +1748,8 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         });
         const nsBtn = $("[data-notes-search]");
         if (nsBtn) nsBtn.addEventListener("click", () => { if (window.__openNotesSearch) window.__openNotesSearch(); });
+        const mkBtn = $("[data-marks]");
+        if (mkBtn) mkBtn.addEventListener("click", () => { if (window.__openMarks) window.__openMarks(); });
         const scBtn = $("[data-scratch]");
         if (scBtn) scBtn.addEventListener("click", () => { if (window.__openScratchList) window.__openScratchList(); });
         if (/^#scratch=/.test(location.hash) && window.__scratchOpen) window.__scratchOpen(location.hash.slice(9));
@@ -5655,6 +5657,86 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         }
         el.querySelector("input").focus();
     };
+    // My marks: every page with your handwriting or sticky notes, with a small picture of the writing, newest change
+    // first, each opening the page at that spot (#mark=<id>, handled by __ink). Decrypted here in memory only.
+    window.__openMarks = async function () {
+        if (!palKey || document.querySelector(".mks")) return;
+        const prev = document.activeElement;
+        const el = document.createElement("div");
+        el.className = "kb-help ldb mks";
+        el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="dialog" aria-modal="true" aria-labelledby="mks-h" tabindex="-1"><div class="kb-help__head"><h2 id="mks-h">My marks</h2><button type="button" class="fc__x" aria-label="Close">&times;</button></div><p class="kb-help__sub">Pages with your handwriting or sticky notes. Tap one to open the page at that spot.</p><div class="mks__list" aria-live="polite"><p class="ldb__note">Reading your marks...</p></div></div>`;
+        document.body.appendChild(el);
+        const close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); };
+        const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+        document.addEventListener("keydown", onKey, true);
+        el.querySelector(".pal__scrim").addEventListener("click", close);
+        el.querySelector(".fc__x").addEventListener("click", close);
+        el.querySelector(".kb-help__box").focus({ preventScroll: true });
+        const lib = await libData().catch(() => null);
+        const names = new Map();
+        if (lib) lib.notebooks.forEach((n) => { if (!n || !okSlug(n.slug)) return; names.set("/locked/" + n.slug + "/", String(n.title || n.slug)); (Array.isArray(n.chapters) ? n.chapters : []).forEach((c) => { if (c && okSlug(c.slug)) names.set("/locked/" + n.slug + "/" + c.slug + "/", String(n.title || n.slug) + " \u203a " + String(c.title || c.slug)); }); });
+        const nameOf = (p) => names.get(p) || (p.startsWith("/locked/questions/") ? "Question bank" : "") || p.replace(/^\/locked\//, "").replace(/\/$/, "").replace(/\//g, " \u203a ");
+        const rows = [], when = new Map();
+        ((await LS.entries().catch(() => null)) || []).forEach(([k, v, t]) => { if (v != null) when.set(k, t); });
+        for (const k of LS.keys()) {
+            if (!k.startsWith("ink:/locked/") || k.startsWith("ink:/locked/rough/") || k.startsWith("ink:/locked/calendar/")) continue;
+            const p = k.slice(4);
+            const d = await inkRead(p);
+            if (!d.s.length && !d.n.length) continue;
+            // the picture: the biggest group of strokes written under one heading
+            const by = new Map();
+            d.s.forEach((x) => { const g = by.get(x.h) || []; g.push(x); by.set(x.h, g); });
+            const group = [...by.values()].sort((a, b) => b.length - a.length)[0] || [];
+            const first = group[0] || null;
+            const scratch = p.startsWith("/locked/scratch/");
+            let href = scratch ? "/locked/#scratch=" + p.split("/")[3] : pageOf(p);
+            const target = first ? first.id : d.n[0] ? d.n[0].id : "";
+            if (!scratch && target && href.indexOf("#") < 0) href += "#mark=" + target;
+            rows.push({ p, name: scratch ? "Scratch page" : nameOf(p), s: d.s.length, n: d.n.length, group, note: d.n[0] ? d.n[0].t : "", href, t: when.get(k) || 0 });
+        }
+        if (!el.isConnected) return;
+        const list = el.querySelector(".mks__list");
+        list.textContent = "";
+        if (!rows.length) { list.innerHTML = '<p class="ldb__note">No handwriting or sticky notes yet. Turn on Pen on any page to write.</p>'; return; }
+        rows.sort((a, b) => b.t - a.t || a.name.localeCompare(b.name));
+        for (const r of rows) {
+            const a = document.createElement("a");
+            a.className = "mks__it";
+            a.href = r.href;
+            const cv = document.createElement("canvas");
+            cv.className = "mks__pic";
+            cv.width = 192; cv.height = 120;
+            cv.setAttribute("aria-hidden", "true");
+            const g = cv.getContext("2d");
+            const pts = r.group.flatMap((x) => x.pts);
+            if (pts.length) {
+                // x is a fraction of the page width and y pixels, so scale x by a typical page width first
+                const W = 720, xs = pts.map((q) => q[0] * W), ys = pts.map((q) => q[1]);
+                const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+                const k = Math.min((cv.width - 16) / Math.max(20, x1 - x0), (cv.height - 16) / Math.max(20, y1 - y0));
+                const ox = (cv.width - (x1 - x0) * k) / 2, oy = (cv.height - (y1 - y0) * k) / 2;
+                g.lineCap = "round"; g.lineJoin = "round";
+                for (const st of r.group) {
+                    g.strokeStyle = st.c; g.globalAlpha = st.k === "h" ? 0.45 : 1; g.lineWidth = Math.max(1, Math.min(8, st.w * k * (st.k === "h" ? 1 : 0.8)));
+                    g.beginPath();
+                    st.pts.forEach((q, i) => { const X = ox + (q[0] * W - x0) * k, Y = oy + (q[1] - y0) * k; if (i) g.lineTo(X, Y); else g.moveTo(X, Y); });
+                    g.stroke();
+                }
+            }
+            const tx = document.createElement("span");
+            tx.className = "mks__tx";
+            const b = document.createElement("strong");
+            b.textContent = r.name;
+            const m = document.createElement("span");
+            m.className = "mks__m";
+            m.textContent = [r.s ? r.s + (r.s === 1 ? " stroke" : " strokes") : "", r.n ? r.n + (r.n === 1 ? " sticky note" : " sticky notes") : ""].filter(Boolean).join(", ");
+            tx.append(b, m);
+            if (r.note) { const q = document.createElement("span"); q.className = "mks__q"; q.textContent = r.note.slice(0, 120); tx.appendChild(q); }
+            a.append(cv, tx);
+            a.addEventListener("click", () => close());
+            list.appendChild(a);
+        }
+    };
     window.__openNotesSearch = async function () {
         if (!palKey || document.querySelector(".nsr")) return;
         const prev = document.activeElement;
@@ -6488,7 +6570,33 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const reload = () => inkRead(path).then((d) => {
             if (!box.isConnected) return;
             if (unitW) { if (dirty || !fNow) measure(); const k = fNow || 1; d.s.forEach((s) => { s.w *= k; s.pts = s.pts.map((q) => [q[0], q[1] * k, q[2]]); }); d.n.forEach((n) => { n.y *= k; }); }
-            adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
+            adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh();
+            // #mark=<id> (from My marks): scroll to that stroke or sticky note, once, and point it out
+            const mk = !scr && !jumped && /(?:^#|&)mark=([a-z0-9]{4,16})$/.exec(location.hash);
+            if (mk) { jumped = true; setTimeout(() => goMark(mk[1]), 120); }
+        });
+        let jumped = false;
+        function goMark(id) {
+            if (!box.isConnected) return;
+            const st = strokes.find((x) => x.id === id), nt = st ? null : notes.find((x) => x.id === id);
+            if (!st && !nt) return;
+            if (mainPen) marksHidden(false);
+            measure();
+            const xs = st ? st.pts.map((q) => q[0]) : [nt.x];
+            const y = st ? headTop(st.h) + Math.min(...st.pts.map((q) => q[1])) : headTop(nt.h) + nt.y;
+            window.scrollTo({ top: Math.max(0, y - window.innerHeight * 0.3), behavior: "instant" });
+            dirty = true; schedule();
+            requestAnimationFrame(() => {
+                measure();
+                const yy = toClientY(st ? headTop(st.h) + st.pts[0][1] : headTop(nt.h) + nt.y);
+                const ping = document.createElement("div");
+                ping.className = "ink-ping";
+                ping.style.left = Math.round(boxR.left + (Math.min(...xs) + Math.max(...xs)) / 2 * boxR.width) + "px";
+                ping.style.top = Math.round(yy) + "px";
+                document.body.appendChild(ping);
+                setTimeout(() => ping.remove(), 1800);
+            });
+        }
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
             if (e.key === inkKey(path) && !cur && !notesLayer.contains(document.activeElement)) reload(); // drawn in another tab
@@ -9081,6 +9189,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         else E.push({ k: "act", t: "Exam mode", sub: "Timer, checklist and commands", href: "/locked/cheatsheet/#exam" });
         if (document.querySelector(".locked__cards")) E.push({ k: "act", t: "Flashcards", sub: "The revise questions on this page", run: () => { const b = document.querySelector(".locked__cards"); if (b) b.click(); } });
         E.push({ k: "act", t: "Search my notes", sub: "Highlights, notes, cards and sticky notes", run: () => window.__openNotesSearch && window.__openNotesSearch() });
+        E.push({ k: "act", t: "My marks", sub: "Every page you wrote or drew on, with a small picture", run: () => window.__openMarks && window.__openMarks() });
         E.push({ k: "act", t: "Scratch pages", sub: "Blank pages to draw and write on", run: () => window.__openScratchList && window.__openScratchList() });
         E.push({ k: "act", t: "Study reminders", sub: "A daily study time and your exam date in your calendar", run: () => window.__openReminders && window.__openReminders() });
         E.push({ k: "act", t: "Keyboard shortcuts", sub: "Press ? any time", run: () => openHelp() });

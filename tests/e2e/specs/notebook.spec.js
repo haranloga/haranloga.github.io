@@ -79,3 +79,16 @@ test("Ctrl+K palette searches inside the books", async ({ page }, testInfo) => {
     await expect(pal).toBeHidden();
     expect(errors).toEqual([]);
 });
+
+// A mind map at the very top of a page starts as one line and opens on a tap
+test("top mind map starts folded and opens", async ({ page }) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-notebook/");
+    const fold = page.locator("details.mindmap-fold");
+    await expect(fold).toHaveCount(1);
+    await expect(fold).not.toHaveAttribute("open", "");
+    await expect(fold.locator("summary")).toContainText("Mind map");
+    await fold.locator("summary").click();
+    await expect(fold.locator(".mindmap svg, svg").first()).toBeVisible({ timeout: 10000 });
+    expect(errors).toEqual([]);
+});

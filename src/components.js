@@ -4235,6 +4235,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // layout changes a little. A finger scrolls the page while the pen draws.
     const INK_MAX_STROKES = 2500, INK_MAX_CHARS = 1500000;
     const INK_COLORS = ["#ffffff", "#111111", "#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#a855f7", "#ec4899"];
+    // The highlighter has colours of its own, shown in place of the pen colours while it is picked (any page, the calendar too).
+    const HL_INK = [["#facc15", "Yellow"], ["#4ade80", "Green"], ["#38bdf8", "Blue"], ["#f472b6", "Pink"], ["#fb923c", "Orange"], ["#c084fc", "Purple"]];
     const inkKey = (p) => "ink:" + hlPath(p);
     const inkId = () => (Math.random().toString(36).slice(2) + "000000").slice(0, 8);
     const isInt = (n) => Number.isInteger(n) && Math.abs(n) < 1e7;
@@ -6559,6 +6561,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (!CAL_DAY.test(k) || !x || typeof x !== "object") return;
             const r = { t: +x.t || 0 };
             if (typeof x.tx === "string" && x.tx) r.tx = x.tx.slice(0, 20000);
+            // highlights on the typed note: [start, end, colour 1..5], in order, not overlapping, inside the text
+            if (r.tx && Array.isArray(x.hx)) {
+                let end = 0;
+                const hx = x.hx.slice(0, 400).filter((h) => Array.isArray(h) && Number.isInteger(h[0]) && Number.isInteger(h[1]) && Number.isInteger(h[2]) && h[0] >= 0 && h[1] > h[0] && h[1] <= r.tx.length && h[2] >= 1 && h[2] <= 5).sort((a, b) => a[0] - b[0]).filter((h) => (h[0] >= end ? ((end = h[1]), true) : false)).map((h) => [h[0], h[1], h[2]]);
+                if (hx.length) r.hx = hx;
+            }
             if (CAL_TAGS.includes(x.tg)) r.tg = x.tg;
             if (typeof x.lb === "string" && x.lb.trim()) r.lb = x.lb.trim().slice(0, 80);
             if (["dots", "blank", "lines", "grid"].includes(x.bg)) r.bg = x.bg;
@@ -6865,7 +6873,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 <div class="ink-bar" role="toolbar" aria-label="Pen tools" hidden>
 <div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). Holding the S Pen button while writing, or the eraser end, also erases">${ERASE_ICON()}</button><button type="button" data-tool="lasso" aria-label="Select" title="Select (L). Circle strokes to move, recolour, delete or turn into a card">${LASSO_ICON()}</button><button type="button" data-tool="note" aria-label="Sticky note" title="Sticky note (T). Tap the page to add one">${NOTE_ICON()}</button></div>
 <div class="ink-grp ink-selgrp" role="group" aria-label="Selection" hidden><button type="button" data-i="seldel">Delete</button><button type="button" data-i="selcard" title="Turn the selected drawing into a flashcard">Card</button><button type="button" data-i="selnone">Deselect</button></div>
-<div class="ink-grp ink-colors" role="group" aria-label="Colour">${INK_COLORS.concat(["#facc15"]).map((c) => `<button type="button" class="ink-sw" data-c="${c}" style="--sw:${c}" aria-label="Colour ${c}"></button>`).join("")}<label class="ink-sw ink-sw--custom" title="Pick any colour"><input type="color" aria-label="Custom colour" value="#ef4444"></label></div>
+<div class="ink-grp ink-colors" role="group" aria-label="Colour">${INK_COLORS.concat(["#facc15"]).map((c) => `<button type="button" class="ink-sw ink-sw--pen" data-c="${c}" style="--sw:${c}" aria-label="Colour ${c}"></button>`).join("")}${HL_INK.map(([c, n]) => `<button type="button" class="ink-sw ink-sw--hl" data-c="${c}" style="--sw:${c}" aria-label="${n} highlighter" title="${n}"></button>`).join("")}<label class="ink-sw ink-sw--custom" title="Pick any colour"><input type="color" aria-label="Custom colour" value="#ef4444"></label></div>
 <label class="ink-grp ink-size" title="Thickness"><span class="ink-dot" aria-hidden="true"></span><input type="range" min="1" max="24" step="0.5" value="3" aria-label="Thickness"></label>
 <div class="ink-grp"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button><button type="button" data-i="pentest" title="Check whether the S Pen side button reaches this page. When it does, a click while the pen hovers turns Pen mode on or off">Pen button</button></div>
 <div class="ink-grp"><button type="button" data-i="pagecard" title="Turn what you drew on screen into a flashcard">Card</button></div>
@@ -7574,6 +7582,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             ui.querySelector(".ink-selgrp").hidden = !sel.size;
             ui.querySelectorAll(".ink-sw[data-c]").forEach((b) => b.setAttribute("aria-pressed", String(prefs.tool !== "erase" && b.dataset.c.toLowerCase() === t.c.toLowerCase())));
             ui.classList.toggle("is-erase", prefs.tool === "erase");
+            ui.classList.toggle("is-hl", prefs.tool === "hl" && !sel.size); // highlighter colours in place of the pen colours
             ui.querySelector('[data-i="snap"]').setAttribute("aria-pressed", String(!!prefs.snap));
             ui.querySelector('[data-i="level"]').setAttribute("aria-pressed", String(leveling));
             const hl = prefs.tool === "hl";

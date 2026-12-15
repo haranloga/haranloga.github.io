@@ -230,3 +230,29 @@ html.cal-open .app-tabs__b.is-here:not(.app-tabs__cal) { color: var(--fg-muted);
 
 /* Back to top sits above the Pen button, never on it */
 @media (min-width: 861px) { html.cal-open .back-to-top { right: 1.2rem; bottom: calc(4.6rem + env(safe-area-inset-bottom)); } }
+
+/* Highlighter for the typed note: marks on a layer behind the transparent text box (hxDraw in calendar.js). The layer must
+   lay the text out exactly like the box, so it copies the box's font, padding and borders, and wraps the same way. */
+.cal {
+    --cal-hx1: oklch(0.92 0.1 95); --cal-hx2: oklch(0.91 0.09 150); --cal-hx3: oklch(0.9 0.08 240); --cal-hx4: oklch(0.9 0.08 350); --cal-hx5: oklch(0.9 0.08 305);
+}
+[data-theme="dark"] .cal {
+    --cal-hx1: oklch(0.5 0.11 95 / 0.65); --cal-hx2: oklch(0.48 0.1 150 / 0.65); --cal-hx3: oklch(0.48 0.1 240 / 0.65); --cal-hx4: oklch(0.48 0.1 350 / 0.65); --cal-hx5: oklch(0.48 0.1 305 / 0.65);
+}
+.cal-txw { position: relative; border-radius: var(--radius-sm); background: var(--bg); }
+.cal-txw .cal-tx { position: relative; z-index: 1; display: block; background: transparent; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; }
+.cal-txb { position: absolute; inset: 0; z-index: 0; margin: 0; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; border-style: solid; border-color: transparent; box-sizing: border-box; border-radius: var(--radius-sm); }
+.cal-hx { color: transparent; padding: 0; margin: 0; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.cal-hx--1 { background: var(--cal-hx1); } .cal-hx--2 { background: var(--cal-hx2); } .cal-hx--3 { background: var(--cal-hx3); } .cal-hx--4 { background: var(--cal-hx4); } .cal-hx--5 { background: var(--cal-hx5); }
+.cal-hxbar { display: flex; align-items: center; gap: 0.45rem; width: fit-content; max-width: 100%; margin-top: -0.2rem; padding: 0.3rem 0.45rem 0.3rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elev); box-shadow: var(--shadow-sm); animation: cal-hx-in var(--dur-1, 0.15s) ease-out; }
+.cal-hxbar[hidden], .cal-hxno[hidden] { display: none; }
+.cal-hxbar__t { font-size: var(--fs-xs); font-weight: 600; color: var(--fg-muted); margin-right: 0.1rem; }
+.cal-hxsw { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--fg) 18%, transparent); cursor: pointer; }
+.cal-hxsw[data-hx="1"] { background: oklch(0.87 0.15 95); } .cal-hxsw[data-hx="2"] { background: oklch(0.82 0.15 150); } .cal-hxsw[data-hx="3"] { background: oklch(0.8 0.12 240); } .cal-hxsw[data-hx="4"] { background: oklch(0.8 0.13 350); } .cal-hxsw[data-hx="5"] { background: oklch(0.78 0.13 305); }
+.cal-hxsw:hover, .cal-hxsw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cal-hxno { height: 28px; padding: 0 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.cal-hxno:hover { border-color: var(--accent); color: var(--accent); }
+@media (pointer: coarse) { .cal-hxsw { width: 34px; height: 34px; } .cal-hxno { height: 34px; } }
+@keyframes cal-hx-in { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .cal-hxbar { animation: none; } }
+@media print { .cal-hxbar { display: none !important; } }

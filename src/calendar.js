@@ -13,6 +13,7 @@
     const PAGE_H = 700; // one step of a day page's height, in the same units
     const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
     const toast = (m) => { if (window.__toast) window.__toast(m); };
+    const HX = ["Yellow", "Green", "Blue", "Pink", "Purple"]; // highlight colours for the typed note, as on the notes pages
     const p2 = (n) => String(n).padStart(2, "0");
     const ymd = (d) => d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
     const ym = (d) => d.getFullYear() + "-" + p2(d.getMonth() + 1);
@@ -93,6 +94,11 @@
         window.addEventListener("resize", onResize);
         document.addEventListener("visibilitychange", onVis);
         document.addEventListener("click", onDocClick, true);
+        document.addEventListener("selectionchange", hxBar);
+        sec.addEventListener("scroll", onTxScroll, true);
+        // A colour tap must not take the focus or the selection away from the note
+        sec.addEventListener("pointerdown", (e) => { if (e.target.closest(".cal-hxbar button")) e.preventDefault(); });
+        sec.addEventListener("mousedown", (e) => { if (e.target.closest(".cal-hxbar button")) e.preventDefault(); });
         const un = St().watch((k) => { clearTimeout(S && S.wT); if (S) S.wT = setTimeout(() => { if (S && !busyTyping()) draw(true); }, 350); });
         if (un) S.offs.push(un);
         S.offs.push(St().onLock(() => close(false)));
@@ -130,6 +136,8 @@
         window.removeEventListener("resize", onResize);
         document.removeEventListener("visibilitychange", onVis);
         document.removeEventListener("click", onDocClick, true);
+        document.removeEventListener("selectionchange", hxBar);
+        if (s.txRo) s.txRo.disconnect();
         document.querySelectorAll(".cal-dlg, .cal-print").forEach((x) => x.remove());
         s.sec.remove();
         s.host.hidden = false;
@@ -266,6 +274,7 @@
         body.innerHTML = v === "y" ? yearHtml() : v === "m" ? monthHtml() : v === "w" ? weekHtml() : dayHtml();
         S.path = path;
         refreshSide();
+        if (v === "d") noteSetup();
         fit();
         const sheet = body.querySelector(".cal-sheet");
         if (sameView && S.ink) { S.ink.layout(); }
@@ -353,7 +362,7 @@
 <div class="cal-dh"><span class="cal-dh__big">${d.getDate()}</span><span class="cal-dh__t"><b>${esc(fmt(d, { weekday: "long" }))}</b><span>${esc(fmt(d, { month: "long", year: "numeric" }))}</span><span class="cal-dh__when"></span></span></div>
 <div class="cal-blk"><div class="cal-tags" role="radiogroup" aria-label="Colour for this day"><button type="button" role="radio" class="cal-tg" data-tag="" aria-checked="${!r.tg}">None</button>${Object.keys(TAGS).map((t) => `<button type="button" role="radio" class="cal-tg" data-tag="${t}" style="--tg:${TAGS[t][1]}" aria-checked="${r.tg === t}">${TAGS[t][0]}</button>`).join("")}</div>
 <input class="cal-lb" type="text" maxlength="80" placeholder="${r.tg === "exam" ? "Which exam? (for the countdown)" : "Label (optional)"}" aria-label="Label for this day" value="${esc(r.lb || "")}"${r.tg || r.lb ? "" : " hidden"}></div>
-<div class="cal-blk cal-note"><label class="cal-h" for="cal-tx">Notes</label><textarea id="cal-tx" class="cal-tx" rows="5" placeholder="Type, or write with the S Pen in this box" spellcheck="true">${esc(r.tx || "")}</textarea><div class="cal-note__row"><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status"></span></div></div>
+<div class="cal-blk cal-note"><label class="cal-h" for="cal-tx">Notes</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx" rows="5" placeholder="Type, or write with the S Pen in this box. Select words to highlight them." spellcheck="true">${esc(r.tx || "")}</textarea></div><div class="cal-hxbar" role="toolbar" aria-label="Highlight the selected words" hidden><span class="cal-hxbar__t">Highlight</span>${HX.map((n, i) => `<button type="button" class="cal-hxsw" data-hx="${i + 1}" aria-label="${n}" title="${n}"></button>`).join("")}<button type="button" class="cal-hxno" data-hx="0" title="Take the highlight off the selected words">Clear</button></div><div class="cal-note__row"><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status"></span></div></div>
 <div class="cal-blk cal-log"></div>
 <div class="cal-blk cal-paperset"><span class="cal-h">Paper</span><div class="cal-segs">${BGS.map(([b, n]) => `<button type="button" data-bg="${b}" aria-pressed="${bg === b}">${n}</button>`).join("")}</div><div class="cal-segs"><button type="button" data-a="taller">Add space</button><button type="button" data-a="shorter"${hg > 1 ? "" : " disabled"}>Less space</button></div></div>
 </div>
@@ -393,6 +402,7 @@
         if (b.dataset.go) { e.preventDefault(); const [v, k] = b.dataset.go.split("/"); const w = fromHash("#cal=" + v + "/" + k); if (w) go(w.v, w.d, "push"); return; }
         if (b.dataset.v) { go(b.dataset.v, S.d, "push"); return; }
         if (b.dataset.tag !== undefined) { setTag(b.dataset.tag); return; }
+        if (b.dataset.hx !== undefined) { hxApply(+b.dataset.hx); return; }
         if (b.dataset.bg) { setDay((r) => { r.bg = b.dataset.bg; }); const p = S.sec.querySelector(".cal-paper"); if (p) p.dataset.bg = b.dataset.bg; S.sec.querySelectorAll(".cal-paperset [data-bg]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); return; }
         const a = b.dataset.a;
         if (!a) return;
@@ -452,6 +462,7 @@
     }
     function onInput(e) {
         if (!S) return;
+        if (e.target.matches(".cal-tx:not(.cal-read__tx)")) { hxShift(e.target.value); hxDraw(); hxBar(); }
         if (e.target.matches(".cal-tx, .cal-lb")) {
             const sv = S.sec.querySelector(".cal-saved");
             if (sv) sv.textContent = "Saving…";
@@ -467,11 +478,95 @@
         if (!tx) return;
         const k = ymd(s.d), y = s.d.getFullYear(), doc = s.docs.get(y), cur = (doc && doc.d[k]) || {};
         const nt = tx.value, nl = lb ? lb.value.trim() : cur.lb || "";
-        if ((cur.tx || "") === nt && (cur.lb || "") === nl) { const sv = s.sec.querySelector(".cal-saved"); if (sv && sv.textContent) sv.textContent = "Saved"; return; }
-        if (doc) doc.d[k] = Object.assign({}, cur, { tx: nt, lb: nl, t: Date.now() });
-        St().update(y, (c) => { const r = Object.assign({}, c.d[k] || {}); if (nt) r.tx = nt; else delete r.tx; if (nl) r.lb = nl; else delete r.lb; r.t = Date.now(); c.d[k] = r; return c; }).then((res) => {
+        const nh = s.hx && s.hx.length && nt ? s.hx.map((x) => x.slice()) : null, hs = JSON.stringify(nh || []);
+        if ((cur.tx || "") === nt && (cur.lb || "") === nl && JSON.stringify(cur.hx || []) === hs) { const sv = s.sec.querySelector(".cal-saved"); if (sv && sv.textContent) sv.textContent = "Saved"; return; }
+        if (doc) { doc.d[k] = Object.assign({}, cur, { tx: nt, lb: nl, t: Date.now() }); if (nh) doc.d[k].hx = nh; else delete doc.d[k].hx; }
+        St().update(y, (c) => { const r = Object.assign({}, c.d[k] || {}); if (nt) r.tx = nt; else delete r.tx; if (nl) r.lb = nl; else delete r.lb; if (nh) r.hx = nh; else delete r.hx; r.t = Date.now(); c.d[k] = r; return c; }).then((res) => {
             if (res) { s.docs.set(y, res); const sv = s.sec.querySelector(".cal-saved"); if (sv && S === s) { sv.textContent = "Saved"; setTimeout(() => { if (sv.textContent === "Saved") sv.textContent = ""; }, 1600); } if (S === s) drawChips(); }
         });
+    }
+
+    // ── Highlighter for the typed note: [start, end, colour 1..5] ranges kept with the day (hx), drawn as marks on a layer
+    // behind the transparent text box, laid out exactly like it, so the words stay a plain textarea (keyboard, S Pen
+    // handwriting, spellcheck) and the colours sit under them. The colour row shows only while words are selected.
+    function noteSetup() {
+        const ta = S.body.querySelector(".cal-tx");
+        if (!ta) return;
+        const r = rec(ymd(S.d));
+        S.txv = ta.value;
+        S.hx = Array.isArray(r.hx) ? r.hx.filter((x) => Array.isArray(x) && x[0] < x[1] && x[1] <= ta.value.length).map((x) => x.slice()) : [];
+        if (S.txRo) S.txRo.disconnect();
+        S.txRo = window.ResizeObserver ? new ResizeObserver(() => hxDraw()) : null;
+        if (S.txRo) S.txRo.observe(ta);
+        hxDraw(); hxBar();
+    }
+    function hxDraw() {
+        const ta = S && S.body.querySelector(".cal-tx"), b = ta && ta.previousElementSibling;
+        if (!b || !b.matches(".cal-txb")) return;
+        ta.parentElement.classList.toggle("has-hx", S.hx.length > 0);
+        if (!S.hx.length) { if (b.firstChild) b.textContent = ""; return; }
+        const cs = getComputedStyle(ta);
+        ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing", "wordSpacing", "tabSize", "textTransform", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth"].forEach((p) => { b.style[p] = cs[p]; });
+        // room for the text box's own scrollbar, so the words wrap at the same place
+        const sb = ta.offsetWidth - ta.clientWidth - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0);
+        if (sb > 0) b.style.paddingRight = (parseFloat(cs.paddingRight) || 0) + sb + "px";
+        const t = ta.value, f = document.createDocumentFragment();
+        let at = 0;
+        S.hx.forEach(([a, z, c]) => {
+            if (a > at) f.appendChild(document.createTextNode(t.slice(at, a)));
+            const m = document.createElement("mark");
+            m.className = "cal-hx cal-hx--" + c;
+            m.textContent = t.slice(a, z);
+            f.appendChild(m);
+            at = z;
+        });
+        f.appendChild(document.createTextNode(t.slice(at) + "\n "));
+        b.textContent = "";
+        b.appendChild(f);
+        b.scrollTop = ta.scrollTop;
+    }
+    function onTxScroll(e) { if (e.target.matches && e.target.matches(".cal-tx")) { const b = e.target.previousElementSibling; if (b && b.matches(".cal-txb")) b.scrollTop = e.target.scrollTop; } }
+    // the text changed: move, grow or shrink the highlights with it (one changed stretch, found from both ends)
+    function hxShift(nv) {
+        const ov = S.txv || "";
+        S.txv = nv;
+        if (!S.hx.length || ov === nv) return;
+        let p = 0;
+        const lo = ov.length, ln = nv.length;
+        while (p < lo && p < ln && ov.charCodeAt(p) === nv.charCodeAt(p)) p++;
+        let q = 0;
+        while (q < lo - p && q < ln - p && ov.charCodeAt(lo - 1 - q) === nv.charCodeAt(ln - 1 - q)) q++;
+        const oe = lo - q, ne = ln - q, dl = ln - lo;
+        const mS = (x) => (x < p ? x : x >= oe ? x + dl : ne);
+        const mE = (x) => (x <= p ? x : x >= oe ? x + dl : p);
+        S.hx = S.hx.map(([a, z, c]) => [mS(a), mE(z), c]).filter(([a, z]) => z > a);
+    }
+    function hxApply(c) {
+        const ta = S && S.body.querySelector(".cal-tx");
+        if (!ta) return;
+        const a = Math.min(ta.selectionStart, ta.selectionEnd), z = Math.max(ta.selectionStart, ta.selectionEnd);
+        if (z <= a) { toast("Select some words in your note first."); return; }
+        S.txv = ta.value;
+        const out = [];
+        S.hx.forEach(([x, y, k]) => { if (y <= a || x >= z) out.push([x, y, k]); else { if (x < a) out.push([x, a, k]); if (y > z) out.push([z, y, k]); } });
+        if (c >= 1 && c <= 5) out.push([a, z, c]);
+        out.sort((m, n) => m[0] - n[0]);
+        S.hx = out.reduce((l, x) => { const w = l[l.length - 1]; if (w && w[2] === x[2] && w[1] >= x[0]) w[1] = Math.max(w[1], x[1]); else l.push(x); return l; }, []);
+        hxDraw();
+        if (c) ta.setSelectionRange(z, z); // the colour shows at once, not hidden under the selection
+        hxBar();
+        saveNow(S);
+    }
+    // show the colour row while words in the note are selected; Clear only when the selection touches a highlight
+    function hxBar() {
+        if (!S) return;
+        const bar = S.body.querySelector(".cal-hxbar"), ta = S.body.querySelector(".cal-tx");
+        if (!bar || !ta) return;
+        const a = Math.min(ta.selectionStart, ta.selectionEnd), z = Math.max(ta.selectionStart, ta.selectionEnd);
+        const show = document.activeElement === ta && z > a;
+        if (bar.hidden === show) bar.hidden = !show;
+        const no = bar.querySelector(".cal-hxno");
+        if (no) no.hidden = !S.hx.some(([x, y]) => x < z && y > a);
     }
 
     // ── Search the calendar: typed notes, writing turned into text and labels, every year ──
@@ -565,6 +660,7 @@
             const tx = S && S.sec.querySelector(".cal-tx:not(.cal-read__tx)");
             if (!tx || !ta.value.trim()) return;
             tx.value = (tx.value.trim() ? tx.value.replace(/\s+$/, "") + "\n\n" : "") + ta.value.trim();
+            hxShift(tx.value); hxDraw();
             saveNow(S);
             el.__close();
             toast("Added to this day's notes.");
@@ -599,7 +695,8 @@
             const rad = parseFloat(st.borderTopLeftRadius) || 0;
             g.save();
             if (clip) { g.beginPath(); g.rect(clip.left + ox, clip.top + oy, clip.width, clip.height); g.clip(); }
-            if (!clear(st.backgroundColor)) { g.fillStyle = st.backgroundColor; rr(b.left + ox, b.top + oy, b.width, b.height, rad); g.fill(); }
+            if (el.matches(".cal-hx")) { g.fillStyle = st.backgroundColor; for (const q of el.getClientRects()) g.fillRect(q.left + ox, q.top + oy, q.width, q.height); } // a highlight, line by line
+            else if (!clear(st.backgroundColor)) { g.fillStyle = st.backgroundColor; rr(b.left + ox, b.top + oy, b.width, b.height, rad); g.fill(); }
             ["Top", "Right", "Bottom", "Left"].forEach((s) => {
                 const w = parseFloat(st["border" + s + "Width"]) || 0, c = st["border" + s + "Color"];
                 if (!w || clear(c) || st["border" + s + "Style"] === "none") return;

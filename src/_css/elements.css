@@ -5368,3 +5368,6 @@ html:has(> body.locked-app), body.locked-app { touch-action: manipulation; }
 @media (max-width: 760px) { .locked-app .brand__last { display: none; } }
 @media (max-width: 600px) { .locked-app .site-nav__link { display: none; } }
 @media print { .home-btn { display: none !important; } }
+
+/* Pen bar: the highlighter shows its own colours in place of the pen colours (is-hl, set in __ink's refresh) */
+.ink-ui:not(.is-hl) .ink-sw--hl, .ink-ui.is-hl .ink-sw--pen { display: none; }

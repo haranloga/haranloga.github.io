@@ -6475,6 +6475,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                     const bw = +x.bw;
                     if (bw >= 40 && bw <= 4000) o.bw = Math.round(bw);
                     o.tx = String(x.tx || "").slice(0, o.bw ? 3000 : 200); // the same limit as NOTE_MAX in qbank.js
+                    if (o.bw && x.pt) o.pt = String(x.pt).slice(0, 300); // the part a note is about (it sits beside it)
                 }
                 if (o.k === "cm") { o.pt = String(x.pt || "").slice(0, 300); o.tx = String(x.tx || "").slice(0, 12000); if (x.by) o.by = String(x.by).slice(0, 60); if (+x.ct > 0) o.ct = +x.ct; o.p = "0,0"; }
                 return o;
@@ -8653,7 +8654,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 if (!note) return;
                 const d = asking.dg, cut = note.length > 3000;
                 let r = false;
-                try { r = d.add(cut ? note.slice(0, 2990).replace(/\s+\S*$/, "") + " ..." : note, aiColor); } catch (x) { r = false; }
+                // from one part's chat: the note goes beside that part and names it
+                try { r = d.add(cut ? note.slice(0, 2990).replace(/\s+\S*$/, "") + " ..." : note, aiColor, partOfQ(asking.q, d)); } catch (x) { r = false; }
                 if (!r) { copyText(note, b); return window.__toast && window.__toast("The diagram is not on this page any more, so the answer was copied."); }
                 closeAi();
                 if (window.__toast) window.__toast(cut ? "Added to the diagram, shortened to fit. Drag it with Move to place it." : "Added to the diagram. Drag it with Move to place it, and rub it out or Undo to take it off.");
@@ -9133,7 +9135,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             let q = "Diagram: " + title;
             const taken = new Set([...dgs.entries()].filter(([f]) => f !== fig).map(([, x]) => x.q));
             for (let k = 2; taken.has(q); k++) q = "Diagram: " + title + " (" + k + ")"; // two diagrams with one title keep their own chats
-            const d = { q, cv: aicCv(q), fig, desc: String(info.desc).slice(0, 3000), title, add: (t, c) => (fig.isConnected ? info.add(t, c) : false), has: (t) => t && fig.textContent.indexOf(t.slice(0, 40)) >= 0 };
+            const d = { q, cv: aicCv(q), fig, desc: String(info.desc).slice(0, 3000), title, add: (t, c, pt) => (fig.isConnected ? info.add(t, c, pt) : false), has: (t) => t && fig.textContent.indexOf(t.slice(0, 40)) >= 0 };
             // info.comment(part, text, colour, by): keeps words as a comment on one part; says whether it could
             if (typeof info.comment === "function") d.comment = (p, t, c, by) => (fig.isConnected ? info.comment(p, t, c, by) : false);
             dgs.set(fig, d);

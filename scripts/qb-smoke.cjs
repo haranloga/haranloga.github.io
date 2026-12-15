@@ -171,9 +171,25 @@ setTimeout(async () => {
         const mn = svg.querySelector('g.qd-ink-n[data-id="' + md + '"]');
         ok(mn && mn.querySelector("tspan.qd-ink-nb6") && mn.querySelector("tspan.qd-ink-nc") && [...mn.querySelectorAll("tspan.qd-ink-nm")].map((t) => t.textContent).join(" ") === "• • 1. 2." && !/\*\*|`/.test(mn.textContent), "a note's Markdown is drawn: bold, code, bullets and numbers, with no stray marks");
         ok(mn.getAttribute("data-qp") === "My note on the diagram: Cache keeps hot rows. - reads go to Redis first - misses go to the database 1. check the cache 2. fall back", "a note is named by its own words for Pick a part");
+        // A note about one part: an About line, a line to the part, and the parts it names are links
+        const boxes = [...svg.querySelectorAll("g.qd-n[data-qp]")];
+        const nameOf = (g) => [...g.querySelectorAll("text.qd-l")].map((t) => t.textContent).join(" ").trim();
+        const other = boxes.find((g, i) => i && nameOf(g).length >= 3 && nameOf(g) !== nameOf(boxes[0]));
+        let nNotes = 3;
+        if (boxes[0] && other) {
+            const ptn = fig.__ink.addNote("This feeds the " + nameOf(other) + " and then the " + nameOf(other) + " again. `" + nameOf(other) + "` in code stays plain.", "#3b82f6", boxes[0].getAttribute("data-qp"));
+            await tick();
+            nNotes = 4;
+            const pn = svg.querySelector('g.qd-ink-n[data-id="' + ptn + '"]');
+            const refs = pn ? [...pn.querySelectorAll("tspan.qd-ink-ref")] : [];
+            ok(pn && pn.querySelector("tspan.qd-ink-nab") && /^About /.test(pn.querySelector("tspan.qd-ink-nab").parentNode.textContent), "a note about a part opens with an About line");
+            ok(refs.length === 2 && refs[0].getAttribute("data-ref") === boxes[0].getAttribute("data-qp") && refs[1].getAttribute("data-ref") === other.getAttribute("data-qp"), "the part's name and the first mention of another part are links, code is not (" + refs.length + ")");
+            if (typeof boxes[0].getBBox === "function") ok(!!svg.querySelector("g.qd-ink-link path"), "a dashed line joins the note to its part");
+            else ok(true, "(jsdom measures nothing, so the line to the part is checked in a browser)");
+        } else ok(true, "(no two named boxes to test note links on)");
         fig.querySelector("[data-qd-full]").click();
         const v2 = d.querySelector(".qd-view");
-        ok(v2 && v2.querySelectorAll("g.qd-ink-n").length === 3, "full screen shows the notes");
+        ok(v2 && v2.querySelectorAll("g.qd-ink-n").length === nNotes, "full screen shows the notes");
         v2.querySelector(".qd-btn--x").click();
         // Writing past the diagram's edges grows its box there (full screen lets the pen go anywhere)
         tool("pen").click(); await tick();

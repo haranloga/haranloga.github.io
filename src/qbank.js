@@ -1125,20 +1125,32 @@
             const width = Math.max(fs * 4, room - x0 - markW);
             let cur = [], used = 0;
             const push = () => { lines.push({ runs: cur, x: x0 + markW, k: blk.k, q: blk.q, mark: !lines.length && blk.k === "li" ? { t: blk.mark, x: x0 } : null }); cur = []; used = 0; };
-            const addWord = (w, r) => {
-                let ww = runW(w, r) * fs;
+            // A word is one or more pieces with no space between them ("Ledger" and "," when only "Ledger" names a part):
+            // it is measured whole, so a word breaks the line the same way whether or not its pieces name parts
+            const same = (a, b) => a.b === b.b && a.c === b.c && a.ref === b.ref;
+            const addWord = (pcs) => {
+                if (pcs.length > 1 && runW(pcs.map((p) => p.t).join(""), pcs[0]) * fs > width) pcs = [{ t: pcs.map((p) => p.t).join(""), b: pcs[0].b, c: pcs[0].c }]; // too long for a line: split as plain text
+                let ww = pcs.reduce((a, p) => a + runW(p.t, p) * fs, 0);
                 const sp = cur.length && used ? 0.28 * fs : 0;
                 if (blk.k !== "code" && used && used + sp + ww > width) push();
-                while (ww > width && w.length > 1) { // one long word (a URL, a long identifier): split it
-                    let n = w.length;
-                    while (n > 1 && runW(w.slice(0, n), r) * fs > width - used) n--;
-                    cur.push({ t: (used && cur.length ? " " : "") + w.slice(0, n), b: r.b, c: r.c }); push();
-                    w = w.slice(n); ww = runW(w, r) * fs;
+                if (pcs.length === 1) {
+                    const r = pcs[0];
+                    let w = r.t;
+                    while (ww > width && w.length > 1) { // one long word (a URL, a long identifier): split it
+                        let n = w.length;
+                        while (n > 1 && runW(w.slice(0, n), r) * fs > width - used) n--;
+                        cur.push({ t: (used && cur.length ? " " : "") + w.slice(0, n), b: r.b, c: r.c, ref: r.ref }); push();
+                        w = w.slice(n); ww = runW(w, r) * fs;
+                    }
+                    pcs = [Object.assign({}, r, { t: w })];
                 }
-                const lead = used ? " " : "";
-                const last = cur[cur.length - 1];
-                if (last && last.b === r.b && last.c === r.c) last.t += lead + w; else cur.push({ t: lead + w, b: r.b, c: r.c });
-                used += (lead ? 0.28 * fs : 0) + ww;
+                const sp2 = used ? 0.28 * fs : 0;
+                pcs.forEach((r, i) => {
+                    const lead = !i && used ? " " : "";
+                    const last = cur[cur.length - 1];
+                    if (last && same(last, r)) last.t += lead + r.t; else cur.push({ t: lead + r.t, b: r.b, c: r.c, ref: r.ref });
+                });
+                used += sp2 + ww;
             };
             if (blk.k === "code") {
                 const t = blk.runs[0].t;
@@ -1147,24 +1159,125 @@
                 cur = [{ t: s, c: true }]; push();
                 return lines;
             }
-            blk.runs.forEach((r) => r.t.split(/\s+/).filter(Boolean).forEach((w) => addWord(w, r)));
+            const words = [];
+            let glue = false;
+            blk.runs.forEach((r) => String(r.t).split(/(\s+)/).forEach((p) => {
+                if (!p) return;
+                if (/^\s+$/.test(p)) { glue = false; return; }
+                const pc = { t: p, b: r.b, c: r.c, ref: r.ref };
+                if (glue && words.length) words[words.length - 1].push(pc); else words.push([pc]);
+                glue = true;
+            }));
+            words.forEach(addWord);
             if (cur.length || !lines.length) push();
             return lines;
         };
+        // ── A note's parts, found by themselves ──
+        // A note added from one part's chat keeps that part (pt, its data-qp line) and opens with an "About" line naming it.
+        // Every box, arrow and group of the diagram that the note's words name ("Ledger", "Payments service → Risk engine")
+        // is underlined in the note: a tap lights that part up on the diagram (and opens it while picking), a mouse or pen
+        // over it lights it up too. Only a part's first mention in a note is marked, so the note stays calm to read
+        const refEsc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+        // The short name a part goes by ("Ledger", "Payments service → Risk engine"), for the About line
+        const refName = (pt) => {
+            pt = String(pt || "");
+            let m;
+            if ((m = pt.match(/^Arrow(?: labelled)?: (.+?) (<->|->) (.+?)(?:: .*)?$/))) return m[1] + (m[2] === "<->" ? " ↔ " : " → ") + m[3].replace(/ \(dashed\)$/, "");
+            if (/^Box: /.test(pt)) return pClip0(pt.slice(5).replace(/ \[in [^\]]*\]$/, ""), 60);
+            if (/^Group: /.test(pt)) return pClip0(pt.slice(7).replace(/ \(holds .*\)$/, ""), 60);
+            if (/^Note: /.test(pt)) return "the note “" + pClip0(pt.slice(6), 40) + "”";
+            if (/^My note on the diagram: /.test(pt)) return "my note “" + pClip0(pt.slice(24), 40) + "”";
+            return pClip0(pt, 60);
+        };
+        const pClip0 = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; };
+        // What a diagram's parts are called, longest first, arrows before boxes (worked out once per drawing)
+        function noteRefs(svg) {
+            if (!svg) return null;
+            if (svg.__qdRefs) return svg.__qdRefs;
+            const out = [], got = new Set();
+            const add = (pt, src, pri, exact) => { try { out.push({ pt, re: new RegExp(src, exact ? "g" : "gi"), pri }); } catch (e) { /* an odd name */ } };
+            svg.querySelectorAll("g.qd-e[data-qp], g.qd-lab[data-qp], g.qd-n[data-qp], g.qd-grp[data-qp]").forEach((el) => {
+                const pt = el.getAttribute("data-qp");
+                if (!pt || got.has(pt)) return;
+                got.add(pt);
+                let m;
+                if ((m = pt.match(/^Arrow: (.+?) (<->|->) (.+?)(?:: .*)?$/))) {
+                    const a = m[1].trim(), b = m[3].replace(/ \(dashed\)$/, "").trim(), sep = "\\s*(?:→|->|–>|\u2014>|⟶|=>|↔|<->|to)\\s*", tail = "(?:\\s+(?:arrow|edge|link|call))?";
+                    if (a.length < 2 || b.length < 2) return;
+                    add(pt, refEsc(a) + sep + refEsc(b) + tail, 3000 + a.length + b.length);
+                    if (m[2] === "<->") add(pt, refEsc(b) + sep + refEsc(a) + tail, 3000 + a.length + b.length);
+                    return;
+                }
+                let name = "";
+                if (/^Box: /.test(pt)) name = [...el.querySelectorAll("text.qd-l")].map((t) => t.textContent.trim()).filter(Boolean).join(" ") || refName(pt).replace(/ \([^)]*\)$/, "");
+                else if (/^Group: /.test(pt)) name = refName(pt);
+                name = name.replace(/\s+/g, " ").trim();
+                if (name.length < 3 && !/^[A-Z0-9]{2}$/.test(name)) return;
+                // a short name in capitals (API, CDN, DB) counts only in capitals, so "api" inside a word or a sentence is left alone
+                add(pt, refEsc(name), name.length, /^[A-Z0-9]{2,5}$/.test(name));
+            });
+            out.sort((x, y) => y.pri - x.pri);
+            out.key = out.map((r) => r.pt).join("|").length + ":" + out.length;
+            svg.__qdRefs = out;
+            return out;
+        }
+        const isWordCh = (c) => !!c && /[A-Za-z0-9_]/.test(c);
+        // Split a block's runs where they name a part: those pieces carry ref (the part's line). seen: parts already marked
+        function refRuns(runs, refs, seen) {
+            if (!refs || !refs.length || !runs.length) return runs;
+            const text = runs.map((r) => r.t).join("");
+            const code = [];
+            let at = 0;
+            runs.forEach((r) => { if (r.c) code.push([at, at + r.t.length]); at += r.t.length; });
+            const hits = [];
+            const free = (s, e) => !hits.some((h) => s < h[1] && e > h[0]) && !code.some((c) => s < c[1] && e > c[0]);
+            refs.forEach((r) => {
+                if (seen.has(r.pt)) return;
+                r.re.lastIndex = 0;
+                let m;
+                while ((m = r.re.exec(text))) {
+                    if (!m[0]) { r.re.lastIndex++; continue; }
+                    const s = m.index, e = s + m[0].length;
+                    if (!isWordCh(text[s - 1]) && !isWordCh(text[e]) && free(s, e)) { hits.push([s, e, r.pt]); seen.add(r.pt); break; }
+                }
+            });
+            if (!hits.length) return runs;
+            const out = [];
+            at = 0;
+            runs.forEach((r) => {
+                const s0 = at, e0 = at + r.t.length;
+                at = e0;
+                const cuts = [s0, e0];
+                hits.forEach((h) => { if (h[0] > s0 && h[0] < e0) cuts.push(h[0]); if (h[1] > s0 && h[1] < e0) cuts.push(h[1]); });
+                cuts.sort((a, b) => a - b);
+                for (let i = 0; i < cuts.length - 1; i++) {
+                    if (cuts[i] === cuts[i + 1]) continue;
+                    const h = hits.find((x) => cuts[i] >= x[0] && cuts[i + 1] <= x[1]);
+                    const piece = Object.assign({}, r, { t: text.slice(cuts[i], cuts[i + 1]) });
+                    if (h) piece.ref = h[2];
+                    out.push(piece);
+                }
+            });
+            return out;
+        }
         const noteCache = new Map();
         // The whole note laid out: lines with their y (baseline, from the card's top), the card's height, and the Read more row
-        const noteLayout = (s) => {
-            const fs = noteFs(s.w), open = !!(s.id && noteOpen.has(s.id)), key = s.bw + "|" + fs + "|" + (open ? 1 : 0) + "|" + s.tx;
+        // refs (noteRefs of the svg it is drawn on) only mark words: the card's size and lines are the same without them
+        const noteLayout = (s, refs) => {
+            const fs = noteFs(s.w), open = !!(s.id && noteOpen.has(s.id)), key = s.bw + "|" + fs + "|" + (open ? 1 : 0) + "|" + (refs ? refs.key : "") + "|" + (s.pt || "") + "|" + s.tx;
             const hit = noteCache.get(key);
             if (hit) return hit;
             const room = s.bw - NOTE_LEFT - NOTE_PAD, lh = fs * 1.42;
-            const all = [];
+            const all = [], seen = new Set(), blocks = noteBlocks(s.tx);
+            // the part it was asked about, on a line of its own at the top
+            if (s.pt) { blocks.unshift({ k: "about", runs: [{ t: "About" }, { t: " " + refName(s.pt), b: true, ref: refs ? s.pt : undefined }] }, { k: "gap" }); seen.add(s.pt); }
+            blocks.forEach((b) => { if (b.k !== "code" && b.k !== "about" && b.runs) b.runs = refRuns(b.runs, refs, seen); });
             let y = NOTE_PAD, prev = null;
-            noteBlocks(s.tx).forEach((b) => {
-                if (b.k === "gap") { y += lh * 0.45; prev = b; return; }
+            blocks.forEach((b) => {
+                if (b.k === "gap") { y += lh * (prev && prev.k === "about" ? 0.2 : 0.45); prev = b; return; }
                 if (b.k === "h" && prev && prev.k !== "gap") y += lh * 0.35;
                 if (prev && prev.k === "code" && b.k !== "code") y += lh * 0.2;
-                noteWrap(b, room, b.k === "h" ? fs * 1.04 : fs).forEach((l) => { y += lh; l.y = y - lh * 0.28; all.push(l); });
+                noteWrap(b, room, b.k === "h" ? fs * 1.04 : b.k === "about" ? fs * 0.88 : fs).forEach((l) => { y += lh; l.y = y - lh * 0.28; all.push(l); });
                 prev = b;
             });
             let lines = all, more = 0;
@@ -1191,9 +1304,9 @@
             const pad = s.w / 2 + (s.k === "arrow" ? Math.max(10, s.w * 3.2) : 0);
             return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
         };
-        function inkEl(s) {
+        function inkEl(s, refs) {
             if (s.k === "text" && s.bw) {
-                const g = document.createElementNS(SVGNS, "g"), a = inkPts(s.p)[0] || [0, 0], L = noteLayout(s);
+                const g = document.createElementNS(SVGNS, "g"), a = inkPts(s.p)[0] || [0, 0], L = noteLayout(s, refs);
                 const el = (tag, attrs, cls) => { const e = document.createElementNS(SVGNS, tag); Object.keys(attrs).forEach((k) => e.setAttribute(k, attrs[k])); if (cls) e.setAttribute("class", cls); return e; };
                 g.setAttribute("class", "qd-ink-n" + (s.c === "fg" ? " qd-ink-n--fg" : ""));
                 if (s.id) g.setAttribute("data-id", s.id);
@@ -1207,10 +1320,16 @@
                     const y = (a[1] + l.y).toFixed(1), x = a[0] + NOTE_LEFT;
                     if (l.mark) { const m = el("tspan", { x: (x + l.mark.x).toFixed(1), y }, "qd-ink-nm"); m.textContent = l.mark.t; t.appendChild(m); }
                     l.runs.forEach((r, i) => {
-                        const sp = el("tspan", i ? {} : { x: (x + l.x).toFixed(1), y }, (l.k === "h" ? "qd-ink-nh" : "") + (r.b ? " qd-ink-nb6" : "") + (r.c ? " qd-ink-nc" : "") + (l.q ? " qd-ink-nq" : ""));
-                        if (l.k === "h") sp.setAttribute("font-size", (L.fs * 1.04).toFixed(1));
-                        sp.textContent = r.t || " ";
-                        t.appendChild(sp);
+                        const cls = (l.k === "h" ? "qd-ink-nh" : "") + (l.k === "about" ? " qd-ink-nab" : "") + (r.b ? " qd-ink-nb6" : "") + (r.c ? " qd-ink-nc" : "") + (l.q ? " qd-ink-nq" : "");
+                        const fsz = l.k === "h" ? (L.fs * 1.04).toFixed(1) : l.k === "about" ? (L.fs * 0.88).toFixed(1) : "";
+                        const span = (first, txt, c2) => { const e = el("tspan", first ? { x: (x + l.x).toFixed(1), y } : {}, cls + (c2 || "")); if (fsz) e.setAttribute("font-size", fsz); e.textContent = txt; t.appendChild(e); return e; };
+                        if (r.ref) {
+                            // a part's name: a tspan of its own (its leading space apart, so the underline starts at the word),
+                            // which a tap or a pointer over it lights up on the diagram
+                            const lead = (/^\s+/.exec(r.t) || [""])[0];
+                            if (lead) span(!i, lead);
+                            span(!i && !lead, r.t.slice(lead.length) || " ", " qd-ink-ref").setAttribute("data-ref", r.ref);
+                        } else span(!i, r.t || " ");
                     });
                     if (!l.runs.length) { const sp = el("tspan", { x: (x + l.x).toFixed(1), y }); sp.textContent = " "; t.appendChild(sp); }
                 });
@@ -1301,7 +1420,7 @@
             const live = () => all.filter((s) => !s.del && s.k !== "cm");
             const cms = () => all.filter((s) => !s.del && s.k === "cm");
             const layer = (svg) => { let g = svg.querySelector(":scope > g.qd-inkg"); if (!g) { g = document.createElementNS(SVGNS, "g"); g.setAttribute("class", "qd-inkg"); svg.appendChild(g); } return g; };
-            const paint = (svg) => { const g = layer(svg); [...g.children].forEach((c) => { if (!c.classList.contains("qd-ink-ring") && !c.classList.contains("is-live")) c.remove(); }); const ring = g.querySelector(".qd-ink-ring, .is-live"); live().forEach((s) => g.insertBefore(inkEl(s), ring)); fitBox(svg, live()); cmMarks(svg, cms()); };
+            const paint = (svg) => { const g = layer(svg), refs = noteRefs(svg); [...g.children].forEach((c) => { if (!c.classList.contains("qd-ink-ring") && !c.classList.contains("is-live")) c.remove(); }); const ring = g.querySelector(".qd-ink-ring, .is-live"); live().forEach((s) => g.insertBefore(inkEl(s, refs), ring)); noteLinks(svg, g, live()); fitBox(svg, live()); cmMarks(svg, cms()); };
             // Listeners (the tools and the count) hear about a change once per moment, not once per pointer move
             const tell = () => { if (note) return; note = 1; Promise.resolve().then(() => { note = 0; changed.forEach((f) => f()); }); };
             const paintAll = () => { views.forEach(paint); tell(); };
@@ -1332,7 +1451,7 @@
                 // "saved", "saving", "error", or "local" in a preview that keeps nothing
                 saved: () => (!api ? "local" : failed ? "error" : pending ? "saving" : "saved"),
                 onChange: (f) => { changed.add(f); return () => changed.delete(f); },
-                show: (svg) => { views.add(svg); paint(svg); return () => views.delete(svg); },
+                show: (svg) => { views.add(svg); paint(svg); const off = refHover(svg); return () => { views.delete(svg); off(); }; },
                 refresh: () => paintAll(),
                 // Read more / Show less on a long note: only how it shows here, so nothing is saved and Undo skips it
                 toggleNote: (id) => { if (!id || !live().some((x) => x.id === id && x.bw)) return false; if (noteOpen.has(id)) noteOpen.delete(id); else noteOpen.add(id); paintAll(); return noteOpen.has(id); },
@@ -1354,13 +1473,15 @@
                 editComment: (id, tx) => { const s = cms().find((x) => x.id === id), words = String(tx || "").trim().slice(0, 12000); if (!s || !words) return false; commit([Object.assign(inkCopy(s), { tx: words })], []); return true; },
                 delComment: (id) => { if (!cms().some((x) => x.id === id)) return false; commit([], [id]); return true; },
                 // A note from Ask AI: words that wrap in a box, put where they cover the least of the diagram (one undo step)
-                addNote: (tx, c) => {
+                // pt: the part it is about (from that part's chat): the note goes beside that part, says so on its first
+                // line, and a thin line joins the two
+                addNote: (tx, c, pt) => {
                     const svg = [...views][0];
                     const words = String(tx || "").trim().slice(0, NOTE_MAX);
                     if (!svg || !words || !ready) return false;
                     const vb = vbOf(svg), w = 2.5;
                     let bw = Math.max(120, Math.min(320, vb.w - 24));
-                    const probe = (b) => noteH({ tx: words, bw: b, w });
+                    const probe = (b) => noteH({ tx: words, bw: b, w, pt: pt ? String(pt).slice(0, 300) : "" });
                     const wMax = Math.max(bw, Math.min(vb.w - 24, 520)); // folded notes stay a readable column, never a banner across the diagram
                     while (bw < wMax && probe(bw) > vb.h * 0.7) bw = Math.min(wMax, bw + 60); // a long note gets wider before it gets taller
                     const nh = probe(bw);
@@ -1368,15 +1489,23 @@
                     svg.querySelectorAll("g.qd-n, .qd-grp, rect.qd-elb, text.qd-et, rect.qd-glb, text.qd-gl, text.qd-note").forEach((el) => { try { const r = el.getBBox(); if (r.width && r.height) boxes.push([r.x, r.y, r.x + r.width, r.y + r.height, el.matches(".qd-grp") ? 0.15 : 1]); } catch (x) { /* not drawn */ } });
                     live().forEach((x) => { const b = inkBox(x); boxes.push([b[0], b[1], b[2], b[3], 1]); });
                     const cover = (x, y) => boxes.reduce((a, b) => a + b[4] * Math.max(0, Math.min(x + bw, b[2]) - Math.max(x, b[0])) * Math.max(0, Math.min(y + nh, b[3]) - Math.max(y, b[1])), 0);
+                    // About one part: as close to it as it can be without covering things, just outside the diagram
+                    // when it sits at an edge (the diagram grows to hold it); otherwise where it covers the least
+                    const part = pt ? String(pt).slice(0, 300) : "", tb = part ? partBox(svg, part) : null;
+                    const gap = (x, y) => tb ? Math.hypot(Math.max(0, tb[0] - (x + bw), x - tb[2]), Math.max(0, tb[1] - (y + nh), y - tb[3])) : 0;
+                    const outside = (x, y) => x < vb.x || y < vb.y || x + bw > vb.x + vb.w || y + nh > vb.y + vb.h;
+                    const score = (x, y) => { const cv = cover(x, y); return { cv, sc: tb ? cv * 6 + gap(x, y) * nh * 0.6 + (outside(x, y) ? bw * nh * 0.12 : 0) : cv }; }; // beside its part, covering other words costs far more than a longer line
                     let best = null;
-                    const x0 = vb.x + 8, x1 = Math.max(x0, vb.x + vb.w - bw - 8), y0 = vb.y + 8, y1 = Math.max(y0, vb.y + vb.h - nh - 8);
-                    for (let y = y0; y <= y1 + 0.1; y += Math.max(12, (y1 - y0) / 24)) for (let x = x0; x <= x1 + 0.1; x += Math.max(12, (x1 - x0) / 24)) {
-                        const sc = cover(x, y);
-                        if (!best || sc < best.sc - 1) best = { x, y, sc };
+                    const out = tb ? 1 : 0;
+                    const x0 = vb.x + 8 - out * (bw + 16), x1 = Math.max(x0, vb.x + vb.w - bw - 8 + out * (bw + 16)), y0 = vb.y + 8 - out * Math.min(nh + 16, 400), y1 = Math.max(y0, vb.y + vb.h - nh - 8 + out * Math.min(nh + 16, 400));
+                    for (let y = y0; y <= y1 + 0.1; y += Math.max(12, (y1 - y0) / 30)) for (let x = x0; x <= x1 + 0.1; x += Math.max(12, (x1 - x0) / 30)) {
+                        const o = score(x, y);
+                        if (!best || o.sc < best.sc - 1) best = { x, y, sc: o.sc, cv: o.cv };
                     }
                     // Nowhere free inside: under the diagram, where it covers nothing (the diagram grows to hold it)
-                    if (!best || best.sc > bw * nh * 0.08) { let bot = vb.y + vb.h; live().forEach((x) => { if (x.k === "text" && x.bw) bot = Math.max(bot, inkBox(x)[3]); }); best = { x: vb.x + 8, y: Math.min(vb.y + vb.h + INK_GROW - nh, bot + 10) }; }
+                    if (!best || best.cv > bw * nh * 0.08) { let bot = vb.y + vb.h; live().forEach((x) => { if (x.k === "text" && x.bw) bot = Math.max(bot, inkBox(x)[3]); }); best = { x: vb.x + 8, y: Math.min(vb.y + vb.h + INK_GROW - nh, bot + 10) }; }
                     const s = { id: inkUid(), t: Date.now(), c: c || "fg", w, k: "text", tx: words, bw: Math.round(bw), p: inkFmt([[best.x, best.y]]) };
+                    if (part) s.pt = part;
                     record([inkCopy(s)], []);
                     commit([s], []);
                     return s.id;
@@ -1605,6 +1734,15 @@
             };
             // Read more on a long note opens it in place; Show less folds it again (not while drawing: then the pen writes)
             const more = (e) => {
+                // a part's name in a note: light the part up (open it while picking)
+                const ref = !fig.classList.contains("is-drawing") && refAt(svg, e);
+                if (ref && e.type === "click") {
+                    e.preventDefault(); e.stopImmediatePropagation();
+                    const pt = ref.getAttribute("data-ref"), el = hotPart(svg, pt, 2400);
+                    if (fig.classList.contains("is-picking") && fig.__openPart) fig.__openPart(pt);
+                    else if (el) { const r = el.getBoundingClientRect(), sr = scroller ? scroller.getBoundingClientRect() : null; if (r.bottom < 60 || r.top > innerHeight - 40 || (sr && (r.right < sr.left || r.left > sr.right))) el.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" }); }
+                    return true;
+                }
                 const r = e.target.closest && e.target.closest(".qd-ink-more");
                 if (!r || fig.classList.contains("is-drawing")) return false;
                 e.preventDefault(); e.stopImmediatePropagation();
@@ -1692,6 +1830,77 @@
             // a comment kept on one of my notes before notes were named by their words: the same words, spaces aside
             if (!found && /^My note on the diagram: /.test(pt)) { const k = (t) => t.replace(/^My note on the diagram: /, "").replace(/[\s*`#>•\d.]+/g, "").slice(0, 120); const want = k(pt); if (want.length > 8) found = [...svg.querySelectorAll("g.qd-ink-n")].find((el) => k(partLine(el)).indexOf(want.slice(0, 60)) === 0) || null; }
             return found;
+        }
+        // A part's box on the diagram, in the diagram's own units (null when it is not there or not laid out)
+        function partBox(svg, pt) {
+            const el = pt ? partEl(svg, pt) : null;
+            if (!el) return null;
+            try { const b = el.getBBox(); if (!b.width && !b.height) return null; return [b.x, b.y, b.x + b.width, b.y + b.height]; } catch (e) { return null; }
+        }
+        // A thin line from each note that is about one part to that part (drawn behind the notes, never saved)
+        function noteLinks(svg, g, items) {
+            items.forEach((s) => {
+                if (s.k !== "text" || !s.bw || !s.pt) return;
+                const pb = partBox(svg, s.pt);
+                if (!pb) return;
+                const nb = textBox(s), cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+                if (nb[0] < pb[2] && nb[2] > pb[0] && nb[1] < pb[3] && nb[3] > pb[1]) return; // on top of its part: no line needed
+                const nx = cl((pb[0] + pb[2]) / 2, nb[0] + 10, nb[2] - 10), ny = cl((pb[1] + pb[3]) / 2, nb[1] + 10, nb[3] - 10);
+                const px = cl(nx, pb[0], pb[2]), py = cl(ny, pb[1], pb[3]);
+                const ex = cl(px, nb[0], nb[2]), ey = cl(py, nb[1], nb[3]);
+                if (Math.hypot(px - ex, py - ey) < 6) return;
+                const ln = document.createElementNS(SVGNS, "g");
+                ln.setAttribute("class", "qd-ink-link" + (s.c === "fg" ? " qd-ink-link--fg" : ""));
+                ln.setAttribute("data-for", s.id || "");
+                if (s.c !== "fg") ln.style.setProperty("--nc", s.c);
+                const pa = document.createElementNS(SVGNS, "path");
+                pa.setAttribute("d", "M" + ex.toFixed(1) + " " + ey.toFixed(1) + "L" + px.toFixed(1) + " " + py.toFixed(1));
+                const dot = document.createElementNS(SVGNS, "circle");
+                dot.setAttribute("cx", px.toFixed(1)); dot.setAttribute("cy", py.toFixed(1)); dot.setAttribute("r", "3.5");
+                ln.appendChild(pa); ln.appendChild(dot);
+                g.insertBefore(ln, g.firstChild);
+            });
+        }
+        // The part name in a note under a point: by its box, because browsers do not always hit-test a tspan (a finger gets a few pixels more)
+        function refAt(svg, e, pad) {
+            const t = e.target && e.target.closest && e.target.closest(".qd-ink-ref");
+            if (t) return t;
+            const x = e.clientX, y = e.clientY, p = pad == null ? (e.pointerType === "touch" ? 6 : 2) : pad;
+            if (x == null) return null;
+            let best = null, bd = Infinity;
+            svg.querySelectorAll(".qd-ink-ref").forEach((r) => { [...r.getClientRects()].forEach((b) => { if (x < b.left - p || x > b.right + p || y < b.top - p || y > b.bottom + p) return; const d = Math.hypot(Math.max(0, b.left - x, x - b.right), Math.max(0, b.top - y, y - b.bottom)); if (d < bd) { bd = d; best = r; } }); });
+            return best;
+        }
+        // Light a part up: every element that stands for it (an arrow and its label). ms: for how long (0: until told off)
+        function hotPart(svg, pt, ms) {
+            if (!svg || !pt) return null;
+            svg.querySelectorAll(".qd-hot").forEach((el) => el.classList.remove("qd-hot"));
+            clearTimeout(svg.__hotT);
+            const els = [...svg.querySelectorAll(PART_SEL)].filter((el) => !el.matches(".qd-ink-n") && partLine(el) === pt);
+            if (!els.length) return null;
+            void svg.getBoundingClientRect(); // so the light starts again on a second tap
+            els.forEach((el) => el.classList.add("qd-hot"));
+            if (ms) svg.__hotT = setTimeout(() => els.forEach((el) => el.classList.remove("qd-hot")), ms);
+            return els.find((el) => el.matches("g.qd-lab")) || els[0];
+        }
+        // A mouse or the S Pen over a part's name in a note lights that part up while it stays there
+        function refHover(svg) {
+            let cur = "", raf = 0, last = null;
+            const off = () => { if (!cur) return; cur = ""; svg.classList.remove("qd-refhov"); svg.querySelectorAll(".qd-hot").forEach((el) => el.classList.remove("qd-hot")); };
+            const look = () => {
+                raf = 0;
+                const e = last;
+                if (!e || e.buttons || (svg.closest(".is-drawing"))) { off(); return; }
+                const r = refAt(svg, e, 1), pt = r ? r.getAttribute("data-ref") : "";
+                if (pt === cur) return;
+                off();
+                if (pt) { cur = pt; svg.classList.add("qd-refhov"); hotPart(svg, pt, 0); }
+            };
+            const move = (e) => { if (e.pointerType === "touch") return; last = e; if (!raf) raf = requestAnimationFrame(look); };
+            const leave = () => { last = null; off(); };
+            svg.addEventListener("pointermove", move);
+            svg.addEventListener("pointerleave", leave);
+            return () => { svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerleave", leave); if (raf) cancelAnimationFrame(raf); off(); };
         }
         // A small round marker with the number of comments at the top right of each part that has some
         function cmMarks(svg, list) {
@@ -1959,9 +2168,9 @@
             const title = ((cap.querySelector("span") || {}).textContent || "Diagram").trim();
             const desc = fig.getAttribute("data-qd-desc") || ("Diagram: " + title + "\n" + (svg.getAttribute("aria-label") || ""));
             const ink = fig.__ink;
-            const reg = hl && hl.diagram ? hl.diagram(fig, { title, desc, add: (t, c) => {
+            const reg = hl && hl.diagram ? hl.diagram(fig, { title, desc, add: (t, c, pt) => {
                 if (!ink || !ink.addNote) return false;
-                const id = ink.addNote(t, AI_INK[c] || "fg");
+                const id = ink.addNote(t, AI_INK[c] || "fg", pt && pt !== WHOLE ? pt : "");
                 if (!id) return false;
                 if (fig.__inkMove) fig.__inkMove();
                 fig.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -2129,8 +2338,10 @@
             area.addEventListener("pointerdown", (e) => {
                 if (!drawing && e.target.closest && e.target.closest(".qd-ink-more")) return; // Read more: its click opens the note
                 const mk = !drawing && e.target.closest && e.target.closest(".qd-cmk");
-                tap = !pts.size && (mk || picking) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), pt: mk ? mk.getAttribute("data-pt") : partLine(partAt(copy, e)) } : null;
-                if (inks(e) && !pts.size && pen.start(e)) return;
+                // a part's name in a note: a tap lights the part up (opens it while picking); a finger may still drag the view
+                const ref = !drawing && !mk && refAt(copy, e), rp = ref ? ref.getAttribute("data-ref") : "";
+                tap = !pts.size && (mk || picking || ref) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), pt: mk ? mk.getAttribute("data-pt") : rp && picking ? rp : picking ? partLine(partAt(copy, e)) : "", ref: rp } : null;
+                if (!ref && inks(e) && !pts.size && pen.start(e)) return;
                 area.setPointerCapture(e.pointerId);
                 pts.set(e.pointerId, local(e));
                 if (pts.size === 1) {
@@ -2162,6 +2373,15 @@
                 const tp = tap;
                 tap = null;
                 if (e.type !== "pointerup" || !tp || tp.id !== e.pointerId || Math.hypot(e.clientX - tp.x, e.clientY - tp.y) > 10 || Date.now() - tp.t > 700) return;
+                if (tp.ref) {
+                    const el = hotPart(copy, tp.ref, 2400);
+                    if (el && !picking) {
+                        // out of sight: bring it to the middle of the view
+                        const r = el.getBoundingClientRect(), a = area.getBoundingClientRect();
+                        if (r.right < a.left + 20 || r.left > a.right - 20 || r.bottom < a.top + 20 || r.top > a.bottom - 20) { tx += (a.left + a.right) / 2 - (r.left + r.right) / 2; ty += (a.top + a.bottom) / 2 - (r.top + r.bottom) / 2; fitted = false; clampPan(); apply(); }
+                        return;
+                    }
+                }
                 if (tp.pt && fig.__openPart) fig.__openPart(tp.pt);
                 else if (picking) toast("Tap a box, an arrow, its label or a note");
             };

@@ -2679,9 +2679,7 @@
                 else if (e.key === "0") fit();
             };
             document.addEventListener("keydown", onKey, true);
-            const onPop = () => close(true);
-            let pushed = false;
-            try { history.pushState({ qd: 1 }, ""); pushed = true; window.addEventListener("popstate", onPop); } catch (e) { pushed = false; }
+            // The back gesture closes it: the page's layers helper (components.js) watches for .qd-view
             let aw = 0, ah = 0;
             const onResize = () => {
                 const r = area.getBoundingClientRect();
@@ -2699,11 +2697,10 @@
             const ro = window.ResizeObserver ? new ResizeObserver(onResize) : null; // Ask AI docking beside it, the keyboard, a turn of the tablet
             if (ro) ro.observe(area);
             const back = document.activeElement;
-            function close(fromPop) {
+            function close() {
                 if (!viewer) return;
                 viewer = null;
                 document.removeEventListener("keydown", onKey, true);
-                window.removeEventListener("popstate", onPop);
                 window.removeEventListener("resize", onResize);
                 if (ro) ro.disconnect();
                 if (vv) vv.removeEventListener("resize", onKb);
@@ -2715,7 +2712,6 @@
                 document.documentElement.classList.remove("qd-open");
                 copy.querySelectorAll(".qd-picked").forEach((x) => x.classList.remove("qd-picked"));
                 if (sheet) requestAnimationFrame(() => { if (sheet) sheet.place(); }); // a part's card stays, now beside the diagram on the page
-                if (pushed && !fromPop) { try { history.back(); } catch (e) { /* fine */ } }
                 if (back && back.focus) { try { back.focus({ preventScroll: true }); } catch (e) { /* gone */ } }
             }
             viewer = { close, fig, svg: copy, area, pan: (dx, dy) => { tx += dx; ty += dy; fitted = false; clampPan(); apply(); } };

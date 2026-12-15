@@ -4,9 +4,12 @@ const { watchErrors, unlock, expectFits, shots } = require("./helpers");
 test("question bank: list, answer page, folding, diagram full screen and back", async ({ page }, testInfo) => {
     const errors = watchErrors(page);
     await unlock(page, "/locked/questions/");
-    await expect(page.locator("[data-locked-content]")).toContainText("Design a rate limiter");
+    await expect(page.locator(".qb-round").first()).toBeVisible({ timeout: 20000 });
     await expectFits(page);
-    await shots(page, testInfo, "qbank-list");
+    await shots(page, testInfo, "qbank-home");
+    await page.locator(".qb-search input, input[type=search]").first().fill("rate limiter");
+    await expect(page.locator(".qb-results")).toContainText("Design a rate limiter");
+    await shots(page, testInfo, "qbank-search");
     await page.goto("/locked/questions/#q=0e2e000001");
     await unlock(page, "/locked/questions/#q=0e2e000001");
     await expect(page.locator("[data-locked-content]")).toContainText("How the interviewer asks it");

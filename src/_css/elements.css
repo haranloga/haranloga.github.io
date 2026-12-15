@@ -3455,6 +3455,14 @@ html.mindmap-open { overflow: hidden; }
 
 .locked__remember { display: flex; align-items: center; gap: 0.5rem; margin: 0.75rem 0 0; font-size: var(--fs-sm); color: var(--fg-muted); cursor: pointer; }
 .locked__remember select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border, currentColor); border-radius: var(--radius-sm); padding: 0.2rem 0.4rem; cursor: pointer; }
+/* Fingerprint or face unlock: the first choice when it is set up, the password just under it */
+.locked__bio { display: flex; width: 100%; align-items: center; justify-content: center; gap: 0.55rem; min-height: var(--tap, 44px); margin: 0 0 0.25rem; font-size: var(--fs-md); }
+.locked__bio svg { flex: none; }
+.locked__or { display: flex; align-items: center; gap: 0.75rem; margin: 0.6rem 0 0.9rem; font-size: var(--fs-sm); color: var(--fg-subtle); }
+.locked__or::before, .locked__or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.locked__form .locked__bioset { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0; }
+.locked__bioset input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); }
+.ldb__bio .lib-tool { margin-left: 0.4rem; }
 /* Unlocking from a remembered key: hide the form instead of flashing it */
 .locked.is-resuming .locked__form { visibility: hidden; }
 

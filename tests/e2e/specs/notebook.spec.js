@@ -39,19 +39,21 @@ test("pen: a stroke drawn on the page is kept after a reload", async ({ page }, 
     await expect(fab).toBeVisible();
     await fab.click();
     await expect(fab).toHaveAttribute("aria-pressed", "true");
-    const p = page.locator("[data-locked-content] p").nth(1);
-    await p.scrollIntoViewIfNeeded();
-    const b = await p.boundingBox();
-    // Pen pointer events (S Pen-like), so touch projects draw too
-    await page.evaluate(async ({ x, y, w }) => {
-        const cv = document.querySelector(".ink-cv") || document.elementFromPoint(x, y);
+    // Pen pointer events (S Pen-like) just under a paragraph in the middle of the screen, so every size draws the same way
+    await page.evaluate(async () => {
+        const p = document.querySelectorAll("[data-locked-content] p")[1];
+        p.scrollIntoView({ block: "center" });
+        await new Promise((r) => setTimeout(r, 300));
+        const b = p.getBoundingClientRect();
+        const x = b.left + 20, y = Math.min(window.innerHeight - 10, b.bottom + 6), w = Math.min(220, b.width - 40);
         const ev = (type, px, py, buttons) => new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "pen", isPrimary: true, clientX: px, clientY: py, pressure: buttons ? 0.6 : 0, buttons, button: type === "pointermove" ? -1 : 0 });
-        const t = document.elementFromPoint(x, y);
+        const at = (px, py) => document.elementFromPoint(px, py) || document.body;
+        const t = at(x, y);
         t.dispatchEvent(ev("pointerdown", x, y, 1));
-        for (let i = 1; i <= 20; i++) { (document.elementFromPoint(x + i * w / 20, y) || t).dispatchEvent(ev("pointermove", x + i * w / 20, y + Math.sin(i) * 4, 1)); await new Promise((r) => setTimeout(r, 16)); }
-        (document.elementFromPoint(x + w, y) || t).dispatchEvent(ev("pointerup", x + w, y, 0));
-    }, { x: b.x + 20, y: b.y + b.height + 6, w: Math.min(220, b.width - 40) });
-    await page.waitForTimeout(1500);
+        for (let i = 1; i <= 20; i++) { at(x + i * w / 20, y).dispatchEvent(ev("pointermove", x + i * w / 20, y + Math.sin(i) * 4, 1)); await new Promise((r) => setTimeout(r, 16)); }
+        at(x + w, y).dispatchEvent(ev("pointerup", x + w, y, 0));
+    });
+    await page.waitForTimeout(2500);
     const n = await page.evaluate(() => LS.keys().filter((k) => k.startsWith("ink:/locked/test-notebook/")).length);
     expect(n, "no ink saved").toBeGreaterThan(0);
     await shots(page, testInfo, "pen");

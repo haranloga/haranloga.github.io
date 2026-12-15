@@ -54,6 +54,25 @@ jobs:
           REPORT: ${{ runner.temp }}/pw-report
         run: /tmp/pw/node_modules/.bin/playwright test -c tests/e2e/playwright.config.cjs
 
+      # The page snapshot at each failure, readable in the log without downloading anything
+      - name: Show failures
+        if: failure()
+        run: |
+          find "${{ runner.temp }}/pw-results" -name error-context.md | sort | while read -r f; do
+            echo "::group::$(basename "$(dirname "$f")")"; head -c 6000 "$f"; echo; echo "::endgroup::"
+          done
+
+      # Small JPEG copies of the screenshots in the log (one line each: SHOT name base64), for a reviewer who can
+      # read the log but not download artifacts
+      - name: Print screenshot thumbnails
+        if: always()
+        run: |
+          d="${{ runner.temp }}/pw-results/shots"; [ -d "$d" ] || exit 0
+          for f in "$d"/*.png; do
+            n=$(basename "$f" .png)
+            convert "$f" -resize '520x520>' -strip -quality 50 "/tmp/t.jpg" && echo "SHOT $n $(base64 -w0 /tmp/t.jpg)"
+          done
+
       - name: Upload screenshots and report
         if: always()
         uses: actions/upload-artifact@v7

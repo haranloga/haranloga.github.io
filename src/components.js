@@ -639,6 +639,106 @@ function enhanceProse(scope) {
 }
 window.__enhanceProse = enhanceProse;
 
+// ── Layers: the back gesture closes what is open, and pop-ups keep the keyboard inside ──
+// Cards, dialogs and panels that sit over the page (flashcards, Ask AI, the Data dialog, the Paper sheet, the code
+// editor, a diagram in full screen, a part's comment card, a zoomed image...) are layers. While any is open the page
+// holds ONE extra history entry (state {__lg: 1}), so Android's back gesture (or the browser's Back) closes the top
+// layer through its own close button instead of leaving the page. Closing a layer any other way takes that entry back
+// out (history.back()), unless the page is navigating away. Layers are found by watching the page, so each tool keeps
+// its own code. While a modal layer (aria-modal) is on top, Tab and Shift+Tab stay inside it, and Esc closes the top
+// layer when its own code did not already handle the key. window.__layers.top() is the top layer, for tests.
+(function () {
+    const H = document.documentElement;
+    const shown = (el) => !el.hidden && el.isConnected && el.getClientRects().length > 0;
+    const click = (sel) => (el) => { const b = el.querySelector(sel); if (b) { b.click(); return true; } return false; };
+    const esc = (el) => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })); return true; };
+    // Most specific first: a part's card inside the diagram viewer is its own layer
+    const DEFS = [
+        { s: ".qd-view", open: shown, close: click(".qd-btn--x") },
+        { s: ".qd-ps.qd-pop", open: shown, close: click(".qd-ps__x") },
+        { s: ".sc-done", open: shown, close: click(".sc-done__skip") },
+        { s: ".img-zoom", open: shown, close: (el) => { el.click(); return true; } },
+        { s: ".kb-help", open: shown, close: click(".fc__x") },
+        { s: ".pal", open: shown, close: (el) => { const i = el.querySelector("input"); return i ? esc(i) : false; } },
+        { s: ".hl-cpop", open: shown, close: click(".hl-cpop__x") },
+        { s: ".hl-pop", open: shown, close: (el) => { el.hidden = true; return true; } },
+        { s: ".ai-card", open: shown, close: click(".ai-x") },
+        { s: ".fc", open: shown, close: click(".fc__x") },
+        { s: ".gl-card", open: (el) => shown(el) && !!(window.matchMedia && matchMedia("(hover: none)").matches), close: click(".gl-card__x") }, // a tapped term on a touch screen, not a mouse hover
+        { s: ".mu", open: shown, close: click(".mu__x") },
+        { s: ".sc-pop", open: shown, close: (el) => { const c = document.querySelector(".sc-chip"); if (c) { c.click(); return true; } el.hidden = true; return true; } },
+        { s: ".bk-sheet", open: shown, close: (el) => { const s = el.parentElement && el.parentElement.querySelector(".bk-scrim"); if (s) { s.click(); return true; } return false; } },
+        { s: ".rp", open: () => H.classList.contains("rp-open"), close: click('[data-r="close"]') },
+        { s: ".ce", open: () => H.classList.contains("ce-on"), close: click('[data-a="close"]') },
+    ];
+    let stack = []; // [{el, d}], oldest first
+    let guard = false; // our history entry is on top
+    let skipPop = 0; // pops we caused ourselves
+    let leaving = 0; // the page is navigating away (time it started)
+    const isGuard = () => !!(history.state && history.state.__lg);
+    const scan = () => {
+        const now = [];
+        for (const d of DEFS) document.querySelectorAll(d.s).forEach((el) => { if (!now.some((x) => x.el === el) && d.open(el)) now.push({ el, d }); });
+        const kept = stack.filter((x) => now.some((y) => y.el === x.el));
+        now.forEach((y) => { if (!kept.some((x) => x.el === y.el)) kept.push(y); });
+        stack = kept;
+        if (document.prerendering) return;
+        if (stack.length && !guard) {
+            try { history.pushState({ __lg: 1 }, ""); guard = true; } catch (e) { /* history not available */ }
+        } else if (!stack.length && guard) {
+            guard = false;
+            if (isGuard() && !(leaving && Date.now() - leaving < 3000)) { skipPop++; try { history.back(); } catch (e) { skipPop--; } }
+        }
+    };
+    let queued = 0;
+    const later = () => { if (!queued) queued = requestAnimationFrame(() => { queued = 0; scan(); }); };
+    const start = () => {
+        new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+        new MutationObserver(later).observe(H, { attributes: true, attributeFilter: ["class"] });
+        // A page opened again on our leftover history entry (a reload, or back from another page): nothing is open, so
+        // step over the entry, or the next back press would seem to do nothing
+        if (isGuard()) { skipPop++; try { history.back(); } catch (e) { skipPop--; } }
+        scan();
+    };
+    if (window.navigation && navigation.addEventListener) navigation.addEventListener("navigate", (e) => { if (e.navigationType !== "traverse" && !e.hashChange) leaving = Date.now(); });
+    window.addEventListener("pageshow", () => { leaving = 0; later(); });
+    window.addEventListener("popstate", () => {
+        if (skipPop > 0) { skipPop--; guard = isGuard(); later(); return; }
+        if (!guard || isGuard()) return; // not our entry
+        guard = false;
+        const top = stack[stack.length - 1];
+        if (top) { try { top.d.close(top.el); } catch (e) { /* closed already */ } }
+        later(); // any layer still open gets the entry back
+    });
+    // Keyboard: Tab stays in a modal layer, Esc closes the top layer if nothing else took the key
+    const focusables = (el) => [...el.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]')].filter((x) => x.getClientRects().length && !x.closest("[hidden], [inert]"));
+    let escTop = null;
+    document.addEventListener("keydown", (e) => {
+        const top = stack[stack.length - 1];
+        escTop = e.key === "Escape" ? top || null : null;
+        if (e.key !== "Tab" || !top || !top.d.open(top.el)) return;
+        const box = top.el.matches('[aria-modal="true"]') ? top.el : top.el.querySelector('[aria-modal="true"]');
+        if (!box) return;
+        const f = focusables(box);
+        if (!f.length) { e.preventDefault(); return; }
+        const a = document.activeElement, i = f.indexOf(a);
+        if (!box.contains(a)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+        else if (e.shiftKey && (i === 0 || a === box)) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    }, true);
+    window.addEventListener("keydown", (e) => {
+        const top = escTop;
+        escTop = null;
+        if (e.key !== "Escape" || e.defaultPrevented || !top || top !== stack[stack.length - 1] || !top.el.isConnected || !top.d.open(top.el)) return;
+        if (e.target && e.target.closest && e.target.closest(".cm-editor")) return; // the code editor's own Esc
+        e.preventDefault();
+        try { top.d.close(top.el); } catch (err) { /* closed already */ }
+    });
+    window.__layers = { top: () => (stack.length ? stack[stack.length - 1].el : null), count: () => stack.length, scan };
+    if (document.body) start(); else document.addEventListener("DOMContentLoaded", start, { once: true });
+    if (document.prerendering) document.addEventListener("prerenderingchange", () => scan(), { once: true });
+})();
+
 document.addEventListener("DOMContentLoaded", () => {
     // Load-in motion only runs while someone is watching: prerendered pages start it
     // on activation, and pages opened in a background tab skip it entirely
@@ -1925,6 +2025,7 @@ const LS = (() => {
 <label class="ldb__rem"><input type="checkbox" data-gloss${window.__glossary && !window.__glossary.isOff() ? " checked" : ""}> Show definitions for technical terms</label>
 ${window.__wake ? `<label class="ldb__rem">Keep the screen on for <select data-wake aria-label="Keep the screen on">${[[0, "off (sleeps as usual)"], [10, "10 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [-1, "as long as a page is open"]].map(([v, t]) => `<option value="${v}"${window.__wake.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select> after my last touch</label>` : ""}
 ${window.__lockIdle ? `<label class="ldb__rem">Lock the library when I'm away for <select data-idle aria-label="Lock when away">${[[0, "never"], [5, "5 minutes"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"]].map(([v, t]) => `<option value="${v}"${window.__lockIdle.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
+${window.__bio ? `<p class="ldb__p ldb__bio" data-bio hidden></p>` : ""}
 <label class="ldb__rem">Remind me to download a copy <select data-rem aria-label="Backup reminder">${[[7, "every week"], [14, "every 2 weeks"], [30, "every month"], [0, "never"]].map(([v, t]) => `<option value="${v}"${LS.backupEvery() === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
 <p class="ldb__p">${LS.backupLast() ? "Last copy downloaded " + esc(new Date(LS.backupLast()).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "." : "No copy downloaded from this device yet."}</p>
 <p class="ldb__msg" role="status"></p>
@@ -1932,6 +2033,18 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 <p class="kb-help__note">Highlights and notes are encrypted with your password. Reading progress, flashcards and settings are not. A copy keeps both. The file for another device also keeps your study time; restoring it adds to what is here and removes nothing. Clearing this site's data in the browser removes them, so download a copy now and then.</p>
 <section class="ldb__sync" data-sync aria-labelledby="ldb-sync-h"></section>`;
             drawSync().catch(() => {});
+            drawBio().catch(() => {});
+        }
+        // Fingerprint or face unlock: on or off on this device (set up from the unlock form, with the password)
+        async function drawBio() {
+            const el = body.querySelector("[data-bio]");
+            if (!el || !window.__bio) return;
+            const st = await window.__bio.state();
+            if (!st.supported && !st.on) { el.hidden = true; return; }
+            el.hidden = false;
+            el.innerHTML = st.on
+                ? `Fingerprint or face unlock is on here${st.at ? " since " + esc(new Date(st.at).toLocaleDateString(undefined, { dateStyle: "medium" })) : ""}. <button type="button" class="lib-tool" data-act="bio-off">Turn off</button>`
+                : "Fingerprint or face unlock is off. To turn it on, lock the library and tick “Unlock with fingerprint or face next time” as you type the password.";
         }
         // ── Sync across devices (window.__sync, next to the search index) ──
         const SYNC_ERR = {
@@ -2007,6 +2120,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         body.addEventListener("click", (e) => {
             const b = e.target.closest("button");
             if (!b) return;
+            if (b.dataset.act === "bio-off") { run(async () => { await window.__bio.off(); await drawBio(); say("Fingerprint unlock is off on this device. The passkey it used can be removed in your password manager."); }); return; }
             if (b.dataset.act === "export") run(() => LS.exportFile(), "Copy downloaded. Keep the file somewhere safe.");
             else if (b.dataset.act === "json") run(async () => { const n = await LS.exportJson(); await draw(); say(`Downloaded ${n} saved item${n === 1 ? "" : "s"}. Restore the file on the other device from this dialog.`); });
             else if (b.dataset.dl) run(() => LS.exportFile(b.dataset.dl), "Downloaded.");
@@ -2204,8 +2318,12 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         if (location.hash === "#search" && window.__openPalette) { ss(() => history.replaceState(null, "", location.pathname + location.search)); setTimeout(() => window.__openPalette(), 50); }
     };
     // Lock after you have been away: no touch, key or scroll in any tab of the library for the time you pick
+    // On by default (30 minutes): a key kept for days still needs the password, or a fingerprint, after a long break
     const IDLE = "lock-idle", SEEN = "lock-active";
-    const mins = () => Math.max(0, +ss(() => localStorage.getItem(IDLE)) || 0);
+    const mins = () => { const v = ss(() => localStorage.getItem(IDLE)); return v === null || v === "" ? 30 : Math.max(0, +v || 0); };
+    // When the library was last used, as it was before this page counted as use: the page that opens after a long
+    // break must not resume from a kept key (stale() is asked once by the unlock code, then reads the live value)
+    let loadSeen = +ss(() => localStorage.getItem(SEEN)) || 0, seenRead = false;
     let mark = 0;
     const active = () => { const now = Date.now(); if (now - mark > 15000) { mark = now; ss(() => localStorage.setItem(SEEN, String(now))); } };
     ["pointerdown", "keydown", "wheel", "touchstart"].forEach((t) => document.addEventListener(t, active, { passive: true, capture: true }));
@@ -2219,7 +2337,13 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
     if (!document.prerendering) active(); else document.addEventListener("prerenderingchange", active, { once: true });
     setInterval(check, 30000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
-    window.__lockIdle = { get: mins, set: (m) => { ss(() => localStorage.setItem(IDLE, String(Math.max(0, +m || 0)))); active(); } };
+    const stale = () => {
+        const m = mins();
+        const last = seenRead ? +ss(() => localStorage.getItem(SEEN)) || 0 : loadSeen;
+        seenRead = true;
+        return !!(m && last && Date.now() - last > m * 60000);
+    };
+    window.__lockIdle = { get: mins, stale, set: (m) => { ss(() => localStorage.setItem(IDLE, String(Math.max(0, +m || 0)))); active(); } };
 })();
 
 // Keep the screen on (/locked/ pages): a screen wake lock while you study, let go after the minutes you pick
@@ -9218,6 +9342,61 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         })().catch(() => null).then((d) => { if (!d && palSalt === salt) palData = null; return d; });
         return palData;
     }
+    // ── The question bank in search: its questions and full answers, decrypted here and kept in memory only ──
+    // /locked/questions/ is encrypted with the library key, so it opens with the key already in memory. Nothing is
+    // written anywhere: the list is dropped when the library locks, and built again on the next search.
+    let qbIdx = null;
+    const qbStrip = (h) => String(h || "").replace(/<(script|style|svg)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+    function qbData() {
+        if (qbIdx) return qbIdx;
+        const salt = palSalt, key = palKey;
+        qbIdx = (async () => {
+            const r = await fetch("/locked/questions/", { credentials: "same-origin" });
+            if (!r.ok) return null;
+            const m = (await r.text()).match(/data-locked-payload>([^<]*)</);
+            const p = m && JSON.parse(m[1]);
+            if (!p || p.s !== salt || !key) return null;
+            const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(p.iv) }, key, b64(p.ct)));
+            const a = html.indexOf("data-qbank>"), b = html.indexOf("</script>", a);
+            if (a < 0 || b < 0) return null;
+            const d = JSON.parse(html.slice(a + "data-qbank>".length, b));
+            if (!d || !d.sections) return null;
+            const qs = [], seen = new Set(), ans = d.answers && typeof d.answers === "object" ? d.answers : {};
+            [["main", "Question bank"], ["ai", "AI engineer questions"]].forEach(([sec, label]) => {
+                (Array.isArray(d.sections[sec]) ? d.sections[sec] : []).forEach((q) => {
+                    if (!q || typeof q.i !== "string" || !/^[0-9a-z]{6,16}$/.test(q.i) || seen.has(q.i)) return;
+                    seen.add(q.i);
+                    const t = String(q.t || "").slice(0, 400), sub = label + " › " + String(q.r || "") + (ans[q.i] ? " · answered" : "");
+                    const co = Array.isArray(q.co) ? q.co.slice(0, 12).join(" ") : "";
+                    qs.push({ id: q.i, t, sub, l: (t + " " + String(q.r || "") + " " + co).toLowerCase() });
+                });
+            });
+            const docs = [];
+            Object.keys(ans).forEach((id) => {
+                const x = ans[id];
+                if (!x || !/^[0-9a-z]{6,16}$/.test(id) || !Array.isArray(x.s)) return;
+                const text = x.s.map((s) => (s && s.t ? s.t + ". " : "") + qbStrip(s && s.h)).join(" ").slice(0, 60000);
+                const t = String(x.q || id).slice(0, 400);
+                docs.push({ u: "/locked/questions/#q=" + id, t, w: "Answer › " + String(x.r || ""), x: text, l: (t + "\n" + text).toLowerCase() });
+            });
+            return { qs, idx: { from: "qbank", built: "", docs } };
+        })().catch(() => null).then((v) => { if (!v && palSalt === salt) qbIdx = null; return v; });
+        return qbIdx;
+    }
+    lockHooks.add(() => { qbIdx = null; });
+    function qbFind(qb, q, max) {
+        const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
+        if (!toks.length || !qb) return [];
+        return qb.qs.map((e) => {
+            if (!toks.every((x) => e.l.indexOf(x) >= 0)) return null;
+            const t = e.t.toLowerCase();
+            let s = 0;
+            toks.forEach((x) => { if (t.startsWith(x)) s += 6; else if (new RegExp("\\b" + x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(t)) s += 4; else if (t.indexOf(x) >= 0) s += 2; });
+            return { e, s };
+        }).filter(Boolean).sort((a, b) => b.s - a.s).slice(0, max || 10).map((h) => h.e);
+    }
+    window.__qbSearch = async (q) => { const qb = await qbData(); if (!qb) return null; return { questions: qbFind(qb, q, 10).map((e) => ({ id: e.id, title: e.t })), answers: searchText(qb.idx, q, 10).map((h) => ({ url: h.d.u, title: h.d.t })) }; };
     // ── Search everything: the text of every book and notebook, searched on this device ──
     // The index is a list of sections [url, title, where, text]. It comes from /locked/search-index.bin, which
     // scripts/protect.cjs writes with the library (gzip, then AES-GCM with the library key, so it is as private as the pages),
@@ -9812,7 +9991,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         setInterval(() => { if (document.visibilityState === "visible") draw(); }, 30000);
         setTimeout(draw, 0);
     })();
-    const KIND = { act: "Go to", here: "This page", nb: "Notebook", book: "Book", ch: "Chapter", sec: "Section", txt: "In a book", note: "My notes" };
+    const KIND = { act: "Go to", here: "This page", nb: "Notebook", book: "Book", ch: "Chapter", sec: "Section", txt: "In a book", qq: "Question", qa: "Answer", note: "My notes" };
     const headText = (h) => [...h.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim();
     function entries(lib) {
         const E = [];
@@ -9867,17 +10046,21 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         palPrev = document.activeElement;
         pal = document.createElement("div");
         pal.className = "pal";
-        pal.innerHTML = `<div class="pal__scrim"></div><div class="pal__box" role="dialog" aria-modal="true" aria-label="Jump to"><div class="pal__in">${SEARCH}<input type="text" placeholder="Jump to a page, or search every book and your notes" aria-label="Jump to or search" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div><div class="pal__list" id="pal-list" role="listbox" aria-label="Results"></div><p class="pal__foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>${mac ? "⌘" : "Ctrl"}</kbd><kbd>K</kbd> close</span><span class="pal__note"></span></p></div>`;
+        pal.innerHTML = `<div class="pal__scrim"></div><div class="pal__box" role="dialog" aria-modal="true" aria-label="Jump to"><div class="pal__in">${SEARCH}<input type="text" placeholder="Search pages, books, questions and your notes" aria-label="Jump to or search" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div><div class="pal__list" id="pal-list" role="listbox" aria-label="Results"></div><p class="pal__foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>${mac ? "⌘" : "Ctrl"}</kbd><kbd>K</kbd> close</span><span class="pal__note"></span></p></div>`;
         document.body.appendChild(pal);
         document.documentElement.classList.add("pal-open");
         const me = pal, input = pal.querySelector("input"), listEl = pal.querySelector(".pal__list");
-        let E = entries(null), hits = [], act = 0, idx = null, notes = null, building = false, buildMsg = "";
+        let E = entries(null), hits = [], act = 0, idx = null, qb = null, notes = null, building = false, buildMsg = "";
         // Full text: the books' sections and your own notes, once each has loaded
         const fullText = (q) => {
             if (q.trim().length < 2) return [];
             const out = [];
             if (idx) searchText(idx, q, 25).forEach(({ d, toks }) => out.push({ k: "txt", t: d.t, sub: d.w, href: d.u, snip: snippet(d.x, toks), toks }));
             else if (lib0) out.push({ k: "act", t: building ? buildMsg || "Building the search index..." : "Search inside every book", sub: building ? "" : "Opens each page once on this device (it needs the internet this time), then works offline", keep: true, run: building ? null : startBuild });
+            if (qb) {
+                qbFind(qb, q, 10).forEach((e) => out.push({ k: "qq", t: e.t, sub: e.sub, href: "/locked/questions/#q=" + e.id }));
+                searchText(qb.idx, q, 10).forEach(({ d, toks }) => out.push({ k: "qa", t: d.t, sub: d.w, href: d.u, snip: snippet(d.x, toks), toks }));
+            }
             if (notes) {
                 const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
                 notes.map((it) => { const hay = (it.text + " " + it.note + " " + it.page).toLowerCase(); if (!toks.every((x) => hay.includes(x))) return null; let sc = 0; toks.forEach((x) => { sc += hay.split(x).length - 1; }); return { it, sc }; })
@@ -9906,10 +10089,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             hits = more.length ? rank(E, q).slice(0, 12).concat(more) : rank(E, q);
             act = Math.min(act, Math.max(0, hits.length - 1));
             let lastG = "";
-            const groupOf = (k) => (k === "act" ? "Go to" : k === "here" ? "On this page" : k === "txt" ? "Inside the books" : k === "note" ? "Your notes" : "Notebooks and books");
+            const groupOf = (k) => (k === "act" ? "Go to" : k === "here" ? "On this page" : k === "txt" ? "Inside the books" : k === "qq" || k === "qa" ? "Question bank" : k === "note" ? "Your notes" : "Notebooks and books");
             listEl.innerHTML = hits.length ? hits.map((e, i) => {
                 const g = groupOf(e.k);
-                const head = (!input.value.trim() || e.k === "txt" || e.k === "note") && g !== lastG ? `<p class="pal__sec">${g}</p>` : "";
+                const head = (!input.value.trim() || e.k === "txt" || e.k === "qq" || e.k === "qa" || e.k === "note") && g !== lastG ? `<p class="pal__sec">${g}</p>` : "";
                 lastG = g;
                 return `${head}<a role="option" id="pal-${i}" class="pal__it${e.snip ? " pal__it--txt" : ""}" href="${esc(e.href || "#")}" data-i="${i}" aria-selected="false"><span class="pal__k" data-k="${e.k}">${KIND[e.k]}</span><span class="pal__t">${esc(e.t)}</span>${e.sub ? `<span class="pal__s">${esc(e.sub)}</span>` : ""}${e.snip ? `<span class="pal__x">${markHtml(e.snip, e.toks)}</span>` : ""}</a>`;
             }).join("") : '<p class="pal__none">Nothing found.</p>';
@@ -9944,6 +10127,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         else me.querySelector(".pal__note").textContent = navigator.onLine === false ? "Offline: this page only" : "";
         gatherNotes().then((n) => { notes = n; if (pal === me) draw(); }).catch(() => {});
         if (lib) searchIndex().then((x) => { idx = x; if (pal === me) draw(); }).catch(() => {});
+        qbData().then((x) => { qb = x; if (pal === me && x) draw(); }).catch(() => {});
     };
     window.addEventListener("keydown", (e) => {
         if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "k" && e.key !== "K")) return;
@@ -10943,6 +11127,148 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         }
         return v.key;
     };
+    // ── Fingerprint or face unlock (WebAuthn PRF), always with the password as the other way in ──
+    // Set up only right after the password opened the page: the key's 32 bytes are derived from the password once,
+    // then sealed (AES-GCM) with a key that only this device's fingerprint or face can produce. A passkey's PRF output
+    // never leaves the authenticator without that check, and is never stored. What is kept in IndexedDB
+    // "locked-bio" is the passkey's id, a random PRF salt and the sealed bytes, so nothing here opens the library by
+    // itself. Unlocking asks for the fingerprint, unseals the bytes into a NON-EXTRACTABLE key and wipes them.
+    // A record from another password (another salt) is never used, and one that no longer opens the page is dropped.
+    const bioDb = (mode, fn) => new Promise((res, rej) => {
+        let rq;
+        try { rq = indexedDB.open("locked-bio", 1); } catch (e) { return rej(e); }
+        rq.onupgradeneeded = () => rq.result.createObjectStore("b");
+        rq.onerror = () => rej(rq.error);
+        rq.onsuccess = () => {
+            const db = rq.result;
+            let out, tx;
+            try { tx = db.transaction("b", mode); } catch (e) { db.close(); return rej(e); }
+            const q = fn(tx.objectStore("b"));
+            if (q) q.onsuccess = () => { out = q.result; };
+            tx.oncomplete = () => { db.close(); res(out); };
+            tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); };
+        };
+    });
+    const bioGet = () => (payload && window.indexedDB ? bioDb("readonly", (st) => st.get(payload.s)).catch(() => null) : Promise.resolve(null));
+    const bioDel = () => (payload && window.indexedDB ? bioDb("readwrite", (st) => st.delete(payload.s)).catch(() => {}) : Promise.resolve());
+    const u8b64 = (u8) => btoa(String.fromCharCode(...new Uint8Array(u8)));
+    const bioErr = (code, msg) => Object.assign(new Error(msg), { code });
+    let bioCan = null;
+    const bioSupported = () => {
+        if (bioCan) return bioCan;
+        bioCan = (async () => {
+            if (!payload || !window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials || !window.indexedDB) return false;
+            if (safe(() => localStorage.getItem("bio-no"))) return false; // tried here: this browser gives no PRF
+            try {
+                if (PublicKeyCredential.getClientCapabilities) {
+                    const c = await PublicKeyCredential.getClientCapabilities();
+                    if (c && c["extension:prf"] === false) return false;
+                }
+                return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable ? await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() : false;
+            } catch (e) { return false; }
+        })();
+        return bioCan;
+    };
+    const bioWrapKey = async (prfOut) => {
+        const ikm = await crypto.subtle.importKey("raw", prfOut, "HKDF", false, ["deriveKey"]);
+        return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: b64(payload.s), info: new TextEncoder().encode("locked-bio-v1") }, ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    };
+    const bioPrf = async (rawId, prfSalt) => {
+        const a = await navigator.credentials.get({ publicKey: {
+            challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, timeout: 60000, userVerification: "required",
+            allowCredentials: [{ type: "public-key", id: rawId }], extensions: { prf: { eval: { first: prfSalt } } },
+        } });
+        const r = a && a.getClientExtensionResults ? a.getClientExtensionResults().prf : null;
+        if (!r || !r.results || !r.results.first) throw bioErr("NOPRF", "no prf");
+        return r.results.first;
+    };
+    // bits: the key's 32 bytes, wiped by the caller
+    const bioEnrol = async (bits) => {
+        const prfSalt = crypto.getRandomValues(new Uint8Array(32));
+        const cred = await navigator.credentials.create({ publicKey: {
+            rp: { name: "Study library", id: location.hostname },
+            user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "Study library", displayName: "Study library" },
+            challenge: crypto.getRandomValues(new Uint8Array(32)),
+            pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+            authenticatorSelection: { userVerification: "required", residentKey: "preferred", authenticatorAttachment: "platform" },
+            timeout: 60000, attestation: "none",
+            extensions: { prf: { eval: { first: prfSalt } } },
+        } });
+        const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+        if (!ext.prf || ext.prf.enabled === false) throw bioErr("NOPRF", "no prf");
+        const out = ext.prf.results && ext.prf.results.first ? ext.prf.results.first : await bioPrf(cred.rawId, prfSalt);
+        const wk = await bioWrapKey(out);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, wk, bits);
+        // Check the seal opens before keeping it
+        const back = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, wk, ct));
+        const same = back.length === bits.length && back.every((x, i) => x === bits[i]);
+        back.fill(0);
+        if (!same) throw bioErr("SEAL", "seal check failed");
+        await bioDb("readwrite", (st) => st.put({ v: 1, id: u8b64(cred.rawId), ps: u8b64(prfSalt), iv: u8b64(iv), ct: u8b64(ct), at: Date.now() }, payload.s));
+    };
+    // The page key from the fingerprint, or null when there is no record
+    const bioKey = async () => {
+        const rec = await bioGet();
+        if (!rec || rec.v !== 1) return null;
+        const wk = await bioWrapKey(await bioPrf(b64(rec.id), b64(rec.ps)));
+        const bits = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(rec.iv) }, wk, b64(rec.ct)));
+        try { return await crypto.subtle.importKey("raw", bits, { name: "AES-GCM", length: 256 }, false, ["decrypt", "encrypt"]); }
+        finally { bits.fill(0); }
+    };
+    // The form: a fingerprint button when it is set up here, and a box to set it up with the password being typed
+    const bioBtn = document.createElement("button");
+    bioBtn.type = "button";
+    bioBtn.className = "btn btn-primary locked__bio";
+    bioBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 11v3a8 8 0 0 1-1.2 4.2"/><path d="M8.5 9.5A3.5 3.5 0 0 1 15.5 10v2.5a12 12 0 0 1-.9 4.5"/><path d="M5.5 15a12 12 0 0 0 .5-3.5V10a6 6 0 0 1 10.6-3.9"/><path d="M18.5 10v1.5c0 1.4-.1 2.7-.4 4"/><path d="M3.5 7.5A9 9 0 0 1 12 2a9 9 0 0 1 9 9"/></svg><span>Unlock with fingerprint or face</span>';
+    bioBtn.hidden = true;
+    const bioOr = document.createElement("p");
+    bioOr.className = "locked__or";
+    bioOr.textContent = "or type the password";
+    bioOr.hidden = true;
+    const bioSet = document.createElement("label");
+    bioSet.className = "locked__remember locked__bioset";
+    bioSet.innerHTML = '<input type="checkbox"> Unlock with fingerprint or face next time';
+    bioSet.hidden = true;
+    const bioWant = bioSet.querySelector("input");
+    form.prepend(bioBtn, bioOr);
+    remember.after(bioSet);
+    let bioBusy = false, bioTried = false;
+    const bioDraw = async () => {
+        const can = await bioSupported(), rec = can ? await bioGet() : null;
+        bioBtn.hidden = !rec;
+        bioOr.hidden = !rec;
+        bioSet.hidden = !can || !!rec;
+        return !!rec;
+    };
+    const bioUnlock = async (auto) => {
+        if (bioBusy || busy || !out.hidden) return;
+        bioBusy = true;
+        bioBtn.disabled = true;
+        err.hidden = true;
+        let opened = false;
+        try {
+            const key = await bioKey();
+            if (!key) { await bioDraw(); return; }
+            let plain = null;
+            try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct)); }
+            catch (e) { await bioDel(); await bioDraw(); fail("Fingerprint unlock was set up for an older password, so it was turned off. Type the password, and tick the box below to set it up again."); return; }
+            await rekeyHighlights(key).catch(() => {});
+            opened = true;
+            try { show(plain, key); } catch (x) { console.error(x); }
+            await saveKey(key, +keep.value || 0).catch(() => {});
+            if (!location.hash) out.focus({ preventScroll: true });
+        } catch (e) {
+            if (!opened && !auto) fail(e && e.name === "NotAllowedError" ? "The fingerprint or face check was cancelled or didn't match. Try again, or type the password." : "Fingerprint unlock didn't work this time. Type the password instead.");
+            if (!opened) input.focus({ preventScroll: true });
+        } finally { bioBusy = false; bioBtn.disabled = false; }
+    };
+    bioBtn.addEventListener("click", () => bioUnlock(false));
+    // For the Data dialog: whether it is on here, and turning it off (the passkey stays in the password manager)
+    window.__bio = {
+        state: async () => ({ supported: await bioSupported(), on: !!(await bioGet()), at: ((await bioGet()) || {}).at || 0 }),
+        off: async () => { await bioDel(); await bioDraw(); },
+    };
     // After a password rotation the pages get a new key, but highlights saved
     // on this device are still encrypted with the old one. If an older key is
     // still remembered here, re-encrypt them with the new key so none are lost.
@@ -11259,6 +11585,9 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         root.classList.add("is-resuming");
         try {
             await migrated;
+            // Away longer than the idle lock allows (30 minutes unless changed): the kept key is forgotten first,
+            // so the page asks for the fingerprint or the password even when it was kept for days
+            if (store && window.__lockIdle && window.__lockIdle.stale()) await forget();
             const key = await savedKey();
             if (key && out.hidden) {
                 let plain = null;
@@ -11273,6 +11602,12 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             }
         } catch (e) { /* show the form */ }
         root.classList.remove("is-resuming");
+        // No kept key: offer the fingerprint, and ask for it once by itself when the page is in front
+        if (out.hidden) bioDraw().then((on) => {
+            if (!on || bioTried || document.prerendering || document.visibilityState !== "visible") return;
+            bioTried = true;
+            setTimeout(() => { if (out.hidden && document.hasFocus()) bioUnlock(true); }, 250);
+        }).catch(() => {});
     }
 
     form.addEventListener("submit", async (e) => {
@@ -11293,14 +11628,33 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         const t0 = performance.now();
         let opened = false;
         try {
-            const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
-            // Non-extractable: no script can ever read the key's bytes
-            const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64(payload.s), iterations: payload.i, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt", "encrypt"]);
+            const wantBio = !bioSet.hidden && bioWant.checked;
+            const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey", "deriveBits"]);
+            const kdf = { name: "PBKDF2", salt: b64(payload.s), iterations: payload.i, hash: "SHA-256" };
+            // Non-extractable: no script can ever read the key's bytes. Only when fingerprint unlock is being set up are
+            // the same 32 bytes derived once (deriveBits gives exactly what deriveKey would), sealed, then wiped below.
+            let bits = null, key;
+            if (wantBio) { bits = new Uint8Array(await crypto.subtle.deriveBits(kdf, base, 256)); key = await crypto.subtle.importKey("raw", bits, { name: "AES-GCM", length: 256 }, false, ["decrypt", "encrypt"]); }
+            else key = await crypto.subtle.deriveKey(kdf, base, { name: "AES-GCM", length: 256 }, false, ["decrypt", "encrypt"]);
             safe(() => localStorage.setItem("locked-derive-ms", String(Math.round(performance.now() - t0))));
-            const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct));
+            let plain;
+            try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct)); }
+            catch (x) { if (bits) bits.fill(0); throw x; }
             await rekeyHighlights(key).catch(() => {});
             opened = true; // from here on the password was right: a tool that fails while the page is drawn must not say otherwise
+            // Fingerprint set-up first, while the tap that unlocked still counts as the user's action
+            let bioMsg = "";
+            if (bits) {
+                try { await bioEnrol(bits); bioMsg = "Fingerprint or face unlock is on for this device. The password still works too."; }
+                catch (x) {
+                    if (x && x.code === "NOPRF") { safe(() => localStorage.setItem("bio-no", "1")); bioCan = null; bioMsg = "This browser can't keep the library behind a fingerprint yet, so it stays with the password."; }
+                    else bioMsg = x && x.name === "NotAllowedError" ? "Fingerprint set-up was cancelled. Tick the box next time you unlock to try again." : "Fingerprint set-up didn't work this time. The password still opens everything.";
+                } finally { bits.fill(0); bits = null; }
+                bioWant.checked = false;
+                bioDraw().catch(() => {});
+            }
             try { show(plain, key); } catch (x) { console.error(x); }
+            if (bioMsg && window.__toast) window.__toast(bioMsg);
             await saveKey(key, +keep.value || 0).catch(() => {});
             if (!location.hash) out.focus({ preventScroll: true });
         } catch (x) {
@@ -11335,6 +11689,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         form.hidden = false;
         input.value = "";
         setEye(false);
+        bioDraw().catch(() => {});
     };
     // Lock = lock now and forget this page (and its group) on this device,
     // in every open tab: the short-lived "locked-lock:" entry tells the others

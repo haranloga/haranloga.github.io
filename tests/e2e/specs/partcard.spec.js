@@ -10,7 +10,10 @@ const rectOf = (page) => page.locator(".qd-ps").evaluate((b) => {
     const r = b.getBoundingClientRect(), vv = window.visualViewport;
     return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height,
         vw: document.documentElement.clientWidth, vh: vv ? vv.height : innerHeight,
-        sheet: b.classList.contains("qd-pop--sheet"), big: b.classList.contains("qd-ps--big") };
+        sheet: b.classList.contains("qd-pop--sheet"), big: b.classList.contains("qd-ps--big"),
+        dock: b.classList.contains("qd-ps--dock-r") ? "r" : b.classList.contains("qd-ps--dock-b") ? "b" : "",
+        page: document.documentElement.classList.contains("qd-dock-r") ? "r" : document.documentElement.classList.contains("qd-dock-b") ? "b" : "",
+        mr: parseFloat(getComputedStyle(document.body).marginRight) || 0, pb: parseFloat(getComputedStyle(document.body).paddingBottom) || 0, ih: innerHeight };
 });
 async function expectOnScreen(page, what) {
     const r = await rectOf(page);
@@ -219,15 +222,11 @@ test("diagram part card: bigger, resize, phone sheet drag, turning the screen, s
         expect(r.h).toBeLessThanOrEqual(r.vh * 0.75 + 2);
         // Well down: it closes
         const now = await rectOf(page);
-        await page.evaluate(() => {
-            window.__evlog = [];
-            const t = (e) => { const x = e.target; return x && x.tagName ? x.tagName + "." + String(x.className && x.className.baseVal != null ? x.className.baseVal : x.className).slice(0, 30) : String(x); };
-            ["pointerdown", "pointerup", "pointercancel", "click", "popstate"].forEach((k) => window.addEventListener(k, (e) => window.__evlog.push(k + (e.pointerType ? ":" + e.pointerType : "") + " " + t(e) + " qdps=" + document.querySelectorAll(".qd-ps").length + " hist=" + JSON.stringify(history.state)), true));
-            new MutationObserver((m) => m.forEach((r) => { r.addedNodes.forEach((n) => n.classList && (n.classList.contains("qd-ps") || n.classList.contains("toast")) && window.__evlog.push("added " + n.className + " " + (n.textContent || "").slice(0, 40))); r.removedNodes.forEach((n) => n.classList && n.classList.contains("qd-ps") && window.__evlog.push("removed qd-ps")); })).observe(document.body, { childList: true, subtree: true });
-        });
         await drag(page, card.locator(".qd-ps__head"), 0, now.h - 60, "touch");
         await expect(card).toHaveCount(0);
-        try { await openCard(page, touch); } catch (e) { throw new Error("after a drag-down close: " + JSON.stringify(await page.evaluate(() => window.__evlog)) + " layers=" + (await page.evaluate(() => window.__layers && window.__layers.count())) + "\n" + e.message); }
+        // Chrome makes no click from a tap that lands within a moment of a drag: a person's next tap comes later than that
+        await page.waitForTimeout(700);
+        await openCard(page, touch);
     }
 
     // Turning the screen while the card is open, at the usual size and at Bigger, keeps it on the screen
@@ -244,6 +243,119 @@ test("diagram part card: bigger, resize, phone sheet drag, turning the screen, s
         r = await expectOnScreen(page, "turned back" + (bigger ? ", bigger" : ""));
         expect(r.sheet).toBe(vp.width < 600);
     }
+
+    // Docked beside the diagram: a panel at the side in landscape, along the bottom in portrait, and the page moves over
+    // so both show. It stays while the page is tapped, is resized by its edge, follows the screen when it turns, and
+    // opens docked again next time. A phone in portrait keeps its sheet, so the phone is turned first.
+    if ((await rectOf(page)).sheet) { await page.setViewportSize({ width: vp.height, height: vp.width }); await page.waitForTimeout(400); }
+    const dockBtn = card.locator(".qd-ps__dock");
+    await expect(dockBtn).toBeVisible();
+    await dockBtn.click();
+    await page.waitForTimeout(400);
+    const checkDock = async (what) => {
+        const d = await rectOf(page);
+        const want = d.vw > d.vh ? "r" : "b";
+        expect(d.dock, what + ": docked side").toBe(want);
+        expect(d.page, what + ": page makes room").toBe(want);
+        expect(d.sheet, what + ": not a sheet").toBe(false);
+        if (want === "r") {
+            expect(Math.abs(d.r - d.vw), what + ": at the right edge").toBeLessThanOrEqual(1);
+            expect(d.t, what + ": from the top").toBeLessThanOrEqual(1);
+            expect(Math.abs(d.b - d.ih), what + ": to the bottom").toBeLessThanOrEqual(1);
+            expect(Math.abs(d.mr - d.w), what + ": page margin is the panel's width").toBeLessThanOrEqual(2);
+            expect(d.vw - d.w, what + ": the diagram keeps room").toBeGreaterThanOrEqual(300);
+        } else {
+            expect(Math.abs(d.b - d.vh), what + ": at the bottom").toBeLessThanOrEqual(1);
+            expect(Math.abs(d.w - d.vw), what + ": full width").toBeLessThanOrEqual(1);
+            expect(Math.abs(d.pb - d.h), what + ": page padding is the panel's height").toBeLessThanOrEqual(2);
+            expect(d.vh - d.h, what + ": the diagram keeps room").toBeGreaterThanOrEqual(190);
+        }
+        await expectOnScreen(page, what);
+        return d;
+    };
+    let d = await checkDock("docked");
+    await expect(dockBtn).toHaveAttribute("aria-pressed", "true");
+    await shots(page, testInfo, "partcard-docked");
+    // A tap on the page leaves it open
+    const h1 = await page.locator("h1").first().boundingBox();
+    if (touch) await page.touchscreen.tap(h1.x + 10, h1.y + h1.height / 2); else await page.mouse.click(h1.x + 10, h1.y + h1.height / 2);
+    await page.waitForTimeout(300);
+    await expect(card).toHaveCount(1);
+    // Its edge resizes it, by each kind of pointer, within limits
+    const edge = card.locator(".qd-ps__edge");
+    for (const k of touch ? ["touch", "pen", "mouse"] : ["mouse", "pen"]) {
+        const before = await rectOf(page);
+        if (before.dock === "r") await drag(page, edge, -60, 0, k); else await drag(page, edge, 0, -60, k);
+        const after = await checkDock("edge by " + k);
+        if (before.dock === "r") expect(after.w, "wider by " + k).toBeGreaterThan(before.w + 30);
+        else expect(after.h, "taller by " + k).toBeGreaterThan(before.h + 30);
+    }
+    if ((await rectOf(page)).dock === "r") await drag(page, edge, -5000, 0, "pen"); else await drag(page, edge, 0, -5000, "pen");
+    d = await checkDock("edge very far");
+    if (d.dock === "r") await drag(page, edge, 5000, 0, "pen"); else await drag(page, edge, 0, 5000, "pen");
+    d = await checkDock("edge very far back");
+    if (d.dock === "r") expect(d.w).toBeGreaterThanOrEqual(298); else expect(d.h).toBeGreaterThanOrEqual(198);
+    if (d.dock === "r") await drag(page, edge, -120, 0, "pen"); else await drag(page, edge, 0, -120, "pen");
+    d = await checkDock("edge medium");
+    const sv = await saved(page);
+    expect(sv.dock).toBe(1);
+    if (d.dock === "r") expect(Math.abs(sv.dw - d.w)).toBeLessThanOrEqual(2); else expect(Math.abs(sv.dh - d.h)).toBeLessThanOrEqual(2);
+    // Full screen while docked: the view stops at the panel
+    const full = page.locator("[data-qd]").first().locator("[data-qd-full]");
+    if (await full.count() && await full.first().isVisible()) {
+        await full.first().click();
+        await expect(page.locator(".qd-view")).toBeVisible();
+        await page.waitForTimeout(400);
+        if (await card.count()) {
+            const v = await page.locator(".qd-view").boundingBox(), c = await rectOf(page);
+            if (c.dock === "r") expect(v.x + v.width, "full screen stops at the panel").toBeLessThanOrEqual(c.l + 1);
+            else expect(v.y + v.height, "full screen stops at the panel").toBeLessThanOrEqual(c.t + 1);
+            await shots(page, testInfo, "partcard-docked-fullscreen");
+        }
+        await page.locator(".qd-view .qd-btn--x").click();
+        await expect(page.locator(".qd-view")).toHaveCount(0);
+    }
+    if (!(await card.count())) await openCard(page, touch);
+    // Turning the screen: landscape docks at the side, portrait along the bottom, a phone in portrait gets its sheet
+    const now2 = page.viewportSize();
+    await page.setViewportSize({ width: now2.height, height: now2.width });
+    await page.waitForTimeout(500);
+    if (now2.height < 600) {
+        const p = await rectOf(page);
+        expect(p.sheet).toBe(true);
+        expect(p.page, "page has its full width again").toBe("");
+        expect(p.mr).toBe(0);
+        await expectOnScreen(page, "turned to a phone sheet");
+    } else await checkDock("turned while docked");
+    await page.setViewportSize(now2);
+    await page.waitForTimeout(500);
+    await checkDock("turned back while docked");
+    // The D key floats it again, and docks it again
+    await dockBtn.focus();
+    await page.keyboard.press("d");
+    await page.waitForTimeout(300);
+    let f = await rectOf(page);
+    expect(f.dock).toBe("");
+    expect(f.page).toBe("");
+    expect(f.mr).toBe(0);
+    await page.keyboard.press("d");
+    await page.waitForTimeout(300);
+    const dw = await checkDock("docked by key");
+    // Closed: the page gets its width back; opened again: docked, at the same size
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    f = await page.evaluate(() => ({ cls: document.documentElement.className, mr: parseFloat(getComputedStyle(document.body).marginRight) || 0, pb: parseFloat(getComputedStyle(document.body).paddingBottom) || 0 }));
+    expect(f.cls).not.toMatch(/qd-dock/);
+    expect(f.mr).toBe(0);
+    await openCard(page, touch);
+    await page.waitForTimeout(300);
+    const again = await checkDock("reopened docked");
+    if (again.dock === "r") expect(Math.abs(again.w - dw.w)).toBeLessThanOrEqual(2); else expect(Math.abs(again.h - dw.h)).toBeLessThanOrEqual(2);
+    // Floated again for the next test run
+    await dockBtn.click();
+    await page.waitForTimeout(300);
+    expect((await rectOf(page)).page).toBe("");
+    if (page.viewportSize().width !== vp.width) await page.setViewportSize(vp);
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
     expect(errors).toEqual([]);

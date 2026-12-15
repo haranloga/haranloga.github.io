@@ -2250,11 +2250,11 @@
             let editing = "", colour = 3, writing = false, draft = "", moved = null, side = "";
             // Size: the usual card, one you resized (kept on this device for the next card), or Bigger (nearly the whole screen)
             const SZ = "qd-ps-size";
-            let size = null, big = false, sheetH = 0, sdr = null;
-            try { const v = JSON.parse(localStorage.getItem(SZ) || "null"); if (v && typeof v === "object") { if (v.w > 0 && v.h > 0) size = { w: +v.w, h: +v.h }; if (v.sh > 0) sheetH = +v.sh; } } catch (e) { /* none */ }
+            let size = null, big = false, sheetH = 0, sdr = null, dock = false, dockW = 0, dockH = 0, docked = "";
+            try { const v = JSON.parse(localStorage.getItem(SZ) || "null"); if (v && typeof v === "object") { if (v.w > 0 && v.h > 0) size = { w: +v.w, h: +v.h }; if (v.sh > 0) sheetH = +v.sh; dock = v.dock === 1; if (v.dw > 0) dockW = +v.dw; if (v.dh > 0) dockH = +v.dh; } } catch (e) { /* none */ }
             // Bigger lasts while the card is open; a phone sheet reopens no taller than most of the screen, so the part still shows above it
             { const vh0 = window.visualViewport ? window.visualViewport.height : window.innerHeight; if (sheetH) sheetH = Math.min(sheetH, Math.round(vh0 * 0.75)); }
-            const saveSize = () => { try { localStorage.setItem(SZ, JSON.stringify({ w: size ? Math.round(size.w) : 0, h: size ? Math.round(size.h) : 0, sh: Math.round(sheetH) })); } catch (e) { /* full */ } };
+            const saveSize = () => { try { localStorage.setItem(SZ, JSON.stringify({ w: size ? Math.round(size.w) : 0, h: size ? Math.round(size.h) : 0, sh: Math.round(sheetH), dock: dock ? 1 : 0, dw: Math.round(dockW), dh: Math.round(dockH) })); } catch (e) { /* full */ } };
             const kind = pt === WHOLE ? "Diagram" : pt ? partKind(pt) : "";
             const what = pt === WHOLE ? "diagram" : (kind || "part").toLowerCase();
             // The part's chat, read when the card opens and again whenever the page's chats change
@@ -2273,11 +2273,14 @@
                 h("div", { class: "qd-ps__tt" },
                     h("p", { class: "qd-ps__k", text: pt ? kind + " · " + title : "All comments · " + title }),
                     h("h2", { class: "qd-ps__t", text: pt === WHOLE ? "The whole diagram" : pt ? partName(pt) : "Comments on this diagram" })),
+                h("button", { type: "button", class: "qd-ps__dock", "aria-pressed": "false", "aria-label": "Dock beside the diagram", title: "Dock beside the diagram (D)", onclick: () => setDock(!dock) }, h("span", { class: "qd-ps__docki", "aria-hidden": "true" })),
                 h("button", { type: "button", class: "qd-ps__max", "aria-pressed": "false", "aria-label": "Make the card bigger", title: "Bigger card (F)", onclick: () => setBig(!big) }, h("span", { class: "qd-ps__maxi", "aria-hidden": "true" })),
                 h("button", { type: "button", class: "qd-ps__x", "aria-label": "Close", title: "Close (Esc)", onclick: () => close() }, "×"));
             // The corner handle: drag to make the card wider and taller (arrow keys too, a double tap goes back to the usual size)
             const rs = h("button", { type: "button", class: "qd-ps__rs", "aria-label": "Resize the card", title: "Drag to resize. Double tap: usual size" });
-            add(box, [tip, h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, tabs, body, foot, rs]);
+            // Docked, the panel's inner edge drags it wider (beside) or taller (below)
+            const edge = h("button", { type: "button", class: "qd-ps__edge", "aria-label": "Resize the panel", title: "Drag to resize. Double tap: usual size" });
+            add(box, [tip, h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, tabs, body, foot, rs, edge]);
             // the click that follows the tap which opened the card can land on it (the card may open where the finger was): ignored
             const born = Date.now(), up0 = lastUp;
             box.addEventListener("click", (e) => { if (Date.now() - born < 700 && born - up0.t < 1000 && Math.hypot(e.clientX - up0.x, e.clientY - up0.y) < 14) { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -2429,16 +2432,42 @@
                 else reg.part(p, rect, k, quote || "");
             }
             // Where the card goes: beside the part (right, left, below, above, in that order), inside the screen
-            let slid = false;
+            let slid = false, edr = null;
+            const DE = document.documentElement;
+            function setDocked(sd) {
+                if (docked === sd) return;
+                docked = sd;
+                DE.classList.toggle("qd-dock-r", sd === "r"); DE.classList.toggle("qd-dock-b", sd === "b");
+                box.classList.toggle("qd-ps--dock", !!sd); box.classList.toggle("qd-ps--dock-r", sd === "r"); box.classList.toggle("qd-ps--dock-b", sd === "b");
+                if (!sd) { DE.style.removeProperty("--qd-dw"); DE.style.removeProperty("--qd-dh"); }
+                // the page and the full-screen view changed size: the pen layer and the view measure again, then the part comes into sight
+                requestAnimationFrame(() => { if (box.isConnected) { window.dispatchEvent(new Event("resize")); requestAnimationFrame(reveal); } });
+            }
             function place() {
                 if (!box.isConnected) return;
                 const de = document.documentElement, vv = window.visualViewport;
                 const vw = de.clientWidth, vh = vv ? vv.height : window.innerHeight, vt = vv ? vv.offsetTop : 0;
                 const narrow = vw < 600;
+                // Docked: a panel at the side in landscape, along the bottom in portrait; a phone keeps its sheet
+                const sd = dock && !narrow ? (vw > vh ? "r" : "b") : "";
+                if (sd) big = false;
                 box.classList.toggle("qd-pop--sheet", narrow);
                 box.classList.toggle("qd-ps--big", big);
+                setDocked(sd);
                 const mx = box.querySelector(".qd-ps__max");
                 if (mx) { mx.setAttribute("aria-pressed", String(big)); mx.setAttribute("aria-label", big ? "Usual card size" : "Make the card bigger"); mx.title = big ? "Usual size (F)" : "Bigger card (F)"; }
+                const dk = box.querySelector(".qd-ps__dock");
+                if (dk) { dk.setAttribute("aria-pressed", String(!!sd)); dk.setAttribute("aria-label", sd ? "Float the card again" : "Dock beside the diagram"); dk.title = sd ? "Float again (D)" : "Dock beside the diagram (D)"; }
+                if (sd) {
+                    // the page (or the full-screen diagram) moves over to make room, so the panel covers nothing
+                    const w = Math.round(Math.max(300, Math.min(dockW || Math.min(460, Math.max(320, vw * 0.4)), vw - 320)));
+                    const hh = Math.round(Math.max(200, Math.min(dockH || Math.min(560, Math.max(240, vh * 0.45)), vh - 200)));
+                    if (!edr) { DE.style.setProperty("--qd-dw", w + "px"); DE.style.setProperty("--qd-dh", hh + "px"); }
+                    box.style.left = box.style.top = box.style.width = box.style.height = box.style.maxHeight = "";
+                    box.style.bottom = sd === "b" ? Math.max(0, window.innerHeight - vh - vt) + "px" : ""; // above the keyboard
+                    tip.hidden = true; box.setAttribute("data-side", "");
+                    return;
+                }
                 if (narrow) {
                     // the phone's sheet: Bigger fills the screen, a dragged height stays, else its usual height
                     box.style.width = ""; box.style.left = ""; box.style.top = "";
@@ -2490,7 +2519,7 @@
                 const r = anchorRect();
                 if (!r) return;
                 const inView = viewer && viewer.fig === fig, a = inView ? viewer.area.getBoundingClientRect() : null;
-                if (!box.classList.contains("qd-pop--sheet")) {
+                if (!box.classList.contains("qd-pop--sheet") && !box.classList.contains("qd-ps--dock-b")) {
                     // beside the part: in full screen, a part that went out of sight (the screen turned) comes back to the middle
                     if (a && (r.right < a.left + 8 || r.left > a.right - 8 || r.bottom < a.top + 8 || r.top > a.bottom - 8)) viewer.pan((a.left + a.right) / 2 - (r.left + r.right) / 2, (a.top + a.bottom) / 2 - (r.top + r.bottom) / 2);
                     return;
@@ -2505,7 +2534,7 @@
             // Drag the card by its top bar to move it off something you want to see
             let drag = null;
             head.addEventListener("pointerdown", (e) => {
-                if (e.target.closest("button") || big || box.classList.contains("qd-pop--sheet") || (e.pointerType === "mouse" && e.button !== 0)) return;
+                if (e.target.closest("button") || big || docked || box.classList.contains("qd-pop--sheet") || (e.pointerType === "mouse" && e.button !== 0)) return;
                 const r = box.getBoundingClientRect();
                 drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
                 try { head.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
@@ -2515,6 +2544,58 @@
             const dragEnd = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
             head.addEventListener("pointerup", dragEnd);
             head.addEventListener("pointercancel", dragEnd);
+            function setDock(on) {
+                dock = !!on;
+                if (dock) big = false;
+                saveSize(); place(); reveal();
+                toast(dock ? "Docked beside the diagram. Drag its edge to resize" : "Floating card");
+            }
+            // The docked panel's inner edge: drag to make it wider or taller, arrow keys too, a double tap for the usual size
+            let edTap = 0;
+            edge.addEventListener("pointerdown", (e) => {
+                if (!docked || (e.pointerType === "mouse" && e.button !== 0)) return;
+                const r = box.getBoundingClientRect();
+                edr = { id: e.pointerId, x: e.clientX, y: e.clientY, w: r.width, h: r.height, moved: false };
+                try { edge.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+                e.preventDefault();
+            });
+            const edLimit = () => {
+                const vw = DE.clientWidth, vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+                return { w: [300, Math.max(300, vw - 320)], h: [200, Math.max(200, vh - 200)] };
+            };
+            edge.addEventListener("pointermove", (e) => {
+                if (!edr || e.pointerId !== edr.id) return;
+                if (Math.abs(e.clientX - edr.x) > 3 || Math.abs(e.clientY - edr.y) > 3) edr.moved = true;
+                const lim = edLimit();
+                if (docked === "r") { dockW = Math.max(lim.w[0], Math.min(lim.w[1], edr.w - (e.clientX - edr.x))); DE.style.setProperty("--qd-dw", Math.round(dockW) + "px"); }
+                else { dockH = Math.max(lim.h[0], Math.min(lim.h[1], edr.h - (e.clientY - edr.y))); DE.style.setProperty("--qd-dh", Math.round(dockH) + "px"); }
+                e.preventDefault();
+            });
+            const edEnd = (e) => {
+                if (!edr || e.pointerId !== edr.id) return;
+                const wasMoved = edr.moved;
+                edr = null;
+                if (!wasMoved) {
+                    const now = Date.now();
+                    if (now - edTap < 400) { dockW = 0; dockH = 0; edTap = 0; toast("Usual panel size"); }
+                    else { edTap = now; return; }
+                }
+                saveSize(); place();
+                window.dispatchEvent(new Event("resize"));
+                requestAnimationFrame(reveal);
+            };
+            edge.addEventListener("pointerup", edEnd);
+            edge.addEventListener("pointercancel", edEnd);
+            edge.addEventListener("keydown", (e) => {
+                if (!docked) return;
+                const lim = edLimit(), r = box.getBoundingClientRect();
+                const d = docked === "r" ? { ArrowLeft: 40, ArrowRight: -40 }[e.key] : { ArrowUp: 40, ArrowDown: -40 }[e.key];
+                if (!d) return;
+                e.preventDefault();
+                if (docked === "r") dockW = Math.max(lim.w[0], Math.min(lim.w[1], r.width + d));
+                else dockH = Math.max(lim.h[0], Math.min(lim.h[1], r.height + d));
+                saveSize(); place(); window.dispatchEvent(new Event("resize"));
+            });
             function setBig(on) {
                 big = !!on;
                 if (!big && box.classList.contains("qd-pop--sheet")) sheetH = 0;
@@ -2594,12 +2675,14 @@
             const onKey = (e) => {
                 if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ai-card:not([hidden])")) { e.preventDefault(); close(); return; }
                 const t = e.target;
-                if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey && box.contains(t) && !(t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable))) { e.preventDefault(); setBig(!big); }
+                const plain = !e.ctrlKey && !e.metaKey && !e.altKey && box.contains(t) && !(t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable));
+                if (plain && (e.key === "f" || e.key === "F") && !docked) { e.preventDefault(); setBig(!big); }
+                else if (plain && (e.key === "d" || e.key === "D") && !box.classList.contains("qd-pop--sheet")) { e.preventDefault(); setDock(!dock); }
             };
             // A tap on the page outside the card and the diagram closes it, unless something is being written in it
             const onDown = (e) => {
                 const t = e.target;
-                if (!t || !t.closest || box.contains(t) || writing || editing || t.closest(".qd-fig, .qd-view, .ai-card, .hl-tool, .hl-pop, .pal, .toast")) return;
+                if (!t || !t.closest || box.contains(t) || docked || writing || editing || t.closest(".qd-fig, .qd-view, .ai-card, .hl-tool, .hl-pop, .pal, .toast")) return;
                 close();
             };
             let raf = 0;
@@ -2621,6 +2704,11 @@
                 window.removeEventListener("resize", later);
                 if (window.visualViewport) { window.visualViewport.removeEventListener("resize", later); window.visualViewport.removeEventListener("scroll", later); }
                 box.remove();
+                if (docked) {
+                    // the page gets its full width back, unless the next part's card docks again straight away
+                    DE.classList.remove("qd-dock-r", "qd-dock-b"); DE.style.removeProperty("--qd-dw"); DE.style.removeProperty("--qd-dh");
+                    requestAnimationFrame(() => { if (!DE.classList.contains("qd-dock-r") && !DE.classList.contains("qd-dock-b")) window.dispatchEvent(new Event("resize")); });
+                }
                 if (!keep) mark(false);
             }
             document.body.appendChild(box);

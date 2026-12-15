@@ -672,16 +672,54 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qd-ps__maxi::after { content: ""; position: absolute; right: -6px; top: -6px; width: 7px; height: 7px; border-top: 2px solid currentColor; border-right: 2px solid currentColor; }
 .qd-ps__max[aria-pressed="true"] .qd-ps__maxi { width: 11px; height: 11px; }
 .qd-ps__max[aria-pressed="true"] .qd-ps__maxi::after { right: auto; top: auto; left: -7px; bottom: -7px; border: 0; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; }
+/* Dock: the card becomes a panel beside the diagram (right in landscape, along the bottom in portrait), and the page
+   or the full-screen view moves over so both show. Set from partSheet in qbank.js (html.qd-dock-r / qd-dock-b, --qd-dw, --qd-dh) */
+.qd-ps__dock { flex: none; display: inline-grid; place-items: center; width: var(--tap, 44px); height: var(--tap, 44px); margin: -0.4rem -0.5rem 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg-muted); cursor: pointer; }
+.qd-ps__dock:hover { background: var(--bg-muted, rgba(127, 127, 127, 0.12)); color: var(--fg); }
+.qd-ps__dock[aria-pressed="true"] { color: var(--accent); }
+.qd-ps__docki { position: relative; width: 17px; height: 14px; box-sizing: border-box; border: 2px solid currentColor; border-radius: 3px; }
+.qd-ps__docki::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 5px; background: currentColor; }
+.qd-pop--sheet .qd-ps__dock { display: none; }
+.qd-ps__edge { display: none; }
+.qd-ps.qd-ps--dock { animation: none; max-height: none; border-radius: 0; }
+.qd-ps.qd-ps--dock-r { left: auto !important; right: 0; top: 0; bottom: 0; width: var(--qd-dw, 380px); border-width: 0 0 0 1px; box-shadow: -10px 0 30px rgba(0, 0, 0, 0.16); padding-top: env(safe-area-inset-top); }
+.qd-ps.qd-ps--dock-b { left: 0 !important; right: 0; top: auto !important; width: auto; height: var(--qd-dh, 320px); border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.16); padding-bottom: env(safe-area-inset-bottom); }
+.qd-ps--dock .qd-ps__rs, .qd-ps--dock .qd-ps__max, .qd-ps--dock .qd-pop__tip, .qd-ps--dock .qd-ps__grip { display: none; }
+.qd-ps--dock .qd-ps__head { cursor: default !important; touch-action: auto; }
+.qd-ps--dock .qd-ps__edge { display: block; position: absolute; z-index: 3; padding: 0; border: 0; background: transparent; touch-action: none; }
+.qd-ps--dock-r .qd-ps__edge { left: -8px; top: 0; bottom: 0; width: 16px; cursor: ew-resize; }
+.qd-ps--dock-b .qd-ps__edge { top: -8px; left: 0; right: 0; height: 16px; cursor: ns-resize; }
+.qd-ps--dock .qd-ps__edge::after { content: ""; position: absolute; border-radius: 3px; background: var(--fg-subtle); opacity: 0.55; }
+.qd-ps--dock-r .qd-ps__edge::after { left: 6px; top: 50%; width: 4px; height: 48px; margin-top: -24px; }
+.qd-ps--dock-b .qd-ps__edge::after { top: 6px; left: 50%; width: 48px; height: 4px; margin-left: -24px; }
+.qd-ps--dock .qd-ps__edge:hover::after, .qd-ps--dock .qd-ps__edge:focus-visible::after { background: var(--accent); opacity: 1; }
+@media (pointer: coarse) {
+    .qd-ps--dock-r .qd-ps__edge { left: -14px; width: 28px; }
+    .qd-ps--dock-r .qd-ps__edge::after { left: 12px; }
+    .qd-ps--dock-b .qd-ps__edge { top: -14px; height: 28px; }
+    .qd-ps--dock-b .qd-ps__edge::after { top: 12px; }
+}
+html.qd-dock-r body { margin-right: var(--qd-dw); }
+html.qd-dock-r .locked--wide:has(.locked__content:not([hidden])) { margin-inline: 0; max-width: none; }
+html.qd-dock-r .ink-ui:not(.ink-ui--panel) { right: var(--qd-dw); }
+html.qd-dock-r .ink-fab, html.qd-dock-r .back-to-top, html.qd-dock-r .fc-chip { right: calc(var(--qd-dw) + 1rem); }
+html.qd-dock-r .bk-mpager { left: calc((100vw - var(--qd-dw)) / 2); }
+html.qd-dock-r .hl-pins { left: calc((100vw - var(--qd-dw)) / 2); width: min(680px, calc(100vw - var(--qd-dw) - 16px)); }
+html.qd-dock-r .qd-view { right: var(--qd-dw); }
+html.qd-dock-b body { padding-bottom: var(--qd-dh); }
+html.qd-dock-b .qd-view { bottom: var(--qd-dh); }
+html.qd-dock-b .ink-fab, html.qd-dock-b .back-to-top, html.qd-dock-b .bk-mpager, html.qd-dock-b .fc-chip, html.qd-dock-b .app-tabs { translate: 0 calc(-1 * var(--qd-dh)); }
+html.qd-dock-r .rp-tab, html.qd-dock-b .rp-tab { display: none; }
 .qd-ps__rs { position: absolute; right: 0; bottom: 0; z-index: 2; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 0 0 14px 0; background: transparent; cursor: nwse-resize; touch-action: none; }
 .qd-ps__rs::after { content: ""; position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; background: linear-gradient(135deg, transparent 0 45%, var(--fg-subtle) 45% 53%, transparent 53% 66%, var(--fg-subtle) 66% 74%, transparent 74%); }
 .qd-ps__rs:hover::after, .qd-ps__rs:focus-visible::after { background: linear-gradient(135deg, transparent 0 45%, var(--accent) 45% 53%, transparent 53% 66%, var(--accent) 66% 74%, transparent 74%); }
 .qd-ps.qd-pop--sheet .qd-ps__rs, .qd-ps--big .qd-ps__rs { display: none; }
-.qd-ps:not(.qd-pop--sheet):not(.qd-ps--big) .qd-ps__foot { padding-right: 2.4rem; }
+.qd-ps:not(.qd-pop--sheet):not(.qd-ps--big):not(.qd-ps--dock) .qd-ps__foot { padding-right: 2.4rem; }
 .qd-ps--big .qd-ps__head { cursor: default !important; }
 .qd-ps--big .qd-pop__tip { display: none; }
 .qd-ps.qd-pop--sheet .qd-ps__grip, .qd-ps.qd-pop--sheet .qd-ps__head { touch-action: none; cursor: ns-resize; }
 .qd-ps.qd-pop--sheet .qd-ps__grip { width: 56px; height: 6px; margin: 0 auto; border: 9px solid transparent; border-width: 9px 0; background-clip: padding-box; box-sizing: content-box; }
-@media (pointer: coarse) { .qd-ps__rs { width: 40px; height: 40px; } .qd-ps:not(.qd-pop--sheet):not(.qd-ps--big) .qd-ps__foot { padding-right: 2.9rem; } }
+@media (pointer: coarse) { .qd-ps__rs { width: 40px; height: 40px; } .qd-ps:not(.qd-pop--sheet):not(.qd-ps--big):not(.qd-ps--dock) .qd-ps__foot { padding-right: 2.9rem; } }
 /* Tablets in portrait and up: a wider card to start with (the 900 px rule below adds bigger text for a mouse) */
 @media (min-width: 700px) { .qd-ps:not(.qd-pop--sheet) { width: min(560px, calc(100vw - 16px)); max-height: min(84vh, 84dvh, 860px); } }
 @media (min-width: 900px) { .qd-ps:not(.qd-pop--sheet) { width: min(620px, calc(100vw - 16px)); max-height: min(86vh, 86dvh, 860px); } }

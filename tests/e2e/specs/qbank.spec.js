@@ -14,6 +14,10 @@ test("question bank: list, answer page, folding, diagram full screen and back", 
     await unlock(page, "/locked/questions/#q=0e2e000001");
     await expect(page.locator("[data-locked-content]")).toContainText("How the interviewer asks it");
     await expectFits(page);
+    // The answer starts in the first screen: on a phone the parts begin in the top half, not two thirds down
+    await page.evaluate(() => scrollTo(0, 0));
+    const top = await page.locator(".qa-body").first().evaluate((e) => e.getBoundingClientRect().top / innerHeight);
+    expect(top).toBeLessThan(testInfo.project.name === "phone" ? 0.6 : 0.75);
     await shots(page, testInfo, "qbank-answer");
     // Fold all / Open all
     const all = page.locator(".qa-tool", { hasText: /Fold all|Open all/ }).first();
@@ -25,7 +29,7 @@ test("question bank: list, answer page, folding, diagram full screen and back", 
     }
     // Show the answer past the try-first gate, then the diagram
     const show = page.locator(".qa-gate button", { hasText: /Show the answer/ });
-    if (await show.count()) await show.first().click();
+    if (await show.first().isVisible().catch(() => false)) await show.first().click();
     const svg = page.locator("figure svg").first();
     await svg.scrollIntoViewIfNeeded();
     await expect(svg).toBeVisible();

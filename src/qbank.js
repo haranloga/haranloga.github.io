@@ -579,7 +579,10 @@
             el.appendChild(toc);
 
             const body = h("div", { class: "qa-body" });
-            body.appendChild(h("p", { class: "qa-bank" }, h("span", { class: "qa-bank__k", text: "In the bank: " }), h("span", { class: "qa-bank__t", text: q.title })));
+            // The bank's own wording, only when it says something the title above does not (the same words twice push the answer down)
+            const wordsOf = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+            const tw = wordsOf(A.q || q.title), bw = wordsOf(q.title);
+            if (bw && bw !== tw && tw.indexOf(bw) < 0) body.appendChild(h("p", { class: "qa-bank" }, h("span", { class: "qa-bank__k", text: "In the bank: " }), h("span", { class: "qa-bank__t", text: q.title })));
             const parts = [];
             secs.forEach((x, i) => {
                 const k = SEC_NAME[x.k] ? x.k : "more";

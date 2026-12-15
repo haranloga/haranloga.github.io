@@ -40,7 +40,8 @@ async function expectFits(page) {
 
 // Screenshots for a person to look at (uploaded by the workflow), light and dark
 async function shots(page, testInfo, name) {
-    const dir = path.join(process.env.RESULTS || "/tmp/pw-results", "shots");
+    // Outside the results folder, which Playwright empties as tests and retries start
+    const dir = process.env.SHOTS || "/tmp/pw-shots";
     fs.mkdirSync(path.join(dir, "thumbs"), { recursive: true });
     for (const theme of ["dark", "light"]) {
         await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);

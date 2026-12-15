@@ -51,6 +51,7 @@ jobs:
           NODE_PATH: /tmp/pw/node_modules
           SITE: /tmp/site-test/html
           RESULTS: ${{ runner.temp }}/pw-results
+          SHOTS: ${{ runner.temp }}/pw-shots
           REPORT: ${{ runner.temp }}/pw-report
         run: /tmp/pw/node_modules/.bin/playwright test -c tests/e2e/playwright.config.cjs
 
@@ -67,7 +68,7 @@ jobs:
       - name: Print screenshot thumbnails
         if: always()
         run: |
-          d="${{ runner.temp }}/pw-results/shots/thumbs"; [ -d "$d" ] || exit 0
+          d="${{ runner.temp }}/pw-shots/thumbs"; [ -d "$d" ] || exit 0
           for f in "$d"/*.jpg; do echo "SHOT $(basename "$f" .jpg) $(base64 -w0 "$f")"; done
 
       - name: Upload screenshots and report
@@ -77,6 +78,7 @@ jobs:
           name: browser-tests
           path: |
             ${{ runner.temp }}/pw-results
+            ${{ runner.temp }}/pw-shots
             ${{ runner.temp }}/pw-report
           if-no-files-found: ignore
           retention-days: 14

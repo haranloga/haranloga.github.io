@@ -20,7 +20,9 @@ async function openEditor(page) {
     await unlock(page, PRACTICE);
     const btn = page.locator(".ce-open").first();
     try { await expect(btn).toBeVisible({ timeout: 20000 }); } catch (e) { throw await why("No Code editor button"); }
-    await btn.click();
+    // A practice page opens the editor by itself: click only when it is still closed (the button toggles)
+    await page.waitForFunction(() => document.documentElement.classList.contains("ce-on") && document.querySelector(".ce .cm-editor"), null, { timeout: 8000 }).catch(() => {});
+    if (!(await page.evaluate(() => document.documentElement.classList.contains("ce-on")))) await btn.click();
     try { await expect(page.locator(".ce .cm-editor")).toBeVisible({ timeout: 20000 }); } catch (e) { throw await why("Editor did not open"); }
 }
 const ed = (page, fn, arg) => page.evaluate(([f, a]) => { const api = window.__code.now(); return new Function("api", "a", "return (" + f + ")(api, a)")(api, a); }, [fn.toString(), arg]);

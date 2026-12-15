@@ -174,8 +174,9 @@ function render(file) {
     let Marked, markedHighlight, hljs;
     try {
         const bin = execSync(process.platform === "win32" ? "where blargh" : "which blargh", { encoding: "utf8" }).split(/\r?\n/)[0].trim();
-        const base = path.join(path.dirname(bin), "node_modules", "@mariozechner", "blargh");
-        const from = (m) => require(require.resolve(m, { paths: [base] }));
+        // Windows keeps global packages next to the command; Linux and macOS under ../lib/node_modules
+        const bases = [path.join(path.dirname(bin), "node_modules", "@mariozechner", "blargh"), path.join(path.dirname(bin), "..", "lib", "node_modules", "@mariozechner", "blargh")];
+        const from = (m) => require(require.resolve(m, { paths: bases }));
         ({ Marked } = from("marked"));
         ({ markedHighlight } = from("marked-highlight"));
         hljs = from("highlight.js");

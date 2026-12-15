@@ -70,8 +70,8 @@ async function openCard(page, touch) {
     await page.waitForTimeout(200);
     const b = await node.boundingBox();
     const x = b.x + b.width / 2, y = b.y + b.height / 2;
-    const at = await page.evaluate((p) => { const e = document.elementFromPoint(p.x, p.y); return e ? (e.closest("g.qd-n") ? "node" : e.tagName + "." + String(e.className && e.className.baseVal != null ? e.className.baseVal : e.className)) : "nothing"; }, { x, y });
-    expect(at, "what is under the tap").toBe("node");
+    const at = await page.evaluate((p) => { const e = document.elementFromPoint(p.x, p.y); return e ? (e.closest("g.qd-n") ? "node" : e.closest("[data-qd] svg") ? "diagram" : e.tagName + "." + String(e.className && e.className.baseVal != null ? e.className.baseVal : e.className)) : "nothing"; }, { x, y });
+    expect(["node", "diagram"], "what is under the tap: " + at).toContain(at); // the part, or the diagram right on it (the nearest part is picked)
     if (touch) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
     await expect(page.locator(".qd-ps"), "card after a tap; picking " + (await fig.evaluate((f) => f.classList.contains("is-picking"))) + ", full screen " + (await page.locator(".qd-view").count())).toBeVisible({ timeout: 5000 });

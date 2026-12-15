@@ -6,9 +6,15 @@ const { watchErrors, unlock, expectFits, shots } = require("./helpers");
 const PRACTICE = "/locked/questions/#c=main/0e2e000003";
 
 async function openEditor(page) {
+    const errs = [];
+    page.on("pageerror", (e) => errs.push(String((e && e.stack) || e).slice(0, 400)));
     await unlock(page, PRACTICE);
     const btn = page.locator(".ce-open").first();
-    await expect(btn).toBeVisible({ timeout: 20000 });
+    try { await expect(btn).toBeVisible({ timeout: 20000 }); }
+    catch (e) {
+        const st = await page.evaluate(() => ({ hash: location.hash, pr: !!document.querySelector(".qb-pr"), bar: !!document.querySelector(".nc-pbar"), btns: document.querySelectorAll(".ce-open").length, note: [...document.querySelectorAll(".qb-note")].map((x) => x.textContent).join(" | "), h1: (document.querySelector("[data-locked-content] h1") || {}).textContent }));
+        throw new Error("No Code editor button: " + JSON.stringify(st) + " errors: " + JSON.stringify(errs));
+    }
     await btn.click();
     await expect(page.locator(".ce .cm-editor")).toBeVisible({ timeout: 20000 });
 }
@@ -134,5 +140,42 @@ test("A change saved in another open copy shows in the Write box", async ({ page
     await ed(other, (api) => api.persist(true));
     await expect(ta).toHaveValue(/from_there/, { timeout: 20000 });
     await other.close();
+    expect(errors).toEqual([]);
+});
+
+test("Commands list, go to line, comment, coloured brackets and indent guides", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await openEditor(page);
+    await setCode(page, "def f(x):\n    return (x + [1, 2])\n\nprint(f(1)))\n");
+    await expect(page.locator(".ce .cm-rb1").first()).toBeVisible();
+    await expect(page.locator(".ce .cm-rbx")).toHaveCount(1); // the extra )
+    await expect(page.locator(".ce .cm-ig").first()).toBeAttached();
+    // Commands from the menu (works on every screen), then Go to line
+    await menu(page, "cmds");
+    const cmd = page.locator(".ce-cmd");
+    await expect(cmd).toBeVisible();
+    await expect(cmd.locator(".ce-cmd__it").first()).toBeVisible();
+    await expectFits(page);
+    await shots(page, testInfo, "editor-commands");
+    await cmd.locator(".ce-cmd__in").fill("go to");
+    await expect(cmd.locator(".ce-cmd__it")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(cmd).toHaveCount(0);
+    await page.locator(".ayn__in").fill("2");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => ed(page, (api) => api.view.state.doc.lineAt(api.view.state.selection.main.head).number)).toBe(2);
+    // Comment the line from the list
+    await menu(page, "cmds");
+    await page.locator(".ce-cmd__in").fill("comment");
+    await page.locator(".ce-cmd__it").first().click();
+    await expect.poll(() => docNow(page)).toContain("# return");
+    if (!testInfo.project.use.hasTouch) {
+        await page.locator(".ce .cm-content").click();
+        await page.keyboard.press("Control+Shift+P");
+        await expect(cmd).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(cmd).toHaveCount(0);
+        await expect(page.locator(".ce")).toBeVisible();
+    }
     expect(errors).toEqual([]);
 });

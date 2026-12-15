@@ -219,9 +219,15 @@ test("diagram part card: bigger, resize, phone sheet drag, turning the screen, s
         expect(r.h).toBeLessThanOrEqual(r.vh * 0.75 + 2);
         // Well down: it closes
         const now = await rectOf(page);
+        await page.evaluate(() => {
+            window.__evlog = [];
+            const t = (e) => { const x = e.target; return x && x.tagName ? x.tagName + "." + String(x.className && x.className.baseVal != null ? x.className.baseVal : x.className).slice(0, 30) : String(x); };
+            ["pointerdown", "pointerup", "pointercancel", "click", "popstate"].forEach((k) => window.addEventListener(k, (e) => window.__evlog.push(k + (e.pointerType ? ":" + e.pointerType : "") + " " + t(e) + " qdps=" + document.querySelectorAll(".qd-ps").length + " hist=" + JSON.stringify(history.state)), true));
+            new MutationObserver((m) => m.forEach((r) => { r.addedNodes.forEach((n) => n.classList && (n.classList.contains("qd-ps") || n.classList.contains("toast")) && window.__evlog.push("added " + n.className + " " + (n.textContent || "").slice(0, 40))); r.removedNodes.forEach((n) => n.classList && n.classList.contains("qd-ps") && window.__evlog.push("removed qd-ps")); })).observe(document.body, { childList: true, subtree: true });
+        });
         await drag(page, card.locator(".qd-ps__head"), 0, now.h - 60, "touch");
         await expect(card).toHaveCount(0);
-        await openCard(page, touch);
+        try { await openCard(page, touch); } catch (e) { throw new Error("after a drag-down close: " + JSON.stringify(await page.evaluate(() => window.__evlog)) + " layers=" + (await page.evaluate(() => window.__layers && window.__layers.count())) + "\n" + e.message); }
     }
 
     // Turning the screen while the card is open, at the usual size and at Bigger, keeps it on the screen

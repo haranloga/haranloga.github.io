@@ -2478,7 +2478,12 @@
                     box.style.bottom = Math.max(0, window.innerHeight - vh - vt) + "px"; tip.hidden = true; return; // above the keyboard
                 }
                 box.style.bottom = "";
-                const L = 8, T = 8 + vt, R = vw - 8, B = vt + vh - 8;
+                // the bottom tab bar (phones and touch tablets), or its handle when hidden, stays clear of the card;
+                // in full screen the diagram covers the bar, and Bigger fills the screen over it
+                let tabs = 0;
+                const tb = !big && !(viewer && viewer.fig === fig) && document.querySelector(".app-tabs");
+                if (tb && getComputedStyle(tb).display !== "none") tabs = Math.max(0, Math.round(vt + vh - tb.getBoundingClientRect().top));
+                const L = 8, T = 8 + vt, R = vw - 8, B = vt + vh - 8 - Math.min(tabs, 120);
                 if (big) { box.style.width = Math.round(Math.min(1100, R - L)) + "px"; box.style.height = Math.round(B - T) + "px"; }
                 else if (size) { box.style.width = Math.round(Math.max(300, Math.min(size.w, R - L))) + "px"; box.style.height = Math.round(Math.max(220, Math.min(size.h, B - T))) + "px"; }
                 else { box.style.width = ""; box.style.height = ""; }

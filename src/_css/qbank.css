@@ -720,3 +720,19 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qd-btn--pick[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .qd-ps { animation: none; } }
 @media (pointer: coarse) { .qd-ps__chip { min-height: 40px; } .qd-ps__tab { min-height: 42px; } .qd-cm__more, .qd-cm__act, .qd-ps__chatn { min-height: 40px; } .qd-cm__ta { font-size: 16px; } }
+@media (pointer: coarse) { .qd-ps__chip { min-height: 40px; } .qd-cm__more, .qd-cm__act { min-height: 40px; } .qd-cm__ta { font-size: 16px; } }
+
+/* Desktop and large tablets: the comments card is bigger and its text easier to read (phones keep the bottom sheet) */
+@media (min-width: 900px) and (pointer: fine) {
+    .qd-ps:not(.qd-pop--sheet) { width: min(620px, calc(100vw - 16px)); max-height: min(86vh, 86dvh, 860px); }
+    .qd-ps:not(.qd-pop--sheet) .qd-ps__head { padding: 0.9rem 1.1rem 0.75rem; }
+    .qd-ps:not(.qd-pop--sheet) .qd-ps__k { font-size: var(--fs-sm); }
+    .qd-ps:not(.qd-pop--sheet) .qd-ps__t { font-size: 1.25rem; }
+    .qd-ps:not(.qd-pop--sheet) .qd-ps__body { padding: 0.8rem 1.1rem 1.2rem; }
+    .qd-ps:not(.qd-pop--sheet) .qd-cm { padding: 0.9rem 1.1rem 0.7rem; }
+    .qd-ps:not(.qd-pop--sheet) .qd-cm__b { font-size: 1.08rem; line-height: 1.65; }
+    .qd-ps:not(.qd-pop--sheet) .qd-cm:not(.is-open) .qd-cm__b { max-height: 9.5em; }
+    .qd-ps:not(.qd-pop--sheet) .qd-cm__b pre { font-size: 0.95rem; }
+    .qd-ps:not(.qd-pop--sheet) .qd-cm__by, .qd-ps:not(.qd-pop--sheet) .qd-cm__more, .qd-ps:not(.qd-pop--sheet) .qd-cm__act { font-size: var(--fs-sm); }
+    .qd-ps:not(.qd-pop--sheet) .qd-ps__h { font-size: var(--fs-sm); }
+}

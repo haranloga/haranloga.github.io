@@ -4126,6 +4126,13 @@ html.pal-open { overflow: hidden; }
 
 /* Data and backup dialog */
 .ldb__box { width: min(540px, 100%); }
+.ayn .ldb__box { width: min(420px, 100%); }
+.ayn__t { margin: 0 0 0.2rem; color: var(--fg-muted); font-size: var(--fs-md); line-height: 1.5; }
+.ayn__in { width: 100%; box-sizing: border-box; height: 40px; margin-top: 0.25rem; padding: 0 0.75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 8px); background: var(--bg-elev); color: var(--fg); font: inherit; font-size: max(16px, var(--fs-md)); }
+.ayn__in:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--accent); }
+.ayn .ldb__acts { justify-content: flex-end; margin-bottom: 0; }
+.lib-tool--danger, .locked-app .lib-tool--danger { border-color: var(--danger); background: var(--danger); color: var(--bg) !important; }
+.lib-tool--danger:hover, .locked-app .lib-tool--danger:hover { background: color-mix(in oklab, var(--danger) 88%, #000); border-color: color-mix(in oklab, var(--danger) 88%, #000); }
 .ldb__p { margin: 0.4rem 0 0.8rem; font-size: var(--fs-md); color: var(--fg-muted); }
 .ldb__dl { margin: 0; }
 .ldb__dl > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.75rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
@@ -4940,11 +4947,32 @@ html.ce-full .ce[data-view="ai"] .ce-code, html.ce-full .ce[data-view="code"] .c
 .ce-nl svg { flex: none; }
 .ce-auto { padding: 0 0.6rem; }
 @media (max-width: 600px) { .ce-nl, .ce-auto { padding: 0 0.55rem; } }
-.ce-st { margin-left: auto; color: var(--ce-dim); font-size: var(--fs-2xs, 0.72rem); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-st { margin-left: auto; color: var(--ce-dim); font-size: var(--fs-2xs, 0.72rem); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ce-menu { position: absolute; z-index: 5; right: 0.5rem; top: 5.2rem; display: grid; min-width: 13rem; padding: 0.3rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow-lg, var(--shadow)); }
 .ce-menu[hidden] { display: none; }
+.ce-menu { max-height: min(70vh, calc(var(--ce-vh, 100vh) - 7rem)); overflow-y: auto; overscroll-behavior: contain; }
+.ce-menu__k { margin-left: auto; padding-left: 1rem; color: var(--fg-muted); font: 500 var(--fs-2xs)/1 var(--font-mono, monospace); }
+@media (pointer: coarse) { .ce-menu__k { display: none; } }
+/* Indent guides and coloured brackets (the editor surface is dark in both themes) */
+.ce .cm-ig { background-image: linear-gradient(to right, rgba(255, 255, 255, 0.09) 1px, transparent 1px); background-size: var(--ce-iu, 4ch) 100%; background-repeat: repeat-x; }
+.ce .cm-rb1, .ce .cm-rb1 * { color: #ffd866 !important; }
+.ce .cm-rb2, .ce .cm-rb2 * { color: #e39af0 !important; }
+.ce .cm-rb3, .ce .cm-rb3 * { color: #6cc4ff !important; }
+.ce .cm-rbx, .ce .cm-rbx * { color: #ff6b6b !important; text-decoration: underline wavy #ff6b6b; text-underline-offset: 3px; }
+/* Commands list (Ctrl+Shift+P) */
+.ce-cmd .ldb__box { width: min(520px, 100%); display: grid; grid-template-rows: auto auto minmax(0, 1fr); max-height: min(560px, calc(100vh - 24px)); overflow: hidden; }
+.ce-cmd__in { width: 100%; box-sizing: border-box; height: 42px; margin: 0.2rem 0 0.5rem; padding: 0 0.8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 8px); background: var(--bg-elev); color: var(--fg); font: inherit; font-size: max(16px, var(--fs-md)); }
+.ce-cmd__in:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--accent); }
+.ce-cmd__l { margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.ce-cmd__it { display: flex; align-items: center; gap: 0.75rem; min-height: 40px; padding: 0.35rem 0.6rem; border-radius: var(--radius-sm, 8px); cursor: pointer; font-size: var(--fs-sm); }
+.ce-cmd__it:hover { background: var(--bg-hover); }
+.ce-cmd__it[aria-selected="true"] { background: color-mix(in oklab, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.ce-cmd__it kbd { margin-left: auto; padding: 0.1rem 0.4rem; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-elev); color: var(--fg-muted); font: 500 var(--fs-2xs)/1.4 var(--font-mono, monospace); white-space: nowrap; }
+.ce-cmd__none { padding: 0.8rem 0.6rem; color: var(--fg-muted); font-size: var(--fs-sm); }
+@media (pointer: coarse) { .ce-cmd__it { min-height: var(--tap, 44px); } }
 .ce-menu button { min-height: 38px; padding: 0 0.75rem; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .ce-menu button:hover:not(:disabled) { background: var(--bg-hover); }
+.ce-menu button { display: flex; align-items: center; }
 .ce-menu button:disabled { opacity: 0.4; cursor: default; }
 .ce-menu .is-danger { color: var(--danger); }
 .ce-main { position: relative; min-height: 0; overflow: hidden; }

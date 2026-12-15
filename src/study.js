@@ -3493,7 +3493,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         put("", code.slice(at));
         return seg;
     };
-    const CE_MAX = 12, CE_CODE_MAX = 200000;
+    const CE_MAX = 12, CE_CODE_MAX = 200000, CE_SEND = 12000; // CE_SEND: the most code sent to the AI at once
     const ceKey = (book, slug) => "ncode:" + book + ":" + slug;
     const ceId = () => "t" + (Math.random().toString(36).slice(2) + "0000000").slice(0, 7);
     const ceClean = (doc) => {
@@ -3692,7 +3692,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         if (!ncPractice(book) || !main || !c || !okSlug(c.slug)) return;
         const key = ceKey(book, c.slug);
         const root = document.documentElement;
-        let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null;
+        let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null, attrComp = null;
         let tSave = 0, writing = false, dirty = new Set(), gone = new Set(), mode = "code", writeMode = false, coach = safe(() => localStorage.getItem("ce-coach")) === "1", coachT = 0, coachLast = 0, coachKey = "", coachHold = 0, coachOff = false, lineAuto = false;
         let lineCtl = null, unwatch = null, closed = true, failed = "";
         // The problem on LeetCode and NeetCode: a link the page itself gives wins; LeetCode falls back to its usual address,
@@ -3719,7 +3719,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
 <button type="button" class="ce-tb" data-a="copy">Copy</button><button type="button" class="ce-ib" data-a="more" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">&#8943;</button>
 <span class="ce-st" role="status" aria-live="polite"></span></div>
 <div class="ce-syms" role="group" aria-label="Symbols"${symsOn() ? "" : " hidden"}>${CE_SYMS.map(([k, n]) => `<button type="button" class="ce-sym ce-key" data-k="${esc(k)}" aria-label="${n}" title="${n}">${esc(k)}</button>`).join("")}</div>
-<div class="ce-menu" role="menu" hidden><button type="button" role="menuitem" data-a="rename">Rename</button><button type="button" role="menuitem" data-a="dup">Duplicate</button><button type="button" role="menuitem" data-a="left">Move left</button><button type="button" role="menuitem" data-a="right">Move right</button><button type="button" role="menuitem" data-a="wrap">Wrap lines</button><button type="button" role="menuitem" data-a="syms">Hide symbol keys</button><button type="button" role="menuitem" data-a="fs-">Smaller text</button><button type="button" role="menuitem" data-a="fs+">Bigger text</button><button type="button" role="menuitem" data-a="find">Find and replace</button><button type="button" role="menuitem" data-a="pincode">Add code to the question</button><button type="button" role="menuitem" data-a="reset">Start over</button><button type="button" role="menuitem" class="is-danger" data-a="del">Delete this solution</button></div>
+<div class="ce-menu" role="menu" hidden><button type="button" role="menuitem" data-a="cmds">Commands<kbd class="ce-menu__k">Ctrl+Shift+P</kbd></button><button type="button" role="menuitem" data-a="goline">Go to line</button><button type="button" role="menuitem" data-a="comment">Comment lines</button><button type="button" role="menuitem" data-a="fixind">Fix indentation</button><button type="button" role="menuitem" data-a="rename">Rename</button><button type="button" role="menuitem" data-a="dup">Duplicate</button><button type="button" role="menuitem" data-a="left">Move left</button><button type="button" role="menuitem" data-a="right">Move right</button><button type="button" role="menuitem" data-a="wrap">Wrap lines</button><button type="button" role="menuitem" data-a="syms">Hide symbol keys</button><button type="button" role="menuitem" data-a="fs-">Smaller text</button><button type="button" role="menuitem" data-a="fs+">Bigger text</button><button type="button" role="menuitem" data-a="find">Find and replace</button><button type="button" role="menuitem" data-a="pincode">Add code to the question</button><button type="button" role="menuitem" data-a="reset">Start over</button><button type="button" role="menuitem" class="is-danger" data-a="del">Delete this solution</button></div>
 <div class="ce-main"><div class="ce-ed"><p class="ce-load">Loading the editor...</p></div><div class="ce-wl" aria-hidden="true" hidden><div class="ce-gut"></div><pre class="ce-hl"></pre></div><textarea class="ce-ta" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code, plain text box for handwriting"></textarea></div>
 </div>
 <div class="ce-split" role="button" aria-expanded="false" aria-label="AI help: tap to open or close, drag to resize" tabindex="0"><span class="ce-split__l">AI help</span></div>
@@ -3730,7 +3730,10 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
 <div class="ce-qbox" aria-label="The question"><div class="ce-qhead"><span class="ce-aihead__t ce-qhead__t">${esc(clip(String(c.title || "Question"), 80))}</span><button type="button" class="ce-dx" data-a="dclose" aria-label="Back to the code" title="Back to the code"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg></button></div><div class="ce-qbox__b prose"></div></div>
 <div class="ce-scrim" data-a="dclose" aria-hidden="true"></div>`;
         const $ = (s) => panel.querySelector(s);
-        const say = (t) => { const e = $(".ce-st"); if (e) e.textContent = t; };
+        // The status bar: where the cursor is, then the save state or a short message ("Ln 3, Col 2 · Saved")
+        let stMsg = "";
+        const say = (t) => { stMsg = t || ""; status(); };
+        const yes = (o) => (window.__askYes ? window.__askYes(o) : Promise.resolve(o.input ? window.prompt(o.title, o.value || "") : window.confirm(o.title + (o.text ? "\n" + o.text : ""))));
         const cur = () => st && st.tabs.find((t) => t.id === st.act);
         const label = (t) => t.name || CE_LANGS[t.lang].name + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) > 0 ? " " + (st.tabs.filter((x) => x.lang === t.lang && !x.name).indexOf(t) + 1) : "");
         // ── Layout: docked on wide landscape screens, full screen otherwise ──
@@ -3891,11 +3894,12 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             };
             return now ? run() : (tSave = setTimeout(run, 700), Promise.resolve());
         };
-        (window.__saving = window.__saving || []).push(() => (tSave ? persist(true) : null));
+        (window.__saving = window.__saving || []).push(() => { wFlush(); return tSave ? persist(true) : null; });
         const touch = (t) => { t.t = Date.now(); dirty.add(t.id); say(""); persist(); };
         // Another open copy of this page (or a sync) saved: take its tabs that are not being edited here
         const onWatch = async (k) => {
             if (k !== key || writing || !st || closed) return;
+            wFlush(); // typing still waiting to be taken in counts as an edit here
             let d;
             try { d = ceClean(await encRead(key)); } catch (e) { return; }
             let changedHere = false;
@@ -3905,7 +3909,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 if (o.t > t.t) {
                     if (dirty.has(t.id)) { if (window.__toast) window.__toast("This solution also changed in another open copy of the page. The version here is kept."); return; }
                     Object.assign(t, o); states.delete(t.id); changedHere = true;
-                    if (t.id === st.act && view) { setDoc(t.code); }
+                    if (t.id === st.act) { if (view) setDoc(t.code); if (writeMode || !view) wShow(t.code); }
                 }
             });
             // A tab deleted in the other copy goes here too, unless it has unsaved work
@@ -3922,12 +3926,14 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             const on = box.querySelector('[aria-selected="true"]');
             if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
             $(".ce-lang").value = cur() ? cur().lang : "python";
+            { const u = cur() ? CE_LANGS[cur().lang].unit : "    "; panel.style.setProperty("--ce-iu", (u === "\t" ? 4 : u.length) + "ch"); }
             $(".ce-add").disabled = st.tabs.length >= CE_MAX;
         };
         const extsFor = (lang) => [CM.lang[lang](), CM.EditorState.languageData.of(() => [{ autocomplete: CE_KW[lang].split(" ").map((w) => ({ label: w, type: "keyword" })) }])];
         const fs = () => Math.min(24, Math.max(11, +safe(() => localStorage.getItem("ce-fs")) || (innerWidth < 600 ? 14 : 15)));
         const wrapOn = () => { const v = safe(() => localStorage.getItem("ce-wrap")); return v ? v === "1" : innerWidth < 600; };
         const theme = (n) => CM.EditorView.theme({ "&": { fontSize: n + "px" } });
+        const attrsFor = (L) => CM.EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", autocomplete: "off", spellcheck: "false", "data-gramm": "false", "aria-label": L.name + " code" });
         const makeState = (t) => {
             const L = CE_LANGS[t.lang];
             return CM.EditorState.create({
@@ -3936,13 +3942,14 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                     CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.highlightSpecialChars(), CM.history(), CM.foldGutter(), CM.drawSelection(), CM.dropCursor(),
                     CM.EditorState.allowMultipleSelections.of(true), CM.indentOnInput(), CM.syntaxHighlighting(ceHl()), CM.bracketMatching(), CM.closeBrackets(),
                     CM.autocompletion({ override: null, activateOnTyping: true, icons: false, defaultKeymap: false }), CM.rectangularSelection(), CM.highlightActiveLine(), CM.highlightSelectionMatches(),
+                    CM.keymap.of([{ key: "Mod-Shift-p", run: () => { cmdOpen(); return true; }, preventDefault: true }, { key: "F1", run: () => { cmdOpen(); return true; }, preventDefault: true }, { key: "Mod-Alt-g", run: () => { goLine(); return true; }, preventDefault: true }]),
                     CM.keymap.of([...CM.completionKeymap.map((b) => (b.key === "Enter" ? Object.assign({}, b, { run: (v) => enterTakes(v) && b.run(v) }) : b)), ...CM.closeBracketsKeymap, ...CM.defaultKeymap, ...CM.searchKeymap, ...CM.historyKeymap, ...CM.foldKeymap, CM.indentWithTab]),
                     CM.EditorState.tabSize.of(4),
                     unitComp.of(CM.indentUnit.of(L.unit)), comp.of(extsFor(t.lang)), wrapComp.of(wrapOn() ? CM.EditorView.lineWrapping : []), fsComp.of(theme(fs())),
                     // Code must reach the editor as written: no capitals, corrections or spelling marks from the keyboard or handwriting
-                    CM.EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", autocomplete: "off", spellcheck: "false", "data-gramm": "false", "aria-label": L.name + " code" }),
+                    attrComp.of(attrsFor(L)),
                     CM.EditorView.clipboardInputFilter ? CM.EditorView.clipboardInputFilter.of((txt) => ceNorm(txt)) : [],
-                    hintField,
+                    hintField, decoField,
                     CM.EditorView.updateListener.of(onUpdate),
                 ],
             });
@@ -4020,6 +4027,44 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 provide: (f) => CM.EditorView.decorations.from(f, (v) => v.deco),
             });
         };
+        // ── Guides and brackets: a faint line at each step of indent, brackets coloured by depth, and a red mark on a
+        // bracket with no partner (outside strings and comments, read by the same scanner as the Write box) ──
+        let decoField = null, decoRedo = null;
+        const DECO_MAX = 60000, PAIR = { "(": ")", "[": "]", "{": "}" };
+        const makeDecoField = () => {
+            decoRedo = CM.StateEffect.define();
+            const ig = CM.Decoration.mark({ class: "cm-ig" }), bad = CM.Decoration.mark({ class: "cm-rbx", attributes: { title: "No matching bracket" } });
+            const rb = [1, 2, 3].map((n) => CM.Decoration.mark({ class: "cm-rb" + n }));
+            const build = (doc) => {
+                const t = cur();
+                if (!t || doc.length > DECO_MAX) return CM.Decoration.none;
+                const R = [];
+                for (let i = 1; i <= doc.lines; i++) { const l = doc.line(i), m = /^[ \t]+/.exec(l.text); if (m && m[0].length < l.text.length) R.push(ig.range(l.from, l.from + m[0].length)); }
+                const stack = [];
+                let at = 0;
+                for (const [cls, txt] of ceTok(doc.toString(), t.lang)) {
+                    if (cls !== "m" && cls !== "s") {
+                        for (let j = 0; j < txt.length; j++) {
+                            const ch = txt[j];
+                            if (PAIR[ch]) stack.push([at + j, ch]);
+                            else if (ch === ")" || ch === "]" || ch === "}") {
+                                const o = stack[stack.length - 1];
+                                if (o && PAIR[o[1]] === ch) { stack.pop(); const d = rb[stack.length % 3]; R.push(d.range(o[0], o[0] + 1), d.range(at + j, at + j + 1)); }
+                                else R.push(bad.range(at + j, at + j + 1));
+                            }
+                        }
+                    }
+                    at += txt.length;
+                }
+                stack.forEach((o) => R.push(bad.range(o[0], o[0] + 1)));
+                return CM.Decoration.set(R, true);
+            };
+            decoField = CM.StateField.define({
+                create: (st0) => build(st0.doc),
+                update: (d, tr) => (tr.docChanged || tr.effects.some((e) => e.is(decoRedo)) ? build(tr.state.doc) : d),
+                provide: (f) => CM.EditorView.decorations.from(f),
+            });
+        };
         const hints = () => (view ? view.state.field(hintField).list : []);
         const putHints = (list) => { if (view) view.dispatch({ effects: setHints.of(list) }); };
         const setDoc = (code) => { if (!view) return; const keep = Math.min(view.state.selection.main.head, code.length); view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: code }, selection: { anchor: keep } }); };
@@ -4049,10 +4094,116 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (changes.length) { try { view.dispatch({ changes, userEvent: "input.fix" }); } catch (e) { /* overlapping ranges: leave them */ } }
         };
         const status = () => {
-            if (!view) return;
-            const h = view.state.selection.main.head, l = view.state.doc.lineAt(h);
             const s = $(".ce-st");
-            if (s && !/Sav|Not saved|Too long/.test(s.textContent)) s.textContent = "Ln " + l.number + ", Col " + (h - l.from + 1);
+            if (!s) return;
+            let pos = "";
+            if (writeMode || !view) { if (st && !$(".ce-ta").hidden) { const w = wCaret(); pos = "Ln " + w.number + ", Col " + w.col; } }
+            else {
+                const sel = view.state.selection, h = sel.main.head, l = view.state.doc.lineAt(h);
+                const n = sel.ranges.reduce((a, r) => a + r.to - r.from, 0);
+                pos = "Ln " + l.number + ", Col " + (h - l.from + 1) + (sel.ranges.length > 1 ? " · " + sel.ranges.length + " cursors" : "") + (n ? " · " + n + " selected" : "");
+            }
+            const txt = [pos, stMsg].filter(Boolean).join(" · ");
+            if (s.textContent !== txt) s.textContent = txt;
+        };
+        // ── Commands: every editor action in one searchable list (Ctrl+Shift+P or F1, or Commands in the ⋯ menu), with its keys ──
+        const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
+        const keyName = (k) => k.split("-").map((p) => ({ Mod: MAC ? "⌘" : "Ctrl", Alt: MAC ? "⌥" : "Alt", Shift: "Shift", Ctrl: "Ctrl", ArrowUp: "↑", ArrowDown: "↓", Enter: "Enter", Escape: "Esc" })[p] || (p.length === 1 ? p.toUpperCase() : p)).join("+");
+        const bound = (k) => { for (const b of [].concat(CM.defaultKeymap, CM.searchKeymap, CM.foldKeymap)) if (b.key === k || b.mac === k) return b.run; return null; };
+        const CMDS = [
+            ["Find and replace", "Mod-f", () => CM.openSearchPanel(view)],
+            ["Go to line", "Mod-Alt-g", () => goLine()],
+            ["Comment or uncomment lines", "Mod-/", () => CM.toggleComment(view)],
+            ["Move line up", "Alt-ArrowUp"], ["Move line down", "Alt-ArrowDown"],
+            ["Copy line down", "Shift-Alt-ArrowDown"], ["Delete line", "Shift-Mod-k"],
+            ["Select next match (another cursor)", "Mod-d"], ["Select all matches", "Mod-Shift-l"], ["Select line", "Alt-l"],
+            ["Fix indentation", "Mod-Alt-\\", () => fixIndent()],
+            ["Jump to matching bracket", "Shift-Mod-\\"],
+            ["Fold all", "Ctrl-Alt-["], ["Unfold all", "Ctrl-Alt-]"],
+            ["Select all", "Mod-a"],
+            ["Undo", "Mod-z", null, "undo"], ["Redo", MAC ? "Mod-Shift-z" : "Mod-y", null, "redo"],
+            ["Hint for the next line", "Mod-Shift-Enter", () => askLine("next")],
+            ["Explain the line I'm on", "Mod-Shift-i", () => askLine("line")],
+            ["Save now", "Mod-s", () => persist(true)],
+            ["New solution tab", "", null, "add"], ["Duplicate this solution", "", null, "dup"], ["Rename this solution", "", null, "rename"],
+            ["Copy all the code", "", null, "copy"], ["Write box for S Pen handwriting, on or off", "", null, "write"],
+            ["Wrap lines, on or off", "", null, "wrap"], ["Bigger text", "", null, "fs+"], ["Smaller text", "", null, "fs-"],
+            ["Show or hide the symbol keys", "", null, "syms"], ["Line by line hints, on or off", "", null, "coach"],
+            ["Add my code to the question", "", null, "pincode"], ["Start this solution over", "", null, "reset"], ["Delete this solution", "", null, "del"],
+            ["Close the editor", "Escape", null, "close"],
+        ];
+        const cmdRun = (c) => {
+            const [, k, fn, a] = c;
+            if (a) { const b = panel.querySelector('[data-a="' + a + '"]'); if (b) b.click(); return; }
+            if (!view || !st) return;
+            if (writeMode) setWrite(false); // editor commands work in the code editor
+            if (fn) fn(); else { const r = bound(k); if (r) r(view); }
+            if (!coarse() && view && !document.querySelector(".ayn, .ce-cmd")) view.focus();
+        };
+        const cmdOpen = () => {
+            if (closed || document.querySelector(".ce-cmd")) return;
+            const prev = document.activeElement;
+            const el = document.createElement("div");
+            el.className = "kb-help ldb ce-cmd";
+            el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="dialog" aria-modal="true" aria-labelledby="ce-cmd-h" tabindex="-1"><div class="kb-help__head"><h2 id="ce-cmd-h">Commands</h2><button type="button" class="fc__x" aria-label="Close">&times;</button></div><input type="search" class="ce-cmd__in" placeholder="Find a command" aria-label="Find a command" aria-controls="ce-cmd-l" aria-autocomplete="list" autocomplete="off" spellcheck="false" enterkeyhint="go"><ul class="ce-cmd__l" id="ce-cmd-l" role="listbox" aria-label="Commands"></ul></div>`;
+            document.body.appendChild(el);
+            const inp = el.querySelector(".ce-cmd__in"), list = el.querySelector(".ce-cmd__l");
+            let shown = [], at = 0;
+            const draw = () => {
+                const q = inp.value.toLowerCase().split(/\s+/).filter(Boolean);
+                shown = CMDS.filter((c) => q.every((w) => (c[0] + " " + keyName(c[1] || "")).toLowerCase().includes(w)));
+                at = Math.min(at, Math.max(0, shown.length - 1));
+                list.innerHTML = shown.length ? shown.map((c, i) => `<li role="option" id="ce-cmd-${i}" class="ce-cmd__it" data-i="${i}" aria-selected="${i === at}"><span>${esc(c[0])}</span>${c[1] ? `<kbd>${esc(keyName(c[1]))}</kbd>` : ""}</li>`).join("") : '<li class="ce-cmd__none">No command has those words.</li>';
+                inp.setAttribute("aria-activedescendant", shown.length ? "ce-cmd-" + at : "");
+                const on = list.querySelector('[aria-selected="true"]'); if (on) on.scrollIntoView({ block: "nearest" });
+            };
+            let done = false;
+            const end = (c) => {
+                if (done) return;
+                done = true;
+                document.removeEventListener("keydown", onKey, true);
+                el.remove();
+                if (prev && prev.isConnected && prev.focus) prev.focus({ preventScroll: true });
+                if (c) setTimeout(() => cmdRun(c), 0);
+            };
+            const onKey = (e) => {
+                if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); end(null); }
+                else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (shown.length) { at = (at + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length; draw(); } }
+                else if (e.key === "Enter" && !e.isComposing && e.target === inp) { e.preventDefault(); if (shown[at]) end(shown[at]); }
+            };
+            document.addEventListener("keydown", onKey, true);
+            inp.addEventListener("input", () => { at = 0; draw(); });
+            list.addEventListener("click", (e) => { const li = e.target.closest("[data-i]"); if (li) end(shown[+li.dataset.i]); });
+            el.querySelector(".pal__scrim").addEventListener("click", () => end(null));
+            el.querySelector(".fc__x").addEventListener("click", () => end(null));
+            new MutationObserver((m, ob) => { if (!el.isConnected) { ob.disconnect(); end(null); } }).observe(document.body, { childList: true });
+            draw();
+            inp.focus();
+        };
+        // Go to line: the cursor goes to the first word of that line, in the middle of the screen
+        const goLine = () => {
+            if (!view) return;
+            const d = view.state.doc, now = d.lineAt(view.state.selection.main.head).number;
+            yes({ title: "Go to line", text: "A number from 1 to " + d.lines + ".", ok: "Go", input: true, numeric: true, value: String(now), max: 7 }).then((v) => {
+                const n = parseInt(String(v || "").trim(), 10);
+                if (!view || !(n >= 1)) return;
+                const l = d === view.state.doc ? d.line(Math.min(n, d.lines)) : view.state.doc.line(Math.min(n, view.state.doc.lines)), p = l.from + (l.text.match(/^\s*/) || [""])[0].length;
+                view.dispatch({ selection: { anchor: p }, effects: CM.EditorView.scrollIntoView(p, { y: "center" }) });
+                if (!coarse()) view.focus();
+            });
+        };
+        // Fix indentation: the selected lines, or the whole solution when nothing is selected; one undo step
+        const fixIndent = () => {
+            const run = bound("Mod-Alt-\\");
+            if (!view || !run) return;
+            const sel = view.state.selection;
+            if (sel.ranges.every((r) => r.empty)) {
+                const head = sel.main.head;
+                view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+                run(view);
+                const p = Math.min(head, view.state.doc.length);
+                view.dispatch({ selection: { anchor: p } });
+            } else run(view);
         };
         const showTab = () => {
             const t = cur();
@@ -4063,6 +4214,8 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (view) status();
         };
         const keepState = () => { const t = cur(); if (t && view) states.set(t.id, view.state); };
+        // A setting changed (text size, wrap): the other tabs keep their undo history, with the new setting
+        const reconf = (eff) => { if (!CM) { states.clear(); return; } states.forEach((s, id) => { try { states.set(id, s.update({ effects: eff() }).state); } catch (e) { states.delete(id); } }); };
         const switchTo = (id) => { if (!st.tabs.some((t) => t.id === id) || id === st.act) return; keepState(); st.act = id; dirty.add(id); persist(); showTab(); if (view && !writeMode && !coarse()) view.focus(); };
         const addTab = (lang, code) => {
             if (st.tabs.length >= CE_MAX) { if (window.__toast) window.__toast("You can keep up to " + CE_MAX + " solutions for one problem."); return null; }
@@ -4079,6 +4232,15 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             // The menu sets this tab's language. An empty tab gets that language's starter; code already written is kept as it is
             const was = t.lang;
             if (writeMode || !view) { clearTimeout(taT); taSync(); }
+            else {
+                // In the editor the tab keeps its undo history: the language is switched in place, and a new starter is one undo step
+                const L2 = CE_LANGS[lang], swap = isStarter(t) && t.code !== L2.start;
+                t.lang = lang;
+                view.dispatch({ changes: swap ? { from: 0, to: view.state.doc.length, insert: L2.start } : [], effects: [comp.reconfigure(extsFor(lang)), unitComp.reconfigure(CM.indentUnit.of(L2.unit)), attrComp.reconfigure(attrsFor(L2)), decoRedo.of(null)] });
+                if (!swap && !isStarter(t) && window.__toast) window.__toast("This tab is now " + L2.name + ". Your " + CE_LANGS[was].name + " code was kept as it is; + starts a new tab.");
+                touch(t); drawTabs(); status();
+                return;
+            }
             if (isStarter(t)) { if (t.code !== CE_LANGS[lang].start) { wRec(t); t.code = CE_LANGS[lang].start; } }
             else if (window.__toast) window.__toast("This tab is now " + CE_LANGS[lang].name + ". Your " + CE_LANGS[was].name + " code was kept as it is; + starts a new tab.");
             t.lang = lang; states.delete(t.id); touch(t); showTab();
@@ -4123,7 +4285,33 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             panel.classList.toggle("is-write", on);
             $(".ce-wl").hidden = !on;
             if (on) { ta.hidden = false; ta.value = t ? t.code : ""; ta.style.fontSize = fs() + "px"; ta.setAttribute("wrap", wrapOn() ? "soft" : "off"); wLines = -1; wPaintNow(); const h = view ? view.state.selection.main.head : 0; ta.focus({ preventScroll: true }); try { ta.setSelectionRange(h, h); } catch (e) { /* hidden */ } }
-            else { ta.hidden = true; if (view && t && view.state.doc.toString() !== t.code) setDoc(t.code); if (view && !coarse()) view.focus(); }
+            else {
+                clearTimeout(taT); taSync();
+                const a = ta.selectionStart || 0, b = ta.selectionEnd || 0;
+                ta.hidden = true;
+                if (view && t) {
+                    if (view.state.doc.toString() !== t.code) setDoc(t.code);
+                    const n = view.state.doc.length;
+                    view.dispatch({ selection: { anchor: Math.min(a, n), head: Math.min(b, n) }, scrollIntoView: true });
+                }
+                if (view && !coarse()) view.focus();
+            }
+            status();
+        };
+        // The Write box: typing still waiting to be taken in (a quarter second) is taken in now
+        const wFlush = () => { if (st && (writeMode || !view)) { clearTimeout(taT); taSync(); } };
+        // A change made elsewhere shows in the Write box, with the cursor kept where it was
+        const wShow = (code) => {
+            const ta = $(".ce-ta"), a = ta.selectionStart || 0, b = ta.selectionEnd || 0;
+            if (ta.value === code) return;
+            ta.value = code;
+            try { ta.setSelectionRange(Math.min(a, code.length), Math.min(b, code.length)); } catch (e) { /* hidden */ }
+            wLines = -1; wPaintNow(); status();
+        };
+        // Where the cursor is in the Write box: its line number, that line's text and where it starts
+        const wCaret = () => {
+            const ta = $(".ce-ta"), v = ta.value, h = Math.min(ta.selectionStart || 0, v.length), s = v.lastIndexOf("\n", h - 1) + 1, e = v.indexOf("\n", h);
+            return { number: v.slice(0, s).split("\n").length, text: v.slice(s, e < 0 ? v.length : e), from: s, col: h - s + 1 };
         };
         let taT = 0;
         const taSync = () => {
@@ -4174,6 +4362,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 else if (a !== b && CE_WRAP[k]) { const sel = ta.value.slice(a, b), h = wh(cur().id); clearTimeout(taT); taSync(); h.last = 0; ta.setRangeText(k + sel + CE_WRAP[k], a, b, "end"); ta.setSelectionRange(a + 1, b + 1); taSync(); h.last = 0; } // its own undo step
                 else put(k);
                 ta.focus({ preventScroll: true });
+                status();
                 return;
             }
             if (!view) return;
@@ -4193,14 +4382,29 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         };
         // ── The assistant ──
         const ctx = (task, extra, o) => {
-            const t = cur(), L = CE_LANGS[t.lang].name, code = t.code.slice(0, 9000);
-            const h = view ? view.state.selection.main.head : 0, ln = view ? view.state.doc.lineAt(h) : { number: 1, text: "" };
+            wFlush();
+            const t = cur(), L = CE_LANGS[t.lang].name, code = t.code, rows = code.split("\n");
+            const ln = writeMode || !view ? wCaret() : view.state.doc.lineAt(view.state.selection.main.head);
             const x = { L, line: ln.number, lineText: ln.text, blank: !ln.text.trim(), prev: 0, after: 0 };
-            if (view && x.blank) { const d = view.state.doc; for (let n = ln.number - 1; n >= 1; n--) if (d.line(n).text.trim()) { x.prev = n; break; } for (let n = ln.number + 1; n <= d.lines; n++) if (d.line(n).text.trim()) { x.after = n; break; } }
+            if (x.blank) { for (let n = ln.number - 1; n >= 1; n--) if ((rows[n - 1] || "").trim()) { x.prev = n; break; } for (let n = ln.number + 1; n <= rows.length; n++) if (rows[n - 1].trim()) { x.after = n; break; } }
+            // Long code: the lines around the cursor, with their real numbers, and a word that the rest was left out
+            let shown = code.trim() ? ceLines(code) : "(empty so far)";
+            if (code.length > CE_SEND) {
+                let a = ln.number - 1, b = ln.number, size = (rows[a] || "").length;
+                while (a > 0 || b < rows.length) {
+                    let grew = false;
+                    if (b < rows.length && size + rows[b].length + 1 <= CE_SEND) { size += rows[b].length + 1; b++; grew = true; }
+                    if (a > 0 && size + rows[a - 1].length + 1 <= CE_SEND) { size += rows[a - 1].length + 1; a--; grew = true; }
+                    if (!grew) break;
+                }
+                shown = ceLines(code, a, b) + "\n(My code is long: these are lines " + (a + 1) + " to " + b + " of " + rows.length + ", around my cursor. The rest was left out.)";
+                if (!longSaid) { longSaid = true; if (window.__toast) window.__toast("Your code is long, so the AI gets lines " + (a + 1) + " to " + b + ", around your cursor."); }
+            }
             const prob = ceProblem(main), short = cePasted(main) ? "" : ceShort(prob, lcSlug, (typeof task === "object" && task.inline) || (o && o.follow));
             const ask = typeof task === "string" ? task : task.ask(x);
-            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n${short}\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${code.trim() ? ceLines(code) : "(empty so far)"}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
+            return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n${short}\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${shown}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
         };
+        let longSaid = false;
         const log = $(".ce-log");
         // ── Saved chats: one per kind of help, per problem (ncchat:<book>:<slug>) ──
         // Each tab of the AI help (Approach, Next line, ...) is its own conversation. Answers are saved, so opening the
@@ -4373,7 +4577,13 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         };
         const runTab = (k, note) => {
             if (k === "next" || k === "line") return askLine(k, false, note);
-            if (k === "answer" && !window.confirm("Show a full solution? Trying with a hint first usually sticks better.")) return false;
+            if (k === "answer") {
+                yes({ title: "Show the full solution?", text: "Trying with a hint first usually sticks better.", ok: "Show it" }).then((ok) => {
+                    if (ok) askChat(k, "", "", { note });
+                    else if (note && !askBox.value) { askBox.value = note; grow(); } // what you typed comes back
+                });
+                return;
+            }
             return askChat(k, "", "", { note });
         };
         const askPanel = (task, title, extra) => (typeof task === "string" ? (setTab("ask"), askChat("ask", task, extra)) : askChat(Object.keys(CE_TASKS).find((k) => CE_TASKS[k] === task) || "ask", "", extra));
@@ -4770,7 +4980,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (!p) return;
             if (a === "more") { const tools = box.querySelector(".ce-pin__top"), on = tools.hidden; tools.hidden = !on; b.setAttribute("aria-expanded", String(on)); pinOpen = on ? id : ""; return; }
             if (a === "copy") { if (navigator.clipboard) navigator.clipboard.writeText(mdPlain(pinTidy(p.t))).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
-            else if (a === "del") { if (window.confirm("Remove this from the problem page? The answer stays in its AI chat.")) chatSave((x) => { x.pins = x.pins.map((y) => (y.id === id ? { id, ts: Date.now(), del: 1 } : y)); }); }
+            else if (a === "del") { yes({ title: "Remove this note from the problem page?", text: "The answer stays in its AI chat.", ok: "Remove", danger: true }).then((ok) => ok && chatSave((x) => { x.pins = x.pins.map((y) => (y.id === id ? { id, ts: Date.now(), del: 1 } : y)); })); }
             else if (/^c[1-5]$/.test(a)) { const n = +a[1]; safe(() => localStorage.setItem("ce-pin-c", String(n))); chatSave((x) => { x.pins = x.pins.map((y) => (y.id === id && !y.del ? Object.assign({}, y, { c: n, ts: Date.now() }) : y)); }); }
         };
         pinsBox.addEventListener("click", pinClick);
@@ -4904,6 +5114,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             $(".ce-head .ce-swap").setAttribute("aria-pressed", String(swapped));
             $(".ce-split__l").textContent = swapped ? "Question" : "AI help";
             setView("code");
+            { const mk = $(".ce-menu__k"); if (mk) mk.textContent = keyName("Mod-Shift-p"); }
             drawn = ""; drawChat(); drawCoach();
             layout();
             window.dispatchEvent(new Event("resize"));
@@ -4917,8 +5128,8 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             st = ceClean(doc);
             if (!st.tabs.length) { const t = newTab(safe(() => localStorage.getItem("ce-lang")) in CE_LANGS ? localStorage.getItem("ce-lang") : "python"); st.tabs.push(t); st.act = t.id; }
             if (!CM) { drawTabs(); setWrite(true); return; }
-            comp = new CM.Compartment(); wrapComp = new CM.Compartment(); unitComp = new CM.Compartment(); fsComp = new CM.Compartment();
-            makeHintField();
+            comp = new CM.Compartment(); wrapComp = new CM.Compartment(); unitComp = new CM.Compartment(); fsComp = new CM.Compartment(); attrComp = new CM.Compartment();
+            makeHintField(); makeDecoField();
             const ed = $(".ce-ed");
             ed.innerHTML = "";
             view = new CM.EditorView({ parent: ed, state: makeState(cur()) });
@@ -4929,6 +5140,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         };
         const close = (keepPref) => {
             if (closed) return;
+            wFlush();
             persist(true);
             keepState();
             if (lineCtl) lineCtl.abort(); lineCtl = null; // a chat answer still being written keeps going and is saved
@@ -4956,7 +5168,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         const api = { open, close, wipe, panel, get state() { return st; }, get view() { return view; }, setWrite, keyPress, askLine, askPanel, persist, switchTo, changeLang };
         window.__code.open = (f) => open(f); window.__code.close = () => close(); window.__code.now = () => api;
         lockHooks.add(wipe);
-        preLock.add((k) => { keepState(); flushWith(k).catch(() => {}); });
+        preLock.add((k) => { wFlush(); keepState(); flushWith(k).catch(() => {}); });
         // ── Events ──
         panel.addEventListener("click", (e) => {
             const v = e.target.closest(".ce-views [data-view]");
@@ -5002,7 +5214,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             else if (a === "dclose") setView("code");
             else if (a === "stop") { const lv = lives[chatTab]; if (lv) lv.ctl.abort(); if ((chatTab === "next" || chatTab === "line") && lineCtl) lineCtl.abort(); }
             else if (a === "run") { if (!lives[chatTab] && !chatBad) { const v = ceNorm(askBox.value.trim()); if (runTab(chatTab, v) !== false && v) { askBox.value = ""; grow(); } } }
-            else if (a === "clearchat") { if (window.confirm("Clear the " + tLabel(chatTab) + " chat for this problem? Anything you added to the problem page stays.")) { const k = chatTab, now = Date.now(); chatSave((x) => { x.ch[k] = (x.ch[k] || []).map((y) => ({ id: y.id, ts: now, del: 1 })); }); } }
+            else if (a === "clearchat") { const k = chatTab; yes({ title: "Clear the " + tLabel(k) + " chat?", text: "This clears it for this problem. Anything you added to the problem page stays.", ok: "Clear", danger: true }).then((ok) => { if (!ok) return; const now = Date.now(); chatSave((x) => { x.ch[k] = (x.ch[k] || []).map((y) => ({ id: y.id, ts: now, del: 1 })); }); }); }
             else if (a === "coach") setCoach(!coach);
             else if (a === "nexthint") { if (writeMode && window.__toast) window.__toast("Hints show in the code editor, so the Write box closed."); askLine("next"); if (!coarse() && view) view.focus(); }
             else if (!st || !t) return;
@@ -5010,30 +5222,56 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             else if (a === "undo") { if (writeMode || !view) wStep(true); else { CM.undo(view); view.focus(); } }
             else if (a === "redo") { if (writeMode || !view) wStep(false); else { CM.redo(view); view.focus(); } }
             else if (a === "write") setWrite(!writeMode);
-            else if (a === "copy") { if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.code).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
+            else if (a === "copy") { if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(codeNow()).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }, () => {}); }
             else if (a === "more") { menu.hidden = !menu.hidden; b.setAttribute("aria-expanded", String(!menu.hidden)); if (!menu.hidden) { const w = menu.querySelector('[data-a="wrap"]'); w.textContent = (wrapOn() ? "Don't wrap" : "Wrap") + " lines"; menu.querySelector('[data-a="syms"]').textContent = (symsOn() ? "Hide" : "Show") + " symbol keys"; menu.querySelector('[data-a="left"]').disabled = st.tabs[0] === t; menu.querySelector('[data-a="right"]').disabled = st.tabs[st.tabs.length - 1] === t; menu.querySelector('[data-a="dup"]').disabled = st.tabs.length >= CE_MAX; } }
-            else if (a === "rename") { const n = window.prompt("Name this solution", label(t)); if (n != null) { t.name = n.replace(/\s+/g, " ").trim().slice(0, 40); if (t.name === CE_LANGS[t.lang].name) t.name = ""; touch(t); drawTabs(); } }
-            else if (a === "dup") { const n = addTab(t.lang, t.code); if (n) { n.name = clip((label(t) + " copy"), 40); drawTabs(); } }
+            else if (a === "rename") { yes({ title: "Name this solution", ok: "Save", input: true, value: label(t), max: 40 }).then((n) => { if (n == null || !st || !st.tabs.includes(t)) return; t.name = n.replace(/\s+/g, " ").trim().slice(0, 40); if (t.name === CE_LANGS[t.lang].name) t.name = ""; touch(t); drawTabs(); }); }
+            else if (a === "dup") { const n = addTab(t.lang, codeNow()); if (n) { n.name = clip((label(t) + " copy"), 40); drawTabs(); } }
             else if (a === "left" || a === "right") { const i = st.tabs.indexOf(t), j = i + (a === "left" ? -1 : 1); if (j >= 0 && j < st.tabs.length) { st.tabs.splice(i, 1); st.tabs.splice(j, 0, t); touch(t); drawTabs(); } }
-            else if (a === "wrap") { safe(() => localStorage.setItem("ce-wrap", wrapOn() ? "0" : "1")); states.clear(); if (view) view.dispatch({ effects: wrapComp.reconfigure(wrapOn() ? CM.EditorView.lineWrapping : []) }); $(".ce-ta").setAttribute("wrap", wrapOn() ? "soft" : "off"); wLines = -1; wPaint(); }
-            else if (a === "fs-" || a === "fs+") { const n = Math.min(24, Math.max(11, fs() + (a === "fs+" ? 1 : -1))); safe(() => localStorage.setItem("ce-fs", String(n))); states.clear(); if (view) view.dispatch({ effects: fsComp.reconfigure(theme(n)) }); $(".ce-ta").style.fontSize = n + "px"; wPaint(); }
+            else if (a === "wrap") { safe(() => localStorage.setItem("ce-wrap", wrapOn() ? "0" : "1")); reconf(() => wrapComp.reconfigure(wrapOn() ? CM.EditorView.lineWrapping : [])); if (view) view.dispatch({ effects: wrapComp.reconfigure(wrapOn() ? CM.EditorView.lineWrapping : []) }); $(".ce-ta").setAttribute("wrap", wrapOn() ? "soft" : "off"); wLines = -1; wPaint(); }
+            else if (a === "fs-" || a === "fs+") { const n = Math.min(24, Math.max(11, fs() + (a === "fs+" ? 1 : -1))); safe(() => localStorage.setItem("ce-fs", String(n))); reconf(() => fsComp.reconfigure(theme(n))); if (view) view.dispatch({ effects: fsComp.reconfigure(theme(n)) }); $(".ce-ta").style.fontSize = n + "px"; wPaint(); }
             else if (a === "syms") { const on = !symsOn(); safe(() => localStorage.setItem("ce-syms", on ? "1" : "0")); $(".ce-syms").hidden = !on; menu.hidden = true; }
-            else if (a === "find" && view) { CM.openSearchPanel(view); }
+            else if (a === "find" && view) { if (writeMode) setWrite(false); CM.openSearchPanel(view); }
+            else if (a === "cmds") cmdOpen();
+            else if (a === "goline") cmdRun(CMDS.find((c) => c[1] === "Mod-Alt-g"));
+            else if (a === "comment") cmdRun(CMDS.find((c) => c[1] === "Mod-/"));
+            else if (a === "fixind") cmdRun(CMDS.find((c) => c[1] === "Mod-Alt-\\"));
             else if (a === "pincode") {
                 const sel = view ? view.state.selection.main : null, part = sel && !sel.empty ? view.state.sliceDoc(sel.from, sel.to) : "", code = (part || t.code).replace(/\s+$/, "");
                 if (!code.trim()) return;
                 let pc = +safe(() => localStorage.getItem("ce-pin-c")) || 3; if (pc < 1 || pc > 5) pc = 3;
                 chatSave((x) => { x.pins.push({ id: mid(), ts: Date.now(), t: "```" + t.lang + "\n" + code.slice(0, PIN_TEXT_MAX - 40) + "\n```", c: pc, k: "code" }); }).then((r) => { if (r && window.__toast) window.__toast((part ? "The selected code was" : "Your code was") + " added below the question, under My code."); });
             }
-            else if (a === "reset") { if (isStarter(t) || window.confirm("Start this solution over? Its code is cleared (Undo brings it back).")) { if (view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: CE_LANGS[t.lang].start }, userEvent: "delete" }); else { t.code = CE_LANGS[t.lang].start; touch(t); } } }
+            else if (a === "reset") {
+                wFlush();
+                // In the Write box too: the box is cleared, and its Undo brings the code back
+                const go = () => { if (cur() !== t) return; const start = CE_LANGS[t.lang].start; if (writeMode || !view) { if (t.code === start) return; wRec(t); t.code = start; states.delete(t.id); touch(t); if (view) view.setState(makeState(t)); wShow(start); } else view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: start }, userEvent: "delete" }); };
+                if (isStarter(t)) go(); else yes({ title: "Start this solution over?", text: "Its code is cleared. Undo brings it back.", ok: "Start over", danger: true }).then((ok) => ok && go());
+            }
             else if (a === "del") {
-                if (!isStarter(t) && !window.confirm("Delete “" + label(t) + "”? Its code can't be brought back.")) return;
-                const i = st.tabs.indexOf(t);
-                st.tabs.splice(i, 1); states.delete(t.id); gone.add(t.id); dirty.delete(t.id);
-                if (!st.tabs.length) { const n = newTab(t.lang); st.tabs.push(n); dirty.add(n.id); }
-                st.act = st.tabs[Math.max(0, i - 1)].id;
-                persist(); showTab();
-                if (window.__toast) window.__toast("Solution deleted.");
+                wFlush();
+                const go = () => {
+                    const i = st ? st.tabs.indexOf(t) : -1;
+                    if (i < 0) return;
+                    const nm = label(t), was = t.id === st.act && view ? view.state : states.get(t.id); // its undo history comes back with it
+                    st.tabs.splice(i, 1); states.delete(t.id); gone.add(t.id); dirty.delete(t.id);
+                    let filler = null;
+                    if (!st.tabs.length) { filler = newTab(t.lang); st.tabs.push(filler); dirty.add(filler.id); }
+                    st.act = st.tabs[Math.max(0, i - 1)].id;
+                    persist(); showTab();
+                    const back = () => {
+                        if (!st || st.tabs.some((x) => x.id === t.id)) return;
+                        if (filler && st.tabs.length === 1 && st.tabs[0] === filler && isStarter(filler)) { st.tabs = []; states.delete(filler.id); dirty.delete(filler.id); gone.add(filler.id); }
+                        if (st.tabs.length >= CE_MAX) { if (window.__toast) window.__toast("You already have " + CE_MAX + " solutions here, so it can't come back. Delete one first."); return; }
+                        keepState();
+                        st.tabs.splice(Math.min(i, st.tabs.length), 0, t);
+                        gone.delete(t.id); t.t = Date.now(); dirty.add(t.id);
+                        if (was) states.set(t.id, was);
+                        st.act = t.id; persist(); showTab();
+                        if (view && !writeMode && !coarse()) view.focus();
+                    };
+                    if (window.__toast) window.__toast("“" + nm + "” deleted.", "Undo", back);
+                };
+                if (isStarter(t)) go(); else yes({ title: "Delete “" + label(t) + "”?", text: "Its code goes too. Undo brings it back for a few seconds.", ok: "Delete", danger: true }).then((ok) => ok && go());
             }
         });
         // Double tap a tab to rename it
@@ -5061,8 +5299,9 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         });
         askBox.addEventListener("input", grow);
         askBox.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $(".ce-ask").requestSubmit(); } });
-        panel.querySelector(".ce-ta").addEventListener("input", () => { wPaint(); clearTimeout(taT); taT = setTimeout(taSync, 250); });
+        panel.querySelector(".ce-ta").addEventListener("input", () => { wPaint(); clearTimeout(taT); taT = setTimeout(taSync, 250); status(); });
         panel.querySelector(".ce-ta").addEventListener("scroll", wScroll, { passive: true });
+        for (const ev of ["keyup", "click", "select", "focus"]) panel.querySelector(".ce-ta").addEventListener(ev, () => status());
         panel.querySelector(".ce-ta").addEventListener("blur", () => { clearTimeout(taT); taSync(); });
         // Space, Tab, Backspace and Enter buttons, for the S Pen without a keyboard. Pressing one keeps the focus (and the
         // keyboard, if it is up) where it was, and each press is one step of undo
@@ -5111,6 +5350,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 e.stopPropagation(); close();
             }
             if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); persist(true); }
+            if (((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "p") || e.key === "F1") { e.preventDefault(); cmdOpen(); }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i" && e.shiftKey) { e.preventDefault(); askLine("line"); }
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && e.shiftKey) { e.preventDefault(); askLine("next"); }
         });
@@ -5189,8 +5429,8 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             lastY = y;
         }, { passive: true });
         if (window.visualViewport) { window.visualViewport.addEventListener("resize", () => { if (!closed) layout(); }); window.visualViewport.addEventListener("scroll", () => { if (!closed) layout(); }); }
-        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && tSave) persist(true); });
-        window.addEventListener("pagehide", () => { if (tSave) persist(true); });
+        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { wFlush(); if (tSave) persist(true); } });
+        window.addEventListener("pagehide", () => { wFlush(); if (tSave) persist(true); });
         window.addEventListener("ai-keys", () => { const last = log.querySelector(".ce-msg:last-child [data-m=keys]"); if (last) last.closest(".ce-msg").remove(); });
         // The button on the problem page, and the editor stays open from one problem to the next
         const btn = document.createElement("button");
@@ -9648,6 +9888,42 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         setTimeout(kill, 7000);
     }
     window.__toast = toast;
+
+    // ── A question in the app's own dialog, in place of the browser's grey confirm and prompt ──
+    // o: { title, text, ok, danger, input, value, max }. Answers true or false, or with input the text typed (null when cancelled).
+    window.__askYes = (o) => new Promise((res) => {
+        document.querySelectorAll(".ayn").forEach((x) => x.remove());
+        const prev = document.activeElement;
+        const el = document.createElement("div");
+        el.className = "kb-help ldb ayn";
+        el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="${o.input ? "dialog" : "alertdialog"}" aria-modal="true" aria-labelledby="ayn-h"${o.text ? ' aria-describedby="ayn-t"' : ""} tabindex="-1"><div class="kb-help__head"><h2 id="ayn-h">${esc(o.title || "")}</h2><button type="button" class="fc__x" aria-label="Cancel">&times;</button></div><div class="ldb__body">${o.text ? `<p id="ayn-t" class="ayn__t">${esc(o.text)}</p>` : ""}${o.input ? `<input type="text" class="ayn__in" aria-labelledby="ayn-h" autocomplete="off" spellcheck="false" maxlength="${+o.max || 200}"${o.numeric ? ' inputmode="numeric" enterkeyhint="go"' : ""}>` : ""}<div class="ldb__acts"><button type="button" class="lib-tool ${o.danger ? "lib-tool--danger" : "lib-tool--on"}" data-act="yes">${esc(o.ok || "OK")}</button><button type="button" class="lib-tool" data-act="no">Cancel</button></div></div></div>`;
+        document.body.appendChild(el);
+        const inp = el.querySelector(".ayn__in");
+        if (inp) inp.value = o.value || "";
+        let done = false;
+        const end = (yes) => {
+            if (done) return;
+            done = true;
+            document.removeEventListener("keydown", onKey, true);
+            el.remove();
+            if (prev && prev.isConnected && prev.focus) prev.focus({ preventScroll: true });
+            res(inp ? (yes ? inp.value : null) : !!yes);
+        };
+        const onKey = (e) => {
+            if (!el.isConnected) return;
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); end(false); }
+            else if (e.key === "Enter" && inp && e.target === inp && !e.isComposing) { e.preventDefault(); end(true); }
+        };
+        document.addEventListener("keydown", onKey, true);
+        el.querySelector(".pal__scrim").addEventListener("click", () => end(false));
+        el.querySelector(".fc__x").addEventListener("click", () => end(false));
+        el.querySelector('[data-act="no"]').addEventListener("click", () => end(false));
+        el.querySelector('[data-act="yes"]').addEventListener("click", () => end(true));
+        // Removed some other way (a lock, the back gesture): the question counts as cancelled
+        new MutationObserver((m, ob) => { if (!el.isConnected) { ob.disconnect(); end(false); } }).observe(document.body, { childList: true });
+        if (inp) { inp.focus(); inp.select(); }
+        else el.querySelector(o.danger ? '[data-act="no"]' : '[data-act="yes"]').focus();
+    });
 
     // ── Reading position: where you were on each notebook and chapter ──
     // Only the page path and a fraction are kept, never any text

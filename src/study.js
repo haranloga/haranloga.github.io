@@ -3018,8 +3018,19 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const HL_INK = [["#facc15", "Yellow"], ["#4ade80", "Green"], ["#38bdf8", "Blue"], ["#f472b6", "Pink"], ["#fb923c", "Orange"], ["#c084fc", "Purple"]];
     const inkKey = (p) => "ink:" + hlPath(p);
     const inkId = () => (Math.random().toString(36).slice(2) + "000000").slice(0, 8);
+    // Grouping strokes into written words: [x0, y0, x1, y1] in px from points [x 0..1 of the width W, y px]
+    const INK_GROUP_MS = 4000, INK_GROUP_W = 360, INK_GROUP_H = 160;
+    const inkBox = (pts, W) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; pts.forEach((q) => { const x = q[0] * W; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }); return [x0, y0, x1, y1]; };
+    const inkUnion = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+    // A stroke joins a group when it touches the group's box, padded by about a letter, and the group stays word or phrase sized
+    // (a group moves as one, so one wider than a phone screen would run off it)
+    const inkJoins = (g, b) => {
+        const hgt = Math.min(60, Math.max(g[3] - g[1], b[3] - b[1], 1)), px = Math.max(24, 0.9 * hgt), py = Math.max(14, 0.6 * hgt), u = inkUnion(g, b);
+        return b[0] <= g[2] + px && b[2] >= g[0] - px && b[1] <= g[3] + py && b[3] >= g[1] - py && u[2] - u[0] <= INK_GROUP_W && u[3] - u[1] <= INK_GROUP_H;
+    };
     const isInt = (n) => Number.isInteger(n) && Math.abs(n) < 1e7;
-    // A stroke in memory: { id, k: "p" pen | "h" highlighter, c colour, w width, h heading id, pts: [[x 0..1 of the width, y px below the heading, pressure 0..1], ...] }
+    // A stroke in memory: { id, k: "p" pen | "h" highlighter, c colour, w width, h heading id, pts: [[x 0..1 of the width, y px below the heading, pressure 0..1], ...],
+    // g the group it belongs to: the strokes of one written word or phrase, which share one anchor and move as one }
     // On disk: points as whole numbers, each after the first as the step from the one before (about a third the size)
     const inkPack = (s) => {
         const d = [];
@@ -3029,7 +3040,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             d.push(i ? x - px : x, i ? y - py : y, i ? p - pp : p);
             px = x; py = y; pp = p;
         });
-        return Object.assign({ id: s.id, k: s.k, c: s.c, w: s.w, h: s.h, d }, s.a ? { a: s.a } : {});
+        return Object.assign({ id: s.id, k: s.k, c: s.c, w: s.w, h: s.h, d }, s.g ? { g: s.g } : {}, s.a ? { a: s.a } : {});
     };
     // The character a stroke was written next to: block key, character offset, where the stroke starts from that
     // character's top left (px) and the page width it was drawn at (its points are fractions of that width). t is up to 25
@@ -3053,8 +3064,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             x = i ? x + d[i] : d[i]; y = i ? y + d[i + 1] : d[i + 1]; p = i ? p + d[i + 2] : d[i + 2];
             pts.push([x / 10000, y / 4, Math.max(0, Math.min(1, p / 100))]);
         }
-        const a = inkAnchor(o.a);
-        return Object.assign({ id: o.id, k: o.k, c: o.c.toLowerCase(), w: o.w, h: o.h, pts }, a ? { a } : {});
+        const a = inkAnchor(o.a), g = typeof o.g === "string" && /^[a-z0-9]{4,16}$/.test(o.g) ? o.g : "";
+        return Object.assign({ id: o.id, k: o.k, c: o.c.toLowerCase(), w: o.w, h: o.h, pts }, g ? { g } : {}, a ? { a } : {});
     };
     const NOTE_COLORS = ["#fde68a", "#bbf7d0", "#bae6fd", "#fbcfe8"];
     const INK_MAX_NOTES = 200;
@@ -6147,13 +6158,20 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const distTo = (r, x, y) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
         const distUp = (r, x, y) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(3 * (r.top - y), 0, y - r.bottom)); // text below the point counts three times as far
         const ANCHOR_NEAR = 160;
-        // The character nearest the start of a stroke, as it is on screen now
-        const anchorFor = (s) => {
-            if (scr || !s.pts.length || gone(s)) return null;
-            const ht = headTop(s.h), q = s.pts[0], X = boxR.left + q[0] * boxR.width, Y = toClientY(ht + q[1]);
-            // Look from the middle of the stroke: an underline belongs to the words above it, a circle to the words inside
+        // The character nearest a stroke, or a group of strokes (one written word or phrase), as it is on screen now. Every
+        // stroke of a group gets the same character, each with its own offset from it, so the word moves as one when the
+        // text reflows (anchored one by one, the letters of a word went to different characters and came apart).
+        const anchorFor = (s) => anchorGroup([s])[0];
+        const anchorGroup = (list) => {
+            const none = list.map(() => null);
+            if (scr || !list.length || list.some((s) => !s.pts.length || gone(s))) return none;
+            // Look from the middle of the strokes: an underline belongs to the words above it, a circle to the words inside
             let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-            s.pts.forEach((p) => { const px = boxR.left + p[0] * boxR.width, py = toClientY(ht + p[1]); x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); });
+            const firsts = list.map((s) => {
+                const ht = headTop(s.h);
+                s.pts.forEach((p) => { const px = boxR.left + p[0] * boxR.width, py = toClientY(ht + p[1]); x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); });
+                return [boxR.left + s.pts[0][0] * boxR.width, toClientY(ht + s.pts[0][1])];
+            });
             const CX = (x0 + x1) / 2, CY = (y0 + y1) / 2;
             const cands = [];
             anchorBlocks().forEach((el, k) => { if (!shown(el)) return; const r = el.getBoundingClientRect(); if (!r.width && !r.height) return; const d = distTo(r, CX, CY); if (d < ANCHOR_NEAR) cands.push({ k, el, d, a: r.width * r.height }); });
@@ -6179,14 +6197,15 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                     off += t.length;
                 }
             }
-            if (!best || best.d > ANCHOR_NEAR) return null;
+            if (!best || best.d > ANCHOR_NEAR) return none;
             const cx = ctxAt(textOf(best.k, best.el).T, best.o);
-            return { k: best.k, o: best.o, t: cx.t, j: cx.j, x: Math.round((X - best.r.left) * 10) / 10, y: Math.round((Y - best.r.top) * 10) / 10, W: Math.round(boxR.width), h: s.h, pts: s.pts.map((p) => p.slice()) };
+            return list.map((s, i) => ({ k: best.k, o: best.o, t: cx.t, j: cx.j, x: Math.round((firsts[i][0] - best.r.left) * 10) / 10, y: Math.round((firsts[i][1] - best.r.top) * 10) / 10, W: Math.round(boxR.width), h: s.h, pts: s.pts.map((p) => p.slice()) }));
         };
         // After a layout change: put every remembered stroke back beside its character, and hide what is folded away
         function reproject() {
             blocks = null; posCache = new Map(); txtCache = new Map(); away = new WeakSet();
             if (scr) return;
+            const placed = [];
             strokes.forEach((s) => {
                 const a = truth.get(s);
                 const p = a ? charPos(a) : null;
@@ -6204,9 +6223,84 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 // Written under a section's title (hanging off its summary line) while it was open: folded away with the section
                 const own = p ? (p.k[0] === "s" ? p.k : "") : s.h;
                 if (own && sums.has(own) && !hid.has(own)) { const top = headTop(s.h); let y0 = 1e9; s.pts.forEach((q) => { y0 = Math.min(y0, top + q[1]); }); if (underFold(own, y0)) away.add(s); }
+                if (p) placed.push(s);
+            });
+            // On a narrower screen a word's character can sit near the edge, with the word running off the screen: slide the
+            // whole word (never a part of it) back onto the screen. Writing in a margin that is on screen stays where it is.
+            const vw = document.documentElement.clientWidth || window.innerWidth, groups = new Map();
+            placed.forEach((s) => { const k = s.g || s.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); });
+            groups.forEach((mem) => {
+                let x0 = 1e9, x1 = -1e9;
+                mem.forEach((s) => s.pts.forEach((q) => { const x = boxR.left + q[0] * boxR.width; x0 = Math.min(x0, x); x1 = Math.max(x1, x); }));
+                const lo = 2, hi = vw - 2;
+                const dx = x1 - x0 > hi - lo ? lo - x0 : x0 < lo ? lo - x0 : x1 > hi ? hi - x1 : 0;
+                if (dx) mem.forEach((s) => { s.pts = s.pts.map((q) => [q[0] + dx / boxR.width, q[1], q[2]]); });
             });
         }
-        const adopt = (list) => list.forEach((s) => { if (s.a) { truth.set(s, Object.assign({}, s.a, { h: s.h, pts: s.pts.map((p) => p.slice()) })); delete s.a; } });
+        // Takes in strokes read from storage. Pen strokes saved before words were grouped (no g) were anchored one by one, so
+        // the strokes of one written word could hold different characters and come apart when the text reflowed. They are
+        // grouped here once, the way they would have been grouped when written: strokes next to each other in the list,
+        // same colour, drawn at the same width beside the same heading, touching. The group takes its first stroke's
+        // character and each stroke keeps its exact place from it, so nothing moves at the width it was written at.
+        // Returns true when something changed (saved once by the caller).
+        const adopt = (list) => {
+            list.forEach((s) => { if (s.a) { truth.set(s, Object.assign({}, s.a, { h: s.h, pts: s.pts.map((p) => p.slice()) })); delete s.a; } });
+            if (scr || unitW) return false;
+            const bw = boxR.width || box.getBoundingClientRect().width || 0;
+            let grp = null, changed = false;
+            const close = () => { grp = null; };
+            for (const s of list) {
+                if (s.k !== "p" || s.g || !s.pts.length) { close(); continue; }
+                const a = truth.get(s), W = a ? a.W : bw;
+                if (!W) { close(); continue; }
+                const P = a ? a.pts : s.pts, h = a ? a.h : s.h;
+                const b = inkBox(P, W);
+                if (grp && grp.c === s.c && grp.W === W && grp.h === h && !!grp.a === !!a && inkJoins(grp.b, b)) {
+                    grp.b = inkUnion(grp.b, b);
+                    s.g = grp.lead.id; changed = true;
+                    if (a && grp.a) {
+                        const L = grp.a;
+                        const na = { k: L.k, o: L.o, x: Math.round((L.x + (P[0][0] - L.pts[0][0]) * W) * 10) / 10, y: Math.round((L.y + (P[0][1] - L.pts[0][1])) * 10) / 10, W, h, pts: a.pts };
+                        if (L.t) { na.t = L.t; na.j = L.j; }
+                        truth.set(s, na);
+                    } else if (!a) truth.delete(s);
+                    if (!grp.lead.g) grp.lead.g = grp.lead.id;
+                } else grp = { lead: s, c: s.c, W, h, a, b };
+            }
+            // A group whose strokes hold different characters (merged by sync with a copy saved by an older version of the
+            // site): the strokes take the first one's character again, so the word moves as one
+            const byG = new Map();
+            list.forEach((s) => { const a = truth.get(s); if (s.g && a) { if (!byG.has(s.g)) byG.set(s.g, []); byG.get(s.g).push([s, a]); } });
+            byG.forEach((mem) => {
+                const L = mem[0][1];
+                if (mem.length < 2 || mem.every(([, a]) => a.k === L.k && a.o === L.o) || mem.some(([, a]) => a.W !== L.W || a.h !== L.h)) return;
+                mem.slice(1).forEach(([s, a]) => {
+                    const na = { k: L.k, o: L.o, x: Math.round((L.x + (a.pts[0][0] - L.pts[0][0]) * L.W) * 10) / 10, y: Math.round((L.y + (a.pts[0][1] - L.pts[0][1])) * 10) / 10, W: L.W, h: L.h, pts: a.pts };
+                    if (L.t) { na.t = L.t; na.j = L.j; }
+                    truth.set(s, na);
+                });
+                changed = true;
+            });
+            return changed;
+        };
+        // A new pen stroke joins the word or phrase being written when it comes soon after the last one, in the same colour,
+        // touching it; otherwise it starts a group of its own. Highlighter strokes mark text and are never grouped.
+        let lastInk = null;
+        const groupFor = (s) => {
+            const now = Date.now();
+            if (s.k !== "p" || scr || unitW || !s.pts.length) { lastInk = null; return; }
+            const W = boxR.width, b = inkBox(s.pts.map((q) => [q[0], headTop(s.h) + q[1]]), W), L = lastInk;
+            if (L && now - L.t < INK_GROUP_MS && L.c === s.c) {
+                const mem = strokes.filter((x) => x.g === L.g);
+                if (mem.length && !mem.some(gone)) {
+                    let u = null;
+                    mem.forEach((m) => { const t = headTop(m.h); const mb = inkBox(m.pts.map((q) => [q[0], t + q[1]]), W); u = u ? inkUnion(u, mb) : mb; });
+                    if (inkJoins(u, b)) s.g = L.g;
+                }
+            }
+            if (!s.g) s.g = s.id;
+            lastInk = { g: s.g, t: now, c: s.c };
+        };
 
         // ── Drawing ──
         let fitWas = "";
@@ -6320,9 +6414,13 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             let minX = 1e9, maxX = -1e9, minY = 1e9;
             sl.forEach((s) => { const t = headTop(s.h); s.pts.forEach((q) => { minX = Math.min(minX, q[0] * W); maxX = Math.max(maxX, q[0] * W); minY = Math.min(minY, t + q[1]); }); });
             const dx = Math.max(-minX, Math.min(W - maxX, dx0)), dy = Math.max(headTop("") - minY, dy0);
+            // Part of a written word moved away is a group of its own now; the rest of the word stays a group
+            const part = new Map();
+            sl.forEach((s) => { if (s.g && !part.has(s.g)) part.set(s.g, strokes.some((x) => x.g === s.g && !sel.has(x.id)) ? inkId() : s.g); });
+            lastInk = null;
             changeStrokes(sel, (s) => {
                 const t = headTop(s.h), P = s.pts.map((q) => [q[0] * W + dx, t + q[1] + dy, q[2]]), a = headAt(P[0][1]);
-                return Object.assign({}, s, { h: a.id, pts: P.map((q) => [Math.max(0, Math.min(1, q[0] / W)), q[1] - a.top, q[2]]) });
+                return Object.assign({}, s, { h: a.id, pts: P.map((q) => [Math.max(0, Math.min(1, q[0] / W)), q[1] - a.top, q[2]]) }, s.g ? { g: part.get(s.g) } : {});
             });
         }
         const deleteSel = () => {
@@ -6624,6 +6722,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const s = Object.assign({}, c.s, { pts: kept });
             const add = sizeOf(s);
             if (strokes.length >= INK_MAX_STROKES || size + add > INK_MAX_CHARS) { say("This page is full of ink. Erase something or clear the page."); if (window.__toast) window.__toast("This page is full of ink. Erase something or clear the page."); schedule(); return; }
+            groupFor(s);
             strokes.push(s); size += add;
             undo.push({ t: "add", s }); redo = [];
             persist(); schedule(); refresh();
@@ -6638,7 +6737,19 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 if (dirty) measure();
                 blocks = null; posCache = new Map(); txtCache = new Map(); // notes may have been drawn again since the last measure
                 let n = 0;
-                for (let i = strokes.length - 1; i >= 0 && n < 60; i--) { const s = strokes[i]; if (!truth.has(s) && !gone(s)) { truth.set(s, anchorFor(s)); n++; } }
+                const seen = new Set();
+                for (let i = strokes.length - 1; i >= 0 && n < 60; i--) {
+                    const s = strokes[i];
+                    if (truth.has(s) || gone(s) || (s.g && seen.has(s.g))) continue;
+                    const mem = s.g ? strokes.filter((x) => x.g === s.g) : [s];
+                    if (s.g) seen.add(s.g);
+                    // A written word is anchored as one: every stroke gets the same character, so they reflow together
+                    if (mem.length > 1 && !mem.some(gone)) {
+                        const as = anchorGroup(mem);
+                        mem.forEach((m, j) => { if (as[j] || !truth.has(m)) truth.set(m, as[j]); });
+                        n += mem.length;
+                    } else { truth.set(s, anchorFor(s)); n++; }
+                }
             }
             const snap = strokes.map((s) => { const a = truth.get(s); return a ? Object.assign({}, s, { h: a.h, pts: a.pts, a: Object.assign({ k: a.k, o: a.o, x: a.x, y: a.y, W: a.W }, a.t ? { t: a.t, j: a.j } : {}) }) : s; }), nsnap = notes.map((n) => Object.assign({}, n));
             if (unitW && fNow) { const k = 1 / fNow; snap.forEach((s, i) => { snap[i] = Object.assign({}, s, { w: Math.min(60, Math.max(0.5, Math.round(s.w * k * 100) / 100)), pts: s.pts.map((q) => [q[0], q[1] * k, q[2]]) }); }); nsnap.forEach((n) => { n.y *= k; }); }
@@ -6662,7 +6773,8 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const reload = () => inkRead(path).then((d) => {
             if (!box.isConnected) return;
             if (unitW) { if (dirty || !fNow) measure(); const k = fNow || 1; d.s.forEach((s) => { s.w *= k; s.pts = s.pts.map((q) => [q[0], q[1] * k, q[2]]); }); d.n.forEach((n) => { n.y *= k; }); }
-            adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh();
+            const fixed = adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh();
+            if (fixed) persist();
             // #mark=<id> (from My marks): scroll to that stroke or sticky note, once, and point it out
             const mk = !scr && !jumped && /(?:^#|&)mark=([a-z0-9]{4,16})$/.exec(location.hash);
             if (mk) { jumped = true; setTimeout(() => goMark(mk[1]), 120); }

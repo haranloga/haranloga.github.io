@@ -765,3 +765,9 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qb-allrounds[open] > summary::before { transform: rotate(90deg); }
 .qb-allrounds > .qb-rounds { margin-top: 0.9rem; }
 @media (max-width: 600px) { .qb-target .qb-roles { flex-wrap: wrap; overflow: visible; } }
+
+/* Fewer caption buttons: Pick a part, Draw and the comments count fold behind ⋯ until opened; the one in use stays */
+.qd-cap.has-more:not(.is-more) :is(.qd-pick, .qd-draw, .qd-cms, .qd-inkn) { display: none; }
+.qd-cap.has-more:not(.is-more) .qd-pick[aria-pressed="true"], .qd-cap.has-more:not(.is-more) .qd-draw[aria-pressed="true"] { display: inline-flex; }
+.qd-more { min-width: 2.4rem; justify-content: center; font-weight: 700; letter-spacing: 0.05em; }
+.qd-cap.is-more .qd-more { border-color: var(--accent); color: var(--accent); }

@@ -2481,6 +2481,12 @@
             cap.insertBefore(pick, before);
             cap.insertBefore(allBtn, before);
             allBtn.addEventListener("click", () => partSheet(fig, "", reg));
+            // Fewer buttons: Ask AI and Full screen stay, Pick a part, Draw and the comments count fold behind ⋯
+            // (the one in use, Done picking or Done, always shows)
+            const more = h("button", { type: "button", class: "qd-full qd-more", "aria-expanded": "false", "aria-label": "More: pick a part, draw, comments", title: "Pick a part, draw on it, see comments" }, "\u22ef");
+            cap.insertBefore(more, cap.querySelector("[data-qd-full]"));
+            cap.classList.add("has-more");
+            more.addEventListener("click", () => { const on = !cap.classList.contains("is-more"); cap.classList.toggle("is-more", on); more.setAttribute("aria-expanded", String(on)); if (on) pick.focus({ preventScroll: true }); });
             const fillAll = () => { const n = ink ? ink.comments().length : 0; allBtn.hidden = !n; allBtn.textContent = "💬 " + n; allBtn.setAttribute("aria-label", n + (n === 1 ? " comment" : " comments") + " on this diagram"); };
             if (ink) { ink.onChange(fillAll); fillAll(); }
             // Picking: parts light up under a mouse or pen, a tap opens the part's sheet. Draw and picking take turns

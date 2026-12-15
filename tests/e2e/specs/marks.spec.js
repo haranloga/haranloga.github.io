@@ -30,9 +30,9 @@ test("My marks lists a page with writing and jumps back to it", async ({ page })
     await page.mouse.down();
     for (let i = 1; i <= 12; i++) await page.mouse.move(b.x + 20 + i * 12, b.y + b.height + 6 + (i % 3) * 4);
     await page.mouse.up();
-    await page.locator(".ink-ui:not(.ink-ui--panel) .ink-fab").click();
+    await page.locator('.ink-ui:not(.ink-ui--panel) [data-i="toggle"][aria-label="Done"]').click();
     await page.waitForTimeout(1500);
-    await page.goto("/locked/");
+    await unlock(page, "/locked/");
     await page.locator(".lib-tools [data-marks]").click();
     const it = page.locator(".mks__it").first();
     await expect(it).toBeVisible();

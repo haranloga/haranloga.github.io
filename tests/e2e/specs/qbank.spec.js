@@ -35,5 +35,18 @@ test("question bank: list, answer page, folding, diagram full screen and back", 
     await svg.scrollIntoViewIfNeeded();
     await expect(svg).toBeVisible();
     await shots(page, testInfo, "qbank-diagram");
+    // The caption keeps Ask AI and Full screen; Pick a part and Draw wait behind the more button
+    const cap = page.locator("[data-qd] .qd-cap").first();
+    if (await cap.locator(".qd-more").count()) {
+        await expect(cap.locator(".qd-pick")).toBeHidden();
+        await cap.locator(".qd-more").click();
+        await expect(cap.locator(".qd-pick")).toBeVisible();
+        await expect(cap.locator(".qd-draw")).toBeVisible();
+        await cap.locator(".qd-draw").click();
+        await cap.locator(".qd-more").click();
+        await expect(cap.locator(".qd-draw")).toBeVisible(); // Done stays while drawing
+        await cap.locator(".qd-draw").click();
+        await expect(cap.locator(".qd-draw")).toBeHidden();
+    }
     expect(errors).toEqual([]);
 });

@@ -760,6 +760,25 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
     if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
 })();
 
+// The floating dock (Paper tab, Pen, pager, back to top) fades while you scroll down through the text and comes back
+// when you stop, scroll up or reach the end, so it never sits solid over the words you are reading. Not while the pen
+// is on, and not for keyboard or screen reader focus (a focused control stays solid).
+(function () {
+    if (!document.addEventListener || !/^\/locked\//.test(location.pathname)) return;
+    const root = document.documentElement;
+    let last = window.scrollY, t = 0;
+    const off = () => root.classList.remove("floats-dim");
+    window.addEventListener("scroll", () => {
+        const y = window.scrollY, d = y - last;
+        last = y;
+        clearTimeout(t);
+        const end = y + innerHeight >= root.scrollHeight - 40;
+        if (d > 2 && y > 160 && !end && !root.classList.contains("ink-on")) root.classList.add("floats-dim");
+        else if (d < -2 || end) off();
+        t = setTimeout(off, 900);
+    }, { passive: true });
+})();
+
 // Focus is never hidden under a floating control (WCAG 2.4.11): when a key moves focus onto something that a fixed
 // bar or button covers (the tab bar, the pager, Pen, back-to-top, the sticky site header), the page scrolls just enough
 // to show it. The browser scrolls only when the focused element is off screen, so this covers the rest.
@@ -770,9 +789,9 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
     let keyAt = 0;
     document.addEventListener("keydown", (e) => { if (!e.ctrlKey && !e.metaKey) keyAt = Date.now(); }, true);
     const clear = (a) => {
-        if (document.activeElement !== a) return;
+        if (document.activeElement !== a) { window.__focusLast += " moved " + (document.activeElement && document.activeElement.tagName); return; }
         const r = a.getBoundingClientRect();
-        if (!r.height || r.bottom < 0 || r.top > innerHeight) return;
+        if (!r.height || r.bottom < 0 || r.top > innerHeight) { window.__focusLast += " off " + Math.round(r.top) + "/" + Math.round(r.height); return; }
         let down = 0, up = 0;
         for (const f of document.querySelectorAll(FLOATS)) {
             const st = getComputedStyle(f);
@@ -786,15 +805,16 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         if (down && up) down = 0;
         const y0 = window.scrollY;
         if (down || up) window.scrollTo({ top: window.scrollY + (down || -up), behavior: "instant" });
-        window.__focusLast = [Math.round(r.top), Math.round(r.bottom), down, up, y0, window.scrollY].join(" ");
+        window.__focusLast += " | " + [Math.round(r.top), Math.round(r.bottom), down, up, y0, window.scrollY].join(" ");
     };
     document.addEventListener("focusin", (e) => {
         const a = e.target;
         window.__focusLast = "in " + (Date.now() - keyAt);
         if (!(a instanceof Element) || Date.now() - keyAt > 600 || a.closest(FLOATS) || a.closest("[aria-modal='true'], dialog, .ai-card, .pal, .ce")) return;
         // after the browser's own scroll (if any), then once more when the page has settled
-        setTimeout(() => clear(a), 0);
-        requestAnimationFrame(() => requestAnimationFrame(() => clear(a)));
+        const run = () => { try { clear(a); } catch (x) { window.__focusLast += " err " + x.message; } };
+        setTimeout(run, 0);
+        requestAnimationFrame(() => requestAnimationFrame(run));
     }, true);
 })();
 

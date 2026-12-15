@@ -5516,3 +5516,6 @@ html.ink-marks-off .ink-notes--page { visibility: hidden; }
 .ink-ping { position: fixed; z-index: 130; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 3px solid var(--accent); pointer-events: none; animation: ink-ping 0.9s ease-out 2; }
 @keyframes ink-ping { from { transform: scale(0.4); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ink-ping { animation: none; opacity: 0.8; } }
+
+/* The floating dock fades while you scroll down (html.floats-dim, set in study.js) and comes back when you stop */
+html.floats-dim body.locked-app :is(.rp-tab, .ink-fab, .bk-mpager, .back-to-top, .fc-chip):not(:focus-within):not(:hover) { opacity: 0.22; }

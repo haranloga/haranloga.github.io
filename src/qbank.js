@@ -759,7 +759,7 @@
                 fig.__ink = ink;
                 stops.push(inkFigure(fig, ink));
                 // a tap opens it full screen, but not while drawing or picking a part, nor at the end of selecting its words
-                const open = () => { const sel = window.getSelection && window.getSelection(); if (fig.classList.contains("is-drawing") || fig.classList.contains("is-picking") || (sel && !sel.isCollapsed && sel.rangeCount && fig.contains(sel.getRangeAt(0).commonAncestorContainer))) return; openDiagram(fig); };
+                const open = () => { const sel = window.getSelection && window.getSelection(); if (fig.classList.contains("is-drawing") || fig.classList.contains("is-picking") || fig.classList.contains("is-quiz") || (sel && !sel.isCollapsed && sel.rangeCount && fig.contains(sel.getRangeAt(0).commonAncestorContainer))) return; openDiagram(fig); };
                 const btn = fig.querySelector("[data-qd-full]");
                 if (btn) btn.addEventListener("click", () => openDiagram(fig, fig.classList.contains("is-drawing")));
                 const svg = fig.querySelector("svg");
@@ -2572,6 +2572,32 @@
             const more = h("button", { type: "button", class: "qd-full qd-more", "aria-expanded": "false", "aria-label": "More: pick a part, draw, comments", title: "Pick a part, draw on it, see comments" }, "\u22ef");
             cap.insertBefore(more, cap.querySelector("[data-qd-full]"));
             cap.classList.add("has-more");
+            // Labels quiz: the words on the boxes and arrows hide; say each one, then tap it to check. Group names stay as hints
+            const quiz = h("button", { type: "button", class: "qd-full qd-quiz", "aria-pressed": "false", title: "Hide the labels, name each box and arrow, then tap it to check" }, "Hide labels");
+            cap.insertBefore(quiz, more);
+            const quizN = () => { const all = svg.querySelectorAll("g.qd-n, g.qd-lab").length, seen = svg.querySelectorAll("g.qd-n.qd-shown, g.qd-lab.qd-shown").length; quiz.textContent = fig.classList.contains("is-quiz") ? "Show labels · " + seen + " of " + all : "Hide labels"; };
+            const setQuiz = (on) => {
+                if (on && fig.classList.contains("is-drawing") && fig.__inkSet) fig.__inkSet(false);
+                if (on && fig.classList.contains("is-picking")) pick.click();
+                fig.classList.toggle("is-quiz", on);
+                quiz.setAttribute("aria-pressed", String(on));
+                svg.querySelectorAll(".qd-shown").forEach((g) => g.classList.remove("qd-shown"));
+                svg.querySelectorAll("g.qd-n, g.qd-lab").forEach((g) => { if (on) { g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); g.setAttribute("aria-label", "Hidden label: tap to show"); } else { g.removeAttribute("tabindex"); g.removeAttribute("role"); g.removeAttribute("aria-label"); } });
+                if (on) toast("Name each box and arrow, then tap it to check");
+                quizN();
+            };
+            quiz.addEventListener("click", () => setQuiz(!fig.classList.contains("is-quiz")));
+            const reveal = (e) => {
+                if (!fig.classList.contains("is-quiz")) return;
+                const g = e.target.closest && e.target.closest("g.qd-n, g.qd-lab");
+                if (!g || !svg.contains(g)) return;
+                e.preventDefault(); e.stopImmediatePropagation();
+                g.classList.toggle("qd-shown");
+                g.setAttribute("aria-label", g.classList.contains("qd-shown") ? (g.textContent || "").replace(/\s+/g, " ").trim() : "Hidden label: tap to show");
+                quizN();
+            };
+            svg.addEventListener("click", reveal, true);
+            svg.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") reveal(e); }, true);
             more.addEventListener("click", () => { const on = !cap.classList.contains("is-more"); cap.classList.toggle("is-more", on); more.setAttribute("aria-expanded", String(on)); if (on) pick.focus({ preventScroll: true }); });
             const fillAll = () => { const n = ink ? ink.comments().length : 0; allBtn.hidden = !n; allBtn.textContent = "💬 " + n; allBtn.setAttribute("aria-label", n + (n === 1 ? " comment" : " comments") + " on this diagram"); };
             if (ink) { ink.onChange(fillAll); fillAll(); }

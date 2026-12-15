@@ -47,6 +47,18 @@ test("question bank: list, answer page, folding, diagram full screen and back", 
         await expect(cap.locator(".qd-draw")).toBeVisible(); // Done stays while drawing
         await cap.locator(".qd-draw").click();
         await expect(cap.locator(".qd-draw")).toBeHidden();
+        // Labels quiz: the box words hide, a tap shows one
+        await cap.locator(".qd-more").click();
+        await cap.locator(".qd-quiz").click();
+        const fig = page.locator("[data-qd]").first();
+        await expect(fig).toHaveClass(/is-quiz/);
+        const box = fig.locator("svg g.qd-n").first();
+        await expect(box.locator("text").first()).toHaveCSS("visibility", "hidden");
+        await box.click();
+        await expect(box.locator("text").first()).toHaveCSS("visibility", "visible");
+        await expect(page.locator(".qd-stage")).toHaveCount(0); // the tap did not open full screen
+        await cap.locator(".qd-quiz").click();
+        await expect(fig).not.toHaveClass(/is-quiz/);
     }
     // Self-check picks are kept: pick one, reload, it is still picked
     const mc = page.locator("[data-mc]").first();

@@ -787,3 +787,10 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 @media (prefers-reduced-motion: reduce) { .qa-grade__h::before { transition: none; } }
 .qa-grade__go { border: 0; background: var(--accent); color: var(--bg); }
 .qa-mc__card { margin-top: var(--space-2); }
+
+/* Labels quiz on a diagram: the words on boxes and arrows hide until tapped */
+.qd-cap.has-more:not(.is-more) .qd-quiz:not([aria-pressed="true"]) { display: none; }
+.qd-quiz[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+[data-qd].is-quiz svg :is(g.qd-n, g.qd-lab):not(.qd-shown) text { visibility: hidden; }
+[data-qd].is-quiz svg :is(g.qd-n, g.qd-lab) { cursor: pointer; }
+[data-qd].is-quiz svg :is(g.qd-n, g.qd-lab):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

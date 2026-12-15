@@ -2805,19 +2805,38 @@
             const openPart = (el) => { const pt = partLine(el); if (pt) partSheet(fig, pt, reg); };
             fig.__openPart = (pt) => partSheet(fig, pt, reg);
             fig.__partAt = partAt;
-            svg.addEventListener("click", (e) => {
+            // A tap (finger or S Pen) opens a part on its pointerup as well as on click, because Chrome makes no
+            // click from a tap that comes right after a drag elsewhere (closing the phone sheet by dragging it down).
+            // Returns true when it handled the tap.
+            const tapPart = (e) => {
                 const mk = e.target.closest && e.target.closest(".qd-cmk");
-                if (mk) { e.stopImmediatePropagation(); partSheet(fig, mk.getAttribute("data-pt"), reg); return; }
-                if (fig.classList.contains("is-drawing")) return;
+                if (mk) { partSheet(fig, mk.getAttribute("data-pt"), reg); return true; }
+                if (fig.classList.contains("is-drawing")) return false;
                 if (!fig.classList.contains("is-picking")) {
                     // a part with comments or a chat: its card, in place of full screen
                     const pt = cardAt(fig, svg, e);
-                    if (pt) { e.stopImmediatePropagation(); partSheet(fig, pt, reg); }
-                    return;
+                    if (pt) { partSheet(fig, pt, reg); return true; }
+                    return false;
                 }
-                e.stopImmediatePropagation();
                 const el = partAt(svg, e);
                 if (el) openPart(el); else toast("Tap a box, an arrow, its label or a note");
+                return true;
+            };
+            let tapDn = null, tapDone = 0;
+            svg.addEventListener("pointerdown", (e) => {
+                tapDn = e.pointerType === "mouse" || !e.isPrimary || e.button > 0 ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() };
+            }, true);
+            svg.addEventListener("pointercancel", () => { tapDn = null; }, true);
+            svg.addEventListener("pointerup", (e) => {
+                const d = tapDn; tapDn = null;
+                if (!d || d.id !== e.pointerId || Date.now() - d.t > 600 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) return;
+                if (tapPart(e)) tapDone = Date.now();
+            }, true);
+            svg.addEventListener("click", (e) => {
+                // the click that follows a tap already handled on pointerup
+                if (Date.now() - tapDone < 800) { tapDone = 0; e.stopImmediatePropagation(); return; }
+                if (tapPart(e)) e.stopImmediatePropagation();
+                else if (fig.classList.contains("is-picking") && !fig.classList.contains("is-drawing")) e.stopImmediatePropagation();
             }, true);
             svg.addEventListener("keydown", (e) => {
                 if (e.key !== "Enter" && e.key !== " ") return;

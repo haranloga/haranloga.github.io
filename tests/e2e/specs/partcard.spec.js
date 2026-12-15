@@ -224,8 +224,7 @@ test("diagram part card: bigger, resize, phone sheet drag, turning the screen, s
         const now = await rectOf(page);
         await drag(page, card.locator(".qd-ps__head"), 0, now.h - 60, "touch");
         await expect(card).toHaveCount(0);
-        // Chrome makes no click from a tap that lands within a moment of a drag: a person's next tap comes later than that
-        await page.waitForTimeout(700);
+        // At once: Chrome makes no click from a tap right after the drag, so the page opens parts on the tap's pointerup too
         await openCard(page, touch);
     }
 
@@ -277,8 +276,8 @@ test("diagram part card: bigger, resize, phone sheet drag, turning the screen, s
     await expect(dockBtn).toHaveAttribute("aria-pressed", "true");
     await shots(page, testInfo, "partcard-docked");
     // A tap on the page leaves it open
-    const h1 = await page.locator("h1").first().boundingBox();
-    if (touch) await page.touchscreen.tap(h1.x + 10, h1.y + h1.height / 2); else await page.mouse.click(h1.x + 10, h1.y + h1.height / 2);
+    const out = { x: 6, y: Math.round(d.dock === "r" ? d.ih / 2 : (d.ih - d.h) / 2) };
+    if (touch) await page.touchscreen.tap(out.x, out.y); else await page.mouse.click(out.x, out.y);
     await page.waitForTimeout(300);
     await expect(card).toHaveCount(1);
     // Its edge resizes it, by each kind of pointer, within limits

@@ -642,7 +642,7 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 
 /* A part's card (qbank.js partSheet): a small window beside its part, placed by JS (position, data-side for the tip),
    over the page or the full-screen diagram; under 600px wide a sheet from the bottom (qd-pop--sheet) */
-.qd-ps { position: fixed; left: 8px; top: 8px; z-index: 1000; display: flex; flex-direction: column; width: min(440px, calc(100vw - 16px)); max-height: min(78vh, 78dvh, 680px); border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.08); animation: qd-pop-in var(--dur-2, 0.18s) var(--ease-spring, ease); }
+.qd-ps { box-sizing: border-box; position: fixed; left: 8px; top: 8px; z-index: 1000; display: flex; flex-direction: column; width: min(440px, calc(100vw - 16px)); max-height: min(78vh, 78dvh, 680px); border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.08); animation: qd-pop-in var(--dur-2, 0.18s) var(--ease-spring, ease); }
 [data-theme="dark"] .qd-ps { box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6); }
 @keyframes qd-pop-in { from { transform: scale(0.97); opacity: 0; } }
 @keyframes qd-ps-up { from { transform: translateY(24px); opacity: 0; } }
@@ -665,6 +665,26 @@ svg .qd-picked { filter: drop-shadow(0 0 4px var(--accent)) drop-shadow(0 0 1.5p
 .qd-ps__t { margin: 0.15rem 0 0; font-size: 1.05rem; line-height: 1.35; overflow-wrap: anywhere; }
 .qd-ps__x { flex: none; width: var(--tap, 44px); height: var(--tap, 44px); margin: -0.4rem -0.5rem 0 0; border: 0; border-radius: 50%; background: transparent; font-size: 1.6rem; line-height: 1; color: var(--fg-muted); cursor: pointer; }
 .qd-ps__x:hover { background: var(--bg-elev); color: var(--fg); }
+/* Bigger card button beside the close button, and the corner resize handle (not on the phone's sheet, which is dragged by its top bar) */
+.qd-ps__max { flex: none; display: inline-grid; place-items: center; width: var(--tap, 44px); height: var(--tap, 44px); margin: -0.4rem -0.3rem 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg-muted); cursor: pointer; }
+.qd-ps__max:hover { background: var(--bg-elev); color: var(--fg); }
+.qd-ps__maxi { position: relative; width: 15px; height: 15px; border: 2px solid currentColor; border-radius: 3px; }
+.qd-ps__maxi::after { content: ""; position: absolute; right: -6px; top: -6px; width: 7px; height: 7px; border-top: 2px solid currentColor; border-right: 2px solid currentColor; }
+.qd-ps__max[aria-pressed="true"] .qd-ps__maxi { width: 11px; height: 11px; }
+.qd-ps__max[aria-pressed="true"] .qd-ps__maxi::after { right: auto; top: auto; left: -7px; bottom: -7px; border: 0; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; }
+.qd-ps__rs { position: absolute; right: 0; bottom: 0; z-index: 2; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 0 0 14px 0; background: transparent; cursor: nwse-resize; touch-action: none; }
+.qd-ps__rs::after { content: ""; position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; background: linear-gradient(135deg, transparent 0 45%, var(--fg-subtle) 45% 53%, transparent 53% 66%, var(--fg-subtle) 66% 74%, transparent 74%); }
+.qd-ps__rs:hover::after, .qd-ps__rs:focus-visible::after { background: linear-gradient(135deg, transparent 0 45%, var(--accent) 45% 53%, transparent 53% 66%, var(--accent) 66% 74%, transparent 74%); }
+.qd-ps.qd-pop--sheet .qd-ps__rs, .qd-ps--big .qd-ps__rs { display: none; }
+.qd-ps:not(.qd-pop--sheet):not(.qd-ps--big) .qd-ps__foot { padding-right: 2.4rem; }
+.qd-ps--big .qd-ps__head { cursor: default !important; }
+.qd-ps--big .qd-pop__tip { display: none; }
+.qd-ps.qd-pop--sheet .qd-ps__grip, .qd-ps.qd-pop--sheet .qd-ps__head { touch-action: none; cursor: ns-resize; }
+.qd-ps.qd-pop--sheet .qd-ps__grip { width: 56px; height: 6px; margin: 0 auto; border: 9px solid transparent; border-width: 9px 0; background-clip: padding-box; box-sizing: content-box; }
+@media (pointer: coarse) { .qd-ps__rs { width: 40px; height: 40px; } .qd-ps:not(.qd-pop--sheet):not(.qd-ps--big) .qd-ps__foot { padding-right: 2.9rem; } }
+/* Tablets in portrait and up: a wider card to start with (the 900 px rule below adds bigger text for a mouse) */
+@media (min-width: 700px) { .qd-ps:not(.qd-pop--sheet) { width: min(560px, calc(100vw - 16px)); max-height: min(84vh, 84dvh, 860px); } }
+@media (min-width: 900px) { .qd-ps:not(.qd-pop--sheet) { width: min(620px, calc(100vw - 16px)); max-height: min(86vh, 86dvh, 860px); } }
 .qd-ps__body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0.6rem 0.9rem 1rem; }
 .qd-ps__h { margin: 0.9rem 0 0.45rem; font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-muted); }
 .qd-ps__chips { display: flex; flex-wrap: wrap; gap: 0.45rem; }

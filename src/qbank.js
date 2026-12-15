@@ -2248,6 +2248,13 @@
             mark(true);
             const title = ((fig.querySelector(".qd-cap span") || {}).textContent || "Diagram").trim();
             let editing = "", colour = 3, writing = false, draft = "", moved = null, side = "";
+            // Size: the usual card, one you resized (kept on this device for the next card), or Bigger (nearly the whole screen)
+            const SZ = "qd-ps-size";
+            let size = null, big = false, sheetH = 0, sdr = null;
+            try { const v = JSON.parse(localStorage.getItem(SZ) || "null"); if (v && typeof v === "object") { if (v.w > 0 && v.h > 0) size = { w: +v.w, h: +v.h }; if (v.sh > 0) sheetH = +v.sh; } } catch (e) { /* none */ }
+            // Bigger lasts while the card is open; a phone sheet reopens no taller than most of the screen, so the part still shows above it
+            { const vh0 = window.visualViewport ? window.visualViewport.height : window.innerHeight; if (sheetH) sheetH = Math.min(sheetH, Math.round(vh0 * 0.75)); }
+            const saveSize = () => { try { localStorage.setItem(SZ, JSON.stringify({ w: size ? Math.round(size.w) : 0, h: size ? Math.round(size.h) : 0, sh: Math.round(sheetH) })); } catch (e) { /* full */ } };
             const kind = pt === WHOLE ? "Diagram" : pt ? partKind(pt) : "";
             const what = pt === WHOLE ? "diagram" : (kind || "part").toLowerCase();
             // The part's chat, read when the card opens and again whenever the page's chats change
@@ -2266,8 +2273,11 @@
                 h("div", { class: "qd-ps__tt" },
                     h("p", { class: "qd-ps__k", text: pt ? kind + " · " + title : "All comments · " + title }),
                     h("h2", { class: "qd-ps__t", text: pt === WHOLE ? "The whole diagram" : pt ? partName(pt) : "Comments on this diagram" })),
+                h("button", { type: "button", class: "qd-ps__max", "aria-pressed": "false", "aria-label": "Make the card bigger", title: "Bigger card (F)", onclick: () => setBig(!big) }, h("span", { class: "qd-ps__maxi", "aria-hidden": "true" })),
                 h("button", { type: "button", class: "qd-ps__x", "aria-label": "Close", title: "Close (Esc)", onclick: () => close() }, "×"));
-            add(box, [tip, h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, tabs, body, foot]);
+            // The corner handle: drag to make the card wider and taller (arrow keys too, a double tap goes back to the usual size)
+            const rs = h("button", { type: "button", class: "qd-ps__rs", "aria-label": "Resize the card", title: "Drag to resize. Double tap: usual size" });
+            add(box, [tip, h("div", { class: "qd-ps__grip", "aria-hidden": "true" }), head, tabs, body, foot, rs]);
             // the click that follows the tap which opened the card can land on it (the card may open where the finger was): ignored
             const born = Date.now(), up0 = lastUp;
             box.addEventListener("click", (e) => { if (Date.now() - born < 700 && born - up0.t < 1000 && Math.hypot(e.clientX - up0.x, e.clientY - up0.y) < 14) { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -2426,14 +2436,28 @@
                 const vw = de.clientWidth, vh = vv ? vv.height : window.innerHeight, vt = vv ? vv.offsetTop : 0;
                 const narrow = vw < 600;
                 box.classList.toggle("qd-pop--sheet", narrow);
-                if (narrow) { box.style.left = ""; box.style.top = ""; box.style.bottom = Math.max(0, window.innerHeight - vh - vt) + "px"; tip.hidden = true; return; } // above the keyboard
+                box.classList.toggle("qd-ps--big", big);
+                const mx = box.querySelector(".qd-ps__max");
+                if (mx) { mx.setAttribute("aria-pressed", String(big)); mx.setAttribute("aria-label", big ? "Usual card size" : "Make the card bigger"); mx.title = big ? "Usual size (F)" : "Bigger card (F)"; }
+                if (narrow) {
+                    // the phone's sheet: Bigger fills the screen, a dragged height stays, else its usual height
+                    box.style.width = ""; box.style.left = ""; box.style.top = "";
+                    if (!sdr) box.style.height = big ? Math.round(vh - 8) + "px" : sheetH ? Math.round(Math.max(180, Math.min(vh - 8, sheetH))) + "px" : "";
+                    box.style.maxHeight = box.style.height ? "none" : "";
+                    box.style.bottom = Math.max(0, window.innerHeight - vh - vt) + "px"; tip.hidden = true; return; // above the keyboard
+                }
                 box.style.bottom = "";
                 const L = 8, T = 8 + vt, R = vw - 8, B = vt + vh - 8;
+                if (big) { box.style.width = Math.round(Math.min(1100, R - L)) + "px"; box.style.height = Math.round(B - T) + "px"; }
+                else if (size) { box.style.width = Math.round(Math.max(300, Math.min(size.w, R - L))) + "px"; box.style.height = Math.round(Math.max(220, Math.min(size.h, B - T))) + "px"; }
+                else { box.style.width = ""; box.style.height = ""; }
+                box.style.maxHeight = box.style.height ? "none" : "";
                 const w = box.offsetWidth, hh = Math.min(box.offsetHeight, B - T);
                 const clampX = (x) => Math.max(L, Math.min(R - w, x)), clampY = (y) => Math.max(T, Math.min(B - hh, y));
                 let x, y;
                 side = "";
-                if (moved) { x = clampX(moved.x); y = clampY(moved.y); }
+                if (big) { x = clampX((vw - w) / 2); y = T; }
+                else if (moved) { x = clampX(moved.x); y = clampY(moved.y); }
                 else {
                     const r = anchorRect() || { left: vw / 2, right: vw / 2, top: vh / 3, bottom: vh / 3, width: 0, height: 0 };
                     const g = 14, cy = r.top + r.height / 2, cx = r.left + r.width / 2;
@@ -2481,7 +2505,7 @@
             // Drag the card by its top bar to move it off something you want to see
             let drag = null;
             head.addEventListener("pointerdown", (e) => {
-                if (e.target.closest("button") || box.classList.contains("qd-pop--sheet") || (e.pointerType === "mouse" && e.button !== 0)) return;
+                if (e.target.closest("button") || big || box.classList.contains("qd-pop--sheet") || (e.pointerType === "mouse" && e.button !== 0)) return;
                 const r = box.getBoundingClientRect();
                 drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
                 try { head.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
@@ -2491,9 +2515,87 @@
             const dragEnd = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
             head.addEventListener("pointerup", dragEnd);
             head.addEventListener("pointercancel", dragEnd);
+            function setBig(on) {
+                big = !!on;
+                if (!big && box.classList.contains("qd-pop--sheet")) sheetH = 0;
+                saveSize(); place(); reveal();
+            }
+            // Resize from the corner; the card's top left stays where it is
+            let rsz = null, rsTap = 0;
+            rs.addEventListener("pointerdown", (e) => {
+                if (e.pointerType === "mouse" && e.button !== 0) return;
+                const r = box.getBoundingClientRect();
+                if (big) { big = false; moved = { x: r.left, y: r.top }; }
+                else moved = { x: r.left, y: r.top };
+                rsz = { id: e.pointerId, x: e.clientX, y: e.clientY, w: r.width, h: r.height };
+                try { rs.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+                e.preventDefault();
+            });
+            rs.addEventListener("pointermove", (e) => {
+                if (!rsz || e.pointerId !== rsz.id) return;
+                size = { w: rsz.w + e.clientX - rsz.x, h: rsz.h + e.clientY - rsz.y };
+                place();
+            });
+            const rsEnd = (e) => {
+                if (!rsz || e.pointerId !== rsz.id) return;
+                const still = Math.abs(e.clientX - rsz.x) < 4 && Math.abs(e.clientY - rsz.y) < 4;
+                rsz = null;
+                // keep the size the card really has (the screen's edges and the smallest size limit it)
+                if (size && !big) size = { w: box.offsetWidth, h: box.offsetHeight };
+                if (still) {
+                    const now = Date.now();
+                    if (now - rsTap < 400) { size = null; big = false; rsTap = 0; place(); toast("Usual card size"); }
+                    else rsTap = now;
+                }
+                saveSize();
+            };
+            rs.addEventListener("pointerup", rsEnd);
+            rs.addEventListener("pointercancel", rsEnd);
+            rs.addEventListener("keydown", (e) => {
+                const k = { ArrowRight: [40, 0], ArrowLeft: [-40, 0], ArrowDown: [0, 40], ArrowUp: [0, -40] }[e.key];
+                if (!k) return;
+                e.preventDefault();
+                const r = box.getBoundingClientRect();
+                big = false; moved = { x: r.left, y: r.top };
+                size = { w: r.width + k[0], h: r.height + k[1] };
+                place(); size = { w: box.offsetWidth, h: box.offsetHeight }; saveSize();
+            });
+            // On a phone, drag the sheet's top bar up for more room or down for less (well down closes it)
+            const sheetDown = (e) => {
+                if (!box.classList.contains("qd-pop--sheet") || (e.target.closest && e.target.closest("button"))) return;
+                sdr = { id: e.pointerId, y: e.clientY, h: box.getBoundingClientRect().height, el: e.currentTarget };
+                try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+            };
+            const sheetMove = (e) => {
+                if (!sdr || e.pointerId !== sdr.id) return;
+                const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+                big = false;
+                sheetH = Math.max(120, Math.min(vh - 8, sdr.h - (e.clientY - sdr.y)));
+                box.style.height = Math.round(sheetH) + "px"; box.style.maxHeight = "none";
+                e.preventDefault();
+            };
+            const sheetUp = (e) => {
+                if (!sdr || e.pointerId !== sdr.id) return;
+                const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight, moved2 = Math.abs(e.clientY - sdr.y) > 6;
+                sdr = null;
+                if (!moved2) return;
+                if (sheetH < 180) { sheetH = 0; saveSize(); close(); return; }
+                if (sheetH > vh * 0.9) { big = true; sheetH = 0; }
+                saveSize(); place(); reveal();
+            };
+            box.querySelectorAll(".qd-ps__grip, .qd-ps__head").forEach((el) => {
+                el.addEventListener("pointerdown", sheetDown);
+                el.addEventListener("pointermove", sheetMove);
+                el.addEventListener("pointerup", sheetUp);
+                el.addEventListener("pointercancel", sheetUp);
+            });
             const off = ink.onChange(() => { if (!editing) draw(); });
             window.addEventListener("qd-chat", onChat);
-            const onKey = (e) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ai-card:not([hidden])")) { e.preventDefault(); close(); } };
+            const onKey = (e) => {
+                if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ai-card:not([hidden])")) { e.preventDefault(); close(); return; }
+                const t = e.target;
+                if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey && box.contains(t) && !(t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable))) { e.preventDefault(); setBig(!big); }
+            };
             // A tap on the page outside the card and the diagram closes it, unless something is being written in it
             const onDown = (e) => {
                 const t = e.target;

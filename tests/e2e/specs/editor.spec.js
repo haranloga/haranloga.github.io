@@ -5,18 +5,23 @@ const { watchErrors, unlock, expectFits, shots } = require("./helpers");
 // the app's own dialogs, and Undo after deleting a solution
 const PRACTICE = "/locked/questions/#c=main/0e2e000003";
 
+test.describe.configure({ retries: 0 });
+
 async function openEditor(page) {
     const errs = [];
-    page.on("pageerror", (e) => errs.push(String((e && e.stack) || e).slice(0, 400)));
+    page.on("pageerror", (e) => errs.push(String((e && e.stack) || e).slice(0, 600)));
+    page.on("console", (m) => { if (m.type() === "error") errs.push("console: " + m.text().slice(0, 400)); });
+    const why = async (what) => {
+        const st = await page.evaluate(() => ({ hash: location.hash, pr: !!document.querySelector(".qb-pr"), bar: !!document.querySelector(".nc-pbar"), btns: document.querySelectorAll(".ce-open").length, ce: !!document.querySelector(".ce"), ceHidden: (document.querySelector(".ce") || {}).hidden, ed: ((document.querySelector(".ce-ed") || {}).innerHTML || "").slice(0, 300), cm: typeof window.CM, on: document.documentElement.className, note: [...document.querySelectorAll(".qb-note")].map((x) => x.textContent).join(" | ") })).catch((e) => String(e));
+        const msg = what + ": " + JSON.stringify(st) + " errors: " + JSON.stringify(errs);
+        console.log("EDITOR-DIAG " + msg);
+        return new Error(msg);
+    };
     await unlock(page, PRACTICE);
     const btn = page.locator(".ce-open").first();
-    try { await expect(btn).toBeVisible({ timeout: 20000 }); }
-    catch (e) {
-        const st = await page.evaluate(() => ({ hash: location.hash, pr: !!document.querySelector(".qb-pr"), bar: !!document.querySelector(".nc-pbar"), btns: document.querySelectorAll(".ce-open").length, note: [...document.querySelectorAll(".qb-note")].map((x) => x.textContent).join(" | "), h1: (document.querySelector("[data-locked-content] h1") || {}).textContent }));
-        throw new Error("No Code editor button: " + JSON.stringify(st) + " errors: " + JSON.stringify(errs));
-    }
+    try { await expect(btn).toBeVisible({ timeout: 20000 }); } catch (e) { throw await why("No Code editor button"); }
     await btn.click();
-    await expect(page.locator(".ce .cm-editor")).toBeVisible({ timeout: 20000 });
+    try { await expect(page.locator(".ce .cm-editor")).toBeVisible({ timeout: 20000 }); } catch (e) { throw await why("Editor did not open"); }
 }
 const ed = (page, fn, arg) => page.evaluate(([f, a]) => { const api = window.__code.now(); return new Function("api", "a", "return (" + f + ")(api, a)")(api, a); }, [fn.toString(), arg]);
 const setCode = (page, code) => ed(page, (api, c) => { const v = api.view; v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: c }, userEvent: "input.type" }); }, code);

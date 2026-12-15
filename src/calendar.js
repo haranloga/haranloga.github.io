@@ -74,7 +74,7 @@
         sec.setAttribute("aria-label", "Calendar");
         sec.innerHTML = `<div class="cal-bar">
 <div class="cal-bar__top"><button type="button" class="cal-ib cal-back" data-a="close" aria-label="Back to the library" title="Back to the library">${I.back}</button><button type="button" class="cal-title" data-a="jump" title="Go to a date"><span class="cal-title__t"></span><span class="cal-title__c" aria-hidden="true">&#9662;</span></button><input class="cal-jump" type="date" tabindex="-1" aria-hidden="true"><div class="cal-nav"><button type="button" class="cal-ib" data-a="prev" aria-label="Previous">${I.prev}</button><button type="button" class="cal-today" data-a="today">Today</button><button type="button" class="cal-ib" data-a="next" aria-label="Next">${I.next}</button></div></div>
-<div class="cal-bar__row"><div class="cal-seg" role="tablist" aria-label="View">${VIEWS.map(([v, n]) => `<button type="button" role="tab" data-v="${v}" aria-selected="false">${n}</button>`).join("")}</div><div class="cal-chips"></div><div class="cal-tools"><button type="button" class="cal-ib" data-a="search" aria-label="Search the calendar" title="Search the calendar">${I.find}</button><button type="button" class="cal-ib" data-a="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">${I.more}</button><div class="cal-menu" role="menu" hidden><button type="button" role="menuitem" data-a="png">Save as picture</button><button type="button" role="menuitem" data-a="pdf">Save as PDF</button><button type="button" role="menuitem" data-a="erase">Erase all drawing here</button><button type="button" role="menuitem" data-a="pick">Go to a date</button></div></div></div>
+<div class="cal-bar__row"><div class="cal-seg" role="tablist" aria-label="View">${VIEWS.map(([v, n]) => `<button type="button" role="tab" data-v="${v}" aria-selected="false">${n}</button>`).join("")}</div><div class="cal-chips"></div><div class="cal-tools"><button type="button" class="cal-pen" data-a="pen" aria-pressed="false" title="Write and draw on this page">${I.pen}<span>Pen</span></button><button type="button" class="cal-ib" data-a="search" aria-label="Search the calendar" title="Search the calendar">${I.find}</button><button type="button" class="cal-ib" data-a="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">${I.more}</button><div class="cal-menu" role="menu" hidden><button type="button" role="menuitem" data-a="png">Save as picture</button><button type="button" role="menuitem" data-a="pdf">Save as PDF</button><button type="button" role="menuitem" data-a="erase">Erase all drawing here</button><button type="button" role="menuitem" data-a="pick">Go to a date</button></div></div></div>
 </div><div class="cal-body"></div>`;
         host.hidden = true;
         host.after(sec);
@@ -100,8 +100,21 @@
         // A colour tap must not take the focus or the selection away from the note
         sec.addEventListener("pointerdown", (e) => { if (e.target.closest(".cal-hxbar button")) e.preventDefault(); });
         sec.addEventListener("mousedown", (e) => { if (e.target.closest(".cal-hxbar button")) e.preventDefault(); });
-        const un = St().watch((k) => { clearTimeout(S && S.wT); if (S) S.wT = setTimeout(() => { if (S && !busyTyping()) draw(true); }, 350); });
+        // Changes made here (the note being saved, the pen's own strokes, what you did) never rebuild the page: the pen keeps
+        // its own sheet up to date, and a rebuild in the middle of writing took the pen away. Only a change from another tab
+        // or device, or study counts from another page, draws the view again.
+        const un = St().watch((k, remote) => {
+            if (!S) return;
+            if (k.startsWith("ink:/locked/calendar/") && k === "ink:" + S.path) return;
+            if (!remote && (k.startsWith("cal:") || k.startsWith("ink:/locked/calendar/"))) return;
+            if (!remote && k.startsWith("calact:")) { clearTimeout(S.sT); S.sT = setTimeout(() => { if (S) { S.acts = new Map(); draw(true); } }, 1500); return; }
+            clearTimeout(S.wT); S.wT = setTimeout(() => { if (S && !busyTyping()) draw(true); }, 350);
+        });
         if (un) S.offs.push(un);
+        // The pen's own Done button (and its keys) turn it off too: keep the bar's Pen button in step
+        const mo = new MutationObserver((l) => { if (l.some((r) => r.target.classList && r.target.classList.contains("ink-fab"))) penSync(); });
+        mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
+        S.offs.push(() => mo.disconnect());
         S.offs.push(St().onLock(() => close(false)));
         aiReady();
         tick();
@@ -128,7 +141,7 @@
         const s = S;
         S = null;
         saveNow(s);
-        clearTimeout(s.tickT); clearTimeout(s.wT); clearTimeout(s.fitT);
+        clearTimeout(s.tickT); clearTimeout(s.wT); clearTimeout(s.sT); clearTimeout(s.fitT);
         if (s.ink) s.ink.cleanup();
         s.offs.forEach((f) => { try { f(); } catch (e) { /* already gone */ } });
         document.removeEventListener("keydown", onKey);
@@ -177,6 +190,15 @@
     function onVis() { if (S && document.visibilityState === "visible" && S.day !== ymd(today())) { S.day = ymd(today()); draw(true); tick(); } }
     const busyTyping = () => { const a = document.activeElement; return !!(a && S && S.sec.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "date"); };
     const penOn = () => !!(S && S.ink && S.ink.isOn());
+    // The Pen button in the calendar's own bar shows whether the pen is on (the pen's floating button is hidden here)
+    function penSync() {
+        const b = S && S.sec.querySelector(".cal-pen");
+        if (!b) return;
+        const on = penOn();
+        b.setAttribute("aria-pressed", String(on));
+        b.querySelector("span").textContent = on ? "Pen on" : "Pen";
+        b.disabled = !S.ink;
+    }
 
     function onKey(e) {
         if (!S || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -268,22 +290,24 @@
         const path = St().path(v, keyOf(v, d));
         const sameView = keep && S.ink && S.path === path;
         // Typing in the day's note: only the parts around it are drawn again
-        if (sameView && busyTyping()) { refreshSide(); return; }
+        // Typing in the day's note, or writing with the pen: only the parts around them are drawn again
+        if (sameView && (busyTyping() || penOn())) { refreshSide(); return; }
         const body = S.body;
         const was = penOn() || S.penOn;
-        if (!sameView && S.ink) { S.ink.cleanup(); S.ink = null; }
+        // The sheet is made anew below, so the pen is too (a pen left on the old sheet hid its own button)
+        if (S.ink) { S.ink.cleanup(); S.ink = null; }
         body.innerHTML = v === "y" ? yearHtml() : v === "m" ? monthHtml() : v === "w" ? weekHtml() : dayHtml();
         S.path = path;
         refreshSide();
         if (v === "d") noteSetup();
         fit();
         const sheet = body.querySelector(".cal-sheet");
-        if (sameView && S.ink) { S.ink.layout(); }
-        else if (sheet && window.__ink) {
+        if (sheet && window.__ink) {
             S.ink = window.__ink(sheet, { path, scratch: true, unit: UNIT });
             if (S.ink && was) S.ink.setOn(true);
         }
         S.penOn = false;
+        penSync();
         keepCounts();
     }
     function weekTitle(a) {
@@ -417,6 +441,7 @@
         else if (a === "jump" || a === "pick") jump();
         else if (a === "menu") menu(b.getAttribute("aria-expanded") !== "true");
         else if (a === "search") search();
+        else if (a === "pen") { if (S.ink) { S.ink.setOn(!S.ink.isOn()); penSync(); } }
         else if (a === "png") picture("png");
         else if (a === "pdf") picture("pdf");
         else if (a === "erase") { if (S.ink && S.ink.count()) S.ink.clear(); else toast("Nothing is drawn on this page."); }

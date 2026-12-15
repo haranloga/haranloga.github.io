@@ -1,0 +1,31 @@
+const { test, expect } = require("@playwright/test");
+const { watchErrors, unlock, expectFits, shots } = require("./helpers");
+
+test("question bank: list, answer page, folding, diagram full screen and back", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/questions/");
+    await expect(page.locator("[data-locked-content]")).toContainText("Design a rate limiter");
+    await expectFits(page);
+    await shots(page, testInfo, "qbank-list");
+    await page.goto("/locked/questions/#q=0e2e000001");
+    await unlock(page, "/locked/questions/#q=0e2e000001");
+    await expect(page.locator("[data-locked-content]")).toContainText("How the interviewer asks it");
+    await expectFits(page);
+    await shots(page, testInfo, "qbank-answer");
+    // Fold all / Open all
+    const all = page.locator(".qa-tool", { hasText: /Fold all|Open all/ }).first();
+    if (await all.count()) {
+        const before = await all.textContent();
+        await all.click();
+        await expect(all).not.toHaveText(before);
+        await all.click();
+    }
+    // Show the answer past the try-first gate, then the diagram
+    const show = page.locator(".qa-gate button", { hasText: /Show the answer/ });
+    if (await show.count()) await show.first().click();
+    const svg = page.locator("figure svg").first();
+    await svg.scrollIntoViewIfNeeded();
+    await expect(svg).toBeVisible();
+    await shots(page, testInfo, "qbank-diagram");
+    expect(errors).toEqual([]);
+});

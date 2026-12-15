@@ -1,0 +1,66 @@
+name: Browser tests
+
+# Opens a TEST library (tests/e2e/build-test-site.cjs: the fixtures in tests/e2e/fixtures, locked with a test
+# password, in a scratch copy of the site) in Chromium at desktop, Galaxy Tab S8+ portrait and landscape, and
+# Galaxy S24 Ultra sizes, and checks unlocking, the library, notebooks, books, flashcards, the pen, search and the
+# question bank, in light and dark. Runs on every push to a branch, and before every deploy (deploy.yml calls it),
+# so a change that breaks the study app never goes live. Screenshots of every checked screen are kept as an artifact.
+
+on:
+  push:
+    branches-ignore:
+      - main
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'Browser tests' }}
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install blargh
+        run: npm install -g @mariozechner/blargh@$(sed -n 's/.*@mariozechner\/blargh@\([0-9.]*\).*/\1/p' .github/workflows/deploy.yml)
+
+      # Kept outside the repository: the site itself has no dependencies
+      - name: Install Playwright
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install --no-audit --no-fund @playwright/test@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Build the test site
+        run: node tests/e2e/build-test-site.cjs /tmp/site-test
+
+      - name: Run the browser tests
+        env:
+          CI: "1"
+          NODE_PATH: /tmp/pw/node_modules
+          SITE: /tmp/site-test/html
+          RESULTS: ${{ runner.temp }}/pw-results
+          REPORT: ${{ runner.temp }}/pw-report
+        run: /tmp/pw/node_modules/.bin/playwright test -c tests/e2e/playwright.config.cjs
+
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-tests
+          path: |
+            ${{ runner.temp }}/pw-results
+            ${{ runner.temp }}/pw-report
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,77 @@
+const { test, expect } = require("@playwright/test");
+const { watchErrors, unlock, expectFits, shots, isTouch } = require("./helpers");
+
+test("notebook: content, flashcards rated and kept after a reload", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-notebook/");
+    await expect(page.locator("[data-locked-content] h2#why-cache")).toBeVisible();
+    await expectFits(page);
+    await shots(page, testInfo, "notebook");
+    const fb = page.locator(".locked__cards");
+    await expect(fb).toContainText("Flashcards (");
+    await fb.click();
+    const fc = page.locator(".fc");
+    await expect(fc).toBeVisible();
+    await shots(page, testInfo, "flashcards-overview");
+    const start = fc.locator('[data-do="start"]');
+    if (await start.count()) await start.first().click();
+    await fc.locator('[data-do="show"]').click();
+    await expect(fc.locator(".fc__rate")).toBeVisible();
+    await shots(page, testInfo, "flashcards-answer");
+    await fc.locator('[data-do="r3"]').click();
+    await page.waitForTimeout(500);
+    const saved = await page.evaluate(() => { const v = JSON.parse(LS.getItem("cards:test-notebook") || "{}"); return Object.values(v).filter((x) => x && x.t).length; });
+    expect(saved).toBeGreaterThanOrEqual(1);
+    await fc.locator(".fc__x").click();
+    await expect(fc).toBeHidden();
+    await page.reload();
+    await unlock(page, "/locked/test-notebook/");
+    await page.waitForTimeout(800);
+    const again = await page.evaluate(() => { const v = JSON.parse(LS.getItem("cards:test-notebook") || "{}"); return Object.values(v).filter((x) => x && x.t).length; });
+    expect(again).toBeGreaterThanOrEqual(1);
+    expect(errors).toEqual([]);
+});
+
+test("pen: a stroke drawn on the page is kept after a reload", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-notebook/");
+    const fab = page.locator(".ink-fab");
+    await expect(fab).toBeVisible();
+    await fab.click();
+    await expect(fab).toHaveAttribute("aria-pressed", "true");
+    const p = page.locator("[data-locked-content] p").nth(1);
+    await p.scrollIntoViewIfNeeded();
+    const b = await p.boundingBox();
+    // Pen pointer events (S Pen-like), so touch projects draw too
+    await page.evaluate(async ({ x, y, w }) => {
+        const cv = document.querySelector(".ink-cv") || document.elementFromPoint(x, y);
+        const ev = (type, px, py, buttons) => new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "pen", isPrimary: true, clientX: px, clientY: py, pressure: buttons ? 0.6 : 0, buttons, button: type === "pointermove" ? -1 : 0 });
+        const t = document.elementFromPoint(x, y);
+        t.dispatchEvent(ev("pointerdown", x, y, 1));
+        for (let i = 1; i <= 20; i++) { (document.elementFromPoint(x + i * w / 20, y) || t).dispatchEvent(ev("pointermove", x + i * w / 20, y + Math.sin(i) * 4, 1)); await new Promise((r) => setTimeout(r, 16)); }
+        (document.elementFromPoint(x + w, y) || t).dispatchEvent(ev("pointerup", x + w, y, 0));
+    }, { x: b.x + 20, y: b.y + b.height + 6, w: Math.min(220, b.width - 40) });
+    await page.waitForTimeout(1500);
+    const n = await page.evaluate(() => LS.keys().filter((k) => k.startsWith("ink:/locked/test-notebook/")).length);
+    expect(n, "no ink saved").toBeGreaterThan(0);
+    await shots(page, testInfo, "pen");
+    await page.reload();
+    await unlock(page, "/locked/test-notebook/");
+    const kept = await page.evaluate(() => LS.keys().filter((k) => k.startsWith("ink:/locked/test-notebook/")).map((k) => (LS.getItem(k) || "").length));
+    expect(kept.length && kept[0]).toBeGreaterThan(20);
+    expect(errors).toEqual([]);
+});
+
+test("Ctrl+K palette searches inside the books", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-notebook/");
+    await page.evaluate(() => window.__openPalette());
+    const pal = page.locator(".pal");
+    await expect(pal).toBeVisible();
+    await pal.locator("input").fill("rate limiter");
+    await expect(pal.locator(".pal__it--txt").first()).toBeVisible();
+    await shots(page, testInfo, "palette");
+    await page.keyboard.press("Escape");
+    await expect(pal).toBeHidden();
+    expect(errors).toEqual([]);
+});

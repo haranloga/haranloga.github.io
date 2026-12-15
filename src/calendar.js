@@ -45,6 +45,9 @@
         flame: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12.6 2.2c.4 3-1.2 4.6-2.7 6.2C8.4 10 7 11.5 7 14a5 5 0 0 0 10 0c0-1.7-.7-3-1.6-4.1-.2 1.2-.8 2-1.7 2.5.4-3.4-.6-7.2-1.1-10.2Z"/></svg>',
         flag: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
         pen: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>',
+        move: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M10 15h5m-2-2 2 2-2 2"/></svg>',
+        del: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+        todo: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
         text: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5h12v2M10 5v13M7 18h6"/><path d="m15 14 2-2 4 4-2 2z"/></svg>',
     };
 
@@ -84,10 +87,19 @@
         // The library's own pen steps aside while the calendar is open (one page pen at a time), and comes back after
         const held = window.__pagePen;
         if (held) held.api.cleanup();
-        S = { sec, host, held, body: sec.querySelector(".cal-body"), v: want.v, d: want.d, ink: null, penOn: false, docs: new Map(), acts: new Map(), drawn: new Set(), study: {}, day: ymd(today()), seq: 0, saveT: 0, offs: [] };
+        const from = window.__calFrom ? window.__calFrom() : null;
+        if (from) {
+            const b = sec.querySelector(".cal-back"), nm = (St().title && St().title(from.path)) || nameOf(from.path);
+            b.classList.add("has-from");
+            b.setAttribute("aria-label", "Back to " + nm);
+            b.title = "Back to " + nm + ", where you were";
+            b.insertAdjacentHTML("beforeend", `<span class="cal-back__t">${esc(nm)}</span>`);
+        }
+        S = { sec, host, held, from, body: sec.querySelector(".cal-body"), v: want.v, d: want.d, ink: null, penOn: false, docs: new Map(), acts: new Map(), drawn: new Set(), study: {}, day: ymd(today()), seq: 0, saveT: 0, offs: [] };
         sec.addEventListener("click", onClick);
         sec.addEventListener("input", onInput);
         sec.addEventListener("change", onChange);
+        sec.addEventListener("submit", (e) => { const f = e.target.closest(".cal-tdadd"); if (!f || !S) return; e.preventDefault(); const i = f.querySelector(".cal-tdin"); const v = i.value; i.value = ""; tdAdd(v).then(() => { const n = S && S.sec.querySelector(".cal-tdin"); if (n) n.focus(); }); });
         sec.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-go]")) { e.preventDefault(); e.target.click(); } });
         document.addEventListener("keydown", onKey);
         window.addEventListener("popstate", onPop);
@@ -231,7 +243,7 @@
     const level = (k) => { const s = studyOf(k), n = s.c / 10 + s.q + s.p + actList(k).length + s.m / 20; return n <= 0 ? 0 : n < 3 ? 1 : n < 8 ? 2 : n < 16 ? 3 : 4; };
 
     async function load() {
-        const { v, d } = S, years = new Set([d.getFullYear(), today().getFullYear(), today().getFullYear() + 1]), months = new Set();
+        const { v, d } = S, years = new Set([d.getFullYear(), today().getFullYear() - 1, today().getFullYear(), today().getFullYear() + 1]), months = new Set();
         if (v === "w") { const a = monday(d); years.add(addD(a, 6).getFullYear()); months.add(ym(a)); months.add(ym(addD(a, 6))); }
         else if (v === "y") for (let i = 0; i < 12; i++) months.add(d.getFullYear() + "-" + p2(i + 1));
         else if (v === "m") { const a = monday(new Date(d.getFullYear(), d.getMonth(), 1)); months.add(ym(a)); months.add(ym(d)); months.add(ym(addD(a, 41))); years.add(a.getFullYear()); years.add(addD(a, 41).getFullYear()); }
@@ -279,6 +291,7 @@
         if (!keep) { S.docs = new Map(); S.acts = new Map(); }
         await load();
         if (!S || seq !== S.seq) return;
+        if (await carry()) { if (!S || seq !== S.seq) return; }
         const { v, d, sec } = S;
         sec.dataset.v = v;
         sec.querySelectorAll(".cal-seg [data-v]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.v === v)));
@@ -363,7 +376,8 @@
         let h = `<div class="cal-frame"><div class="cal-sheet cal-month"><div class="cal-mh">${WD_SHORT.map((w) => `<span>${esc(w)}</span>`).join("")}</div><div class="cal-mg">`;
         for (let i = 0; i < 42; i++) {
             const day = addD(start, i), k = ymd(day), r = rec(k), s = studyOf(k), lv = level(k), out = day.getMonth() !== d.getMonth();
-            const bits = [s.c ? s.c + " cards" : "", s.q ? s.q + " Q" : "", s.p ? s.p + " code" : ""].filter(Boolean).join(" · ");
+            const nt = tdLeft(r);
+            const bits = [nt ? plural(nt, "to-do") : "", s.c ? s.c + " cards" : "", s.q ? s.q + " Q" : "", s.p ? s.p + " code" : ""].filter(Boolean).join(" · ");
             const first = (r.tx || "").split("\n").find((x) => x.trim()) || "";
             h += `<button type="button" class="${dayClass(day, t, " cal-md" + (out ? " is-out" : ""))}"${tagStyle(r)} data-go="d/${k}" aria-label="${esc(fmt(day, { weekday: "long", day: "numeric", month: "long" }) + (r.tg ? ", " + TAGS[r.tg][0] : "") + (r.lb ? ", " + r.lb : ""))}"><span class="cal-md__top"><span class="cal-n">${day.getDate() === 1 && out ? esc(fmt(day, { month: "short" })) + " " : ""}${day.getDate()}</span>${S.drawn.has(St().path("d", k)) ? `<span class="cal-md__pen" title="Has a drawing">${I.pen}</span>` : ""}</span>${r.tg || r.lb ? `<span class="cal-md__tag">${esc(r.lb || TAGS[r.tg][0])}</span>` : ""}${first ? `<span class="cal-md__tx">${esc(first)}</span>` : ""}${bits ? `<span class="cal-md__st">${esc(bits)}</span>` : ""}${lv ? `<i class="cal-lv" data-l="${lv}"></i>` : ""}</button>`;
         }
@@ -374,7 +388,7 @@
         let h = `<div class="cal-frame"><div class="cal-sheet cal-week">`;
         for (let i = 0; i < 7; i++) {
             const day = addD(a, i), k = ymd(day), r = rec(k), s = studyOf(k), acts = actList(k);
-            const bits = [s.c ? plural(s.c, "card") : "", s.q ? plural(s.q, "question") : "", s.p ? plural(s.p, "problem") : "", s.m ? hm(s.m) : "", acts.filter((x) => x.k === "open").length ? plural(acts.filter((x) => x.k === "open").length, "page") : ""].filter(Boolean);
+            const bits = [tdLeft(r) ? plural(tdLeft(r), "to-do") : "", s.c ? plural(s.c, "card") : "", s.q ? plural(s.q, "question") : "", s.p ? plural(s.p, "problem") : "", s.m ? hm(s.m) : "", acts.filter((x) => x.k === "open").length ? plural(acts.filter((x) => x.k === "open").length, "page") : ""].filter(Boolean);
             const first = (r.tx || "").split("\n").find((x) => x.trim()) || "";
             h += `<div class="${dayClass(day, t, " cal-wd")}"${tagStyle(r)}><button type="button" class="cal-wd__l" data-go="d/${k}"><span class="cal-wd__w">${esc(fmt(day, { weekday: "short" }))}</span><span class="cal-n">${day.getDate()}</span>${r.tg || r.lb ? `<span class="cal-md__tag">${esc(r.lb || TAGS[r.tg][0])}</span>` : ""}</button><div class="cal-wd__r">${first ? `<span class="cal-wd__tx">${esc(first)}</span>` : ""}${bits.length ? `<span class="cal-wd__st">${esc(bits.join(" · "))}</span>` : ""}</div></div>`;
         }
@@ -389,7 +403,8 @@
 <div class="cal-dh"><span class="cal-dh__big">${d.getDate()}</span><span class="cal-dh__t"><b>${esc(fmt(d, { weekday: "long" }))}</b><span>${esc(fmt(d, { month: "long", year: "numeric" }))}</span><span class="cal-dh__when"></span></span></div>
 <div class="cal-blk"><div class="cal-tags" role="radiogroup" aria-label="Colour for this day"><button type="button" role="radio" class="cal-tg" data-tag="" aria-checked="${!r.tg}">None</button>${Object.keys(TAGS).map((t) => `<button type="button" role="radio" class="cal-tg" data-tag="${t}" style="--tg:${TAGS[t][1]}" aria-checked="${r.tg === t}">${TAGS[t][0]}</button>`).join("")}</div>
 <input class="cal-lb" type="text" maxlength="80" placeholder="${r.tg === "exam" ? "Which exam? (for the countdown)" : "Label (optional)"}" aria-label="Label for this day" value="${esc(r.lb || "")}"${r.tg || r.lb ? "" : " hidden"}></div>
-<div class="cal-blk cal-note"><label class="cal-h" for="cal-tx">Notes</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx" rows="5" placeholder="Type, or write with the S Pen in this box. Select words to highlight them." spellcheck="true">${esc(r.tx || "")}</textarea></div><div class="cal-hxbar" role="toolbar" aria-label="Highlight the selected words" hidden><span class="cal-hxbar__t">Highlight</span>${HX.map((n, i) => `<button type="button" class="cal-hxsw" data-hx="${i + 1}" aria-label="${n}" title="${n}"></button>`).join("")}<button type="button" class="cal-hxno" data-hx="0" title="Take the highlight off the selected words">Clear</button></div><div class="cal-note__row"><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status"></span></div></div>
+<div class="cal-blk cal-todo"></div>
+<div class="cal-blk cal-note"><label class="cal-h" for="cal-tx">Notes</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx" rows="5" placeholder="Type, or write with the S Pen in this box. Select words to highlight them." spellcheck="true">${esc(r.tx || "")}</textarea></div><div class="cal-hxbar" role="toolbar" aria-label="Highlight the selected words" hidden><span class="cal-hxbar__t">Highlight</span>${HX.map((n, i) => `<button type="button" class="cal-hxsw" data-hx="${i + 1}" aria-label="${n}" title="${n}"></button>`).join("")}<button type="button" class="cal-hxno" data-hx="0" title="Take the highlight off the selected words">Clear</button><button type="button" class="cal-hxtd" data-a="note-todo" title="Add the selected words to this day's to-do list">${I.todo}To-do</button></div><div class="cal-note__row"><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status"></span></div></div>
 <div class="cal-blk cal-log"></div>
 <div class="cal-blk cal-paperset"><span class="cal-h">Paper</span><div class="cal-segs">${BGS.map(([b, n]) => `<button type="button" data-bg="${b}" aria-pressed="${bg === b}">${n}</button>`).join("")}</div><div class="cal-segs"><button type="button" data-a="taller">Add space</button><button type="button" data-a="shorter"${hg > 1 ? "" : " disabled"}>Less space</button></div></div>
 </div>
@@ -407,6 +422,7 @@
         }
         const log = S.sec.querySelector(".cal-log");
         if (log) log.innerHTML = logHtml(k);
+        todoDraw();
     }
     function logHtml(k) {
         const s = studyOf(k), acts = actList(k), future = parseDay(k) > today();
@@ -425,26 +441,34 @@
     }
     function studiedOf(s, acts) {
         const by = new Map(), WHAT = { cards: (n) => plural(n, "card"), prob: () => "problem", read: () => "read", qb: (n) => plural(n, "question"), open: () => "opened" };
+        const ORDER = ["cards", "qb", "prob", "read", "open"];
         const add = (p, k, n, t, ti) => {
+            if (!WHAT[k]) return;
             const key = String(p).replace(/[?#].*$/, "");
-            const e = by.get(key) || { p, ti: "", what: [], t: 0 };
-            const w = WHAT[k](n);
-            if (!e.what.includes(w) && !(w === "opened" && e.what.includes("read")) ) e.what.push(w);
-            if (w === "read") e.what = e.what.filter((x) => x !== "opened");
+            const e = by.get(key) || { p, ti: "", ks: {}, t: 0 };
+            e.ks[k] = Math.max(e.ks[k] || 0, +n || 1);
             e.t = Math.max(e.t, t || 0);
             e.ti = e.ti || (St().title ? St().title(key) : "") || ti || "";
             by.set(key, e);
         };
         (s.w || []).forEach((x) => add(x.p, x.k, x.n, x.t));
-        acts.filter((x) => x.k === "open").forEach((x) => add(x.p, "open", x.n, x.t, x.ti));
-        return [...by.values()].map((e) => (e.ti ? e : Object.assign(e, { ti: nameOf(e.p) }))).sort((a, b) => b.t - a.t);
+        // What was pinned to this day (pages read, problems, questions) and pages opened here
+        acts.forEach((x) => add(x.p, x.k, x.n, x.t, x.ti));
+        return [...by.values()].map((e) => {
+            if (e.ks.read) delete e.ks.open;
+            e.what = ORDER.filter((k) => e.ks[k]).map((k) => WHAT[k](e.ks[k]));
+            if (!e.ti) e.ti = nameOf(e.p);
+            return e;
+        }).sort((a, b) => b.t - a.t);
     }
     const nameOf = (p) => decodeURIComponent(String(p).replace(/^\/locked\//, "").replace(/\/$/, "").replace(/#[qac]=/, " › ").replace(/\//g, " › ").replace(/-/g, " "));
 
     // ── Taps ──
     function onClick(e) {
+        if (S && e.target.matches && e.target.matches("[data-td-a='done']")) { tdAct(e.target.closest("[data-td]"), "done"); return; }
         const b = e.target.closest("button, a");
         if (!b || !S || !S.sec.contains(b)) return;
+        if (b.dataset.tdA) { tdAct(b.closest("[data-td]"), b.dataset.tdA); return; }
         if (b.dataset.go) { e.preventDefault(); const [v, k] = b.dataset.go.split("/"); const w = fromHash("#cal=" + v + "/" + k); if (w) go(w.v, w.d, "push"); return; }
         if (b.dataset.v) { go(b.dataset.v, S.d, "push"); return; }
         if (b.dataset.tag !== undefined) { setTag(b.dataset.tag); return; }
@@ -453,13 +477,22 @@
         const a = b.dataset.a;
         if (!a) return;
         if (a !== "menu") menu(false);
-        if (a === "close") close();
+        if (a === "close") {
+            // Came from a page: go back to it, at the same spot, once the note is saved
+            if (S.from && window.__calGoBack) { const s = S; Promise.resolve(saveNow(s)).then(() => { if (S === s) window.__calGoBack(); }); return; }
+            close();
+        }
         else if (a === "prev") step(-1);
         else if (a === "next") step(1);
         else if (a === "today") go(S.v, today(), "replace");
         else if (a === "jump" || a === "pick") jump();
         else if (a === "menu") menu(b.getAttribute("aria-expanded") !== "true");
         else if (a === "search") search();
+        else if (a === "note-todo") {
+            const ta = S.body.querySelector(".cal-tx"), x = ta ? ta.value.slice(Math.min(ta.selectionStart, ta.selectionEnd), Math.max(ta.selectionStart, ta.selectionEnd)) : "";
+            if (!x.trim()) toast("Select some words in your note first.");
+            else tdAdd(x).then(() => { toast("Added to the to-do list."); if (ta) ta.setSelectionRange(ta.selectionEnd, ta.selectionEnd); hxBar(); });
+        }
         else if (a === "pen") { if (S.ink) { S.ink.setOn(!S.ink.isOn()); penSync(); } }
         else if (a === "png") picture("png");
         else if (a === "pdf") picture("pdf");
@@ -489,6 +522,102 @@
         inp.onchange = () => { const d = parseDay(inp.value); if (d) go(S.v, d, "replace"); };
         try { if (inp.showPicker) { inp.showPicker(); return; } } catch (e) { /* not from this gesture */ }
         inp.focus(); inp.click();
+    }
+
+    // ── To-do list of a day: td [{id, t, x, d (done time), mv (moved to that day), del, o (the day it was first put on),
+    // p (the study page it came from)}]. Removing keeps a {id, t, del} record, so sync doesn't bring it back. Unfinished
+    // to-dos of past days move to today by themselves; a copy keeps the same root id with the day it moved to, so two
+    // devices that move the same to-do make the same copy.
+    const tdLive = (r) => (r.td || []).filter((x) => !x.del && !x.mv);
+    const tdLeft = (r) => tdLive(r).filter((x) => !x.d).length;
+    const tdNewId = () => "td-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const tdCopyId = (id, k, taken) => { const base = id.replace(/-c\d{8}(-[a-z0-9]{2})?$/, "") + "-c" + k.replace(/-/g, ""); return taken.has(base) ? base + "-" + Math.random().toString(36).slice(2, 4) : base; };
+    // Moves to-dos (from: [{k, id}]) to day `to`: marked moved where they were, added to `to`
+    async function tdMove(from, to) {
+        if (!from.length) return false;
+        const now = Date.now(), byYear = new Map(), copies = [];
+        from.forEach((f) => { const y = +f.k.slice(0, 4); if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(f); });
+        for (const [y, l] of byYear) {
+            const res = await St().update(y, (c) => {
+                l.forEach((f) => {
+                    const r = c.d[f.k], x = r && (r.td || []).find((e) => e.id === f.id);
+                    if (!x || x.del || x.mv || x.d) return;
+                    x.mv = to; x.t = now; r.t = now;
+                    copies.push({ id: x.id, x: x.x, o: x.o || f.k, p: x.p });
+                });
+                return c;
+            });
+            if (res && S) S.docs.set(y, res);
+        }
+        if (!copies.length) return false;
+        const ty = +to.slice(0, 4);
+        const res = await St().update(ty, (c) => {
+            const r = Object.assign({}, c.d[to] || {}), td = (r.td || []).slice(), taken = new Set(td.map((e) => e.id));
+            copies.forEach((e) => {
+                const id = tdCopyId(e.id, to, taken);
+                taken.add(id);
+                const q = { id, t: now, x: e.x, o: e.o };
+                if (e.p) q.p = e.p;
+                td.push(q);
+            });
+            r.td = td; r.t = now; c.d[to] = r;
+            return c;
+        });
+        if (res && S) S.docs.set(ty, res);
+        return true;
+    }
+    // Unfinished to-dos of days before today come along to today (once a day, when the calendar opens or the day turns)
+    async function carry() {
+        const t = ymd(today());
+        if (S.carried === t) return false;
+        S.carried = t;
+        const from = [];
+        S.docs.forEach((doc) => Object.keys(doc.d).forEach((k) => { if (k < t) (doc.d[k].td || []).forEach((x) => { if (!x.del && !x.mv && !x.d) from.push({ k, id: x.id }); }); }));
+        if (!from.length) return false;
+        const moved = await tdMove(from, t);
+        if (moved && S) toast(plural(from.length, "unfinished to-do") + " moved to today.");
+        return moved;
+    }
+    function todoDraw() {
+        const box = S && S.v === "d" && S.sec.querySelector(".cal-todo");
+        if (!box) return;
+        const k = ymd(S.d), r = rec(k), live = tdLive(r), open = live.filter((x) => !x.d), done = live.filter((x) => x.d);
+        const away = (r.td || []).filter((x) => !x.del && x.mv);
+        const fmtK = (dk) => { const dd = parseDay(dk); return dd ? fmt(dd, { day: "numeric", month: "short" }) : dk; };
+        const li = (x) => {
+            const meta = [];
+            if (x.o && x.o !== k) meta.push(`Carried from ${esc(fmtK(x.o))}`);
+            if (x.p) { const nm = (St().title && St().title(x.p.replace(/[?#].*$/, ""))) || nameOf(x.p); meta.push(`From <a href="${esc(x.p)}">${esc(nm)}</a>`); }
+            return `<li class="cal-td${x.d ? " is-done" : ""}" data-td="${esc(x.id)}"><label class="cal-td__c"><input type="checkbox" data-td-a="done"${x.d ? " checked" : ""}><span class="cal-td__x">${esc(x.x)}</span></label><span class="cal-td__b"><button type="button" class="cal-td__ib" data-td-a="move" aria-label="Move to another day" title="Move to another day">${I.move}</button><button type="button" class="cal-td__ib" data-td-a="del" aria-label="Delete this to-do" title="Delete">${I.del}</button></span>${meta.length ? `<small class="cal-td__m">${meta.join(" · ")}</small>` : ""}</li>`;
+        };
+        const focus = document.activeElement && box.contains(document.activeElement) && document.activeElement.matches(".cal-tdin");
+        const typed = focus ? document.activeElement.value : "";
+        box.innerHTML = `<span class="cal-h">To-do${open.length ? ` <span class="cal-act__n">${open.length}</span>` : ""}</span>${live.length ? `<ul class="cal-tdl">${open.concat(done).map(li).join("")}</ul>` : ""}<form class="cal-tdadd"><input class="cal-tdin" type="text" maxlength="500" placeholder="Add a to-do" aria-label="Add a to-do" enterkeyhint="done" autocomplete="off"><button type="submit" class="cal-tdgo" aria-label="Add">Add</button></form>${away.length ? `<p class="cal-muted cal-small">${away.length === 1 ? "1 to-do" : away.length + " to-dos"} moved to ${away.map((x) => `<button type="button" class="cal-lnk" data-go="d/${esc(x.mv)}">${esc(fmtK(x.mv))}</button>`).filter((v, i, a) => a.indexOf(v) === i).join(", ")}</p>` : ""}`;
+        if (focus) { const i = box.querySelector(".cal-tdin"); i.value = typed; i.focus(); }
+    }
+    function tdEdit(fn) {
+        return setDay((r) => { r.td = (r.td || []).map((x) => Object.assign({}, x)); fn(r.td); }).then(() => { if (S) { todoDraw(); drawChips(); } });
+    }
+    function tdAdd(text, page) {
+        const x = String(text || "").trim().replace(/\s+/g, " ").slice(0, 500);
+        if (!x) return Promise.resolve();
+        const k = ymd(S.d);
+        return tdEdit((td) => { const e = { id: tdNewId(), t: Date.now(), x, o: k }; if (page) e.p = page; td.push(e); });
+    }
+    function tdAct(li, a) {
+        const id = li.dataset.td, k = ymd(S.d);
+        if (a === "done") { const on = li.querySelector("input").checked; li.classList.toggle("is-done", on); tdEdit((td) => { const x = td.find((e) => e.id === id); if (x) { x.t = Date.now(); if (on) x.d = Date.now(); else delete x.d; } }); }
+        else if (a === "del") { tdEdit((td) => { const i = td.findIndex((e) => e.id === id); if (i >= 0) td[i] = { id, t: Date.now(), del: 1 }; }).then(() => toast("To-do deleted.")); }
+        else if (a === "move") {
+            const inp = document.createElement("input");
+            inp.type = "date"; inp.className = "cal-jump"; inp.tabIndex = -1; inp.setAttribute("aria-hidden", "true");
+            inp.value = ymd(addD(S.d < today() ? today() : S.d, 1));
+            li.appendChild(inp);
+            const done = () => { const to = inp.value; inp.remove(); if (!parseDay(to) || to === k) return; tdMove([{ k, id }], to).then((ok) => { if (!S) return; todoDraw(); drawChips(); if (ok) toast("Moved to " + fmt(parseDay(to), { weekday: "short", day: "numeric", month: "short" }) + "."); }); };
+            inp.addEventListener("change", done, { once: true });
+            inp.addEventListener("blur", () => setTimeout(() => inp.remove(), 300), { once: true });
+            try { inp.showPicker(); } catch (e) { inp.removeAttribute("aria-hidden"); inp.classList.add("is-shown"); inp.focus(); }
+        }
     }
 
     // ── Saving a day ──
@@ -528,7 +657,7 @@
         const nh = s.hx && s.hx.length && nt ? s.hx.map((x) => x.slice()) : null, hs = JSON.stringify(nh || []);
         if ((cur.tx || "") === nt && (cur.lb || "") === nl && JSON.stringify(cur.hx || []) === hs) { const sv = s.sec.querySelector(".cal-saved"); if (sv && sv.textContent) sv.textContent = "Saved"; return; }
         if (doc) { doc.d[k] = Object.assign({}, cur, { tx: nt, lb: nl, t: Date.now() }); if (nh) doc.d[k].hx = nh; else delete doc.d[k].hx; }
-        St().update(y, (c) => { const r = Object.assign({}, c.d[k] || {}); if (nt) r.tx = nt; else delete r.tx; if (nl) r.lb = nl; else delete r.lb; if (nh) r.hx = nh; else delete r.hx; r.t = Date.now(); c.d[k] = r; return c; }).then((res) => {
+        return St().update(y, (c) => { const r = Object.assign({}, c.d[k] || {}); if (nt) r.tx = nt; else delete r.tx; if (nl) r.lb = nl; else delete r.lb; if (nh) r.hx = nh; else delete r.hx; r.t = Date.now(); c.d[k] = r; return c; }).then((res) => {
             if (res) { s.docs.set(y, res); const sv = s.sec.querySelector(".cal-saved"); if (sv && S === s) { sv.textContent = "Saved"; setTimeout(() => { if (sv.textContent === "Saved") sv.textContent = ""; }, 1600); } if (S === s) drawChips(); }
         });
     }
@@ -625,7 +754,7 @@
         const items = [];
         for (const y of St().years()) {
             const doc = await St().read(y);
-            Object.keys(doc.d).forEach((k) => { const r = doc.d[k]; if (r.tx || r.lb || r.tg) items.push({ k, text: r.tx || "", lb: r.lb || "", tg: r.tg || "" }); });
+            Object.keys(doc.d).forEach((k) => { const r = doc.d[k]; const td = (r.td || []).filter((x) => !x.del && !x.mv).map((x) => x.x).join("\n"); if (r.tx || r.lb || r.tg || td) items.push({ k, text: [r.tx || "", td].filter(Boolean).join("\n"), lb: r.lb || "", tg: r.tg || "" }); });
         }
         if (!el.isConnected) return;
         items.sort((a, b) => (a.k < b.k ? 1 : -1));

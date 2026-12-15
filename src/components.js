@@ -6575,6 +6575,28 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (typeof x.lb === "string" && x.lb.trim()) r.lb = x.lb.trim().slice(0, 80);
             if (["dots", "blank", "lines", "grid"].includes(x.bg)) r.bg = x.bg;
             if (+x.hg >= 1 && +x.hg <= 12) r.hg = Math.round(+x.hg);
+            // to-dos: {id, x text, t changed, d done, mv the day it was moved to, o the day it was first written, p the page
+            // it came from}; a removed one stays as {id, t, del} so sync does not bring it back
+            if (Array.isArray(x.td)) {
+                const by = new Map();
+                x.td.slice(0, 300).forEach((e) => {
+                    if (!e || typeof e.id !== "string" || !/^[a-z0-9-]{4,60}$/.test(e.id)) return;
+                    const q = { id: e.id, t: +e.t || 0 };
+                    if (e.del) q.del = 1;
+                    else {
+                        if (typeof e.x !== "string" || !e.x.trim()) return;
+                        q.x = e.x.trim().replace(/\s+/g, " ").slice(0, 500);
+                        if (e.d) q.d = 1;
+                        if (CAL_DAY.test(e.mv)) q.mv = e.mv;
+                        if (CAL_DAY.test(e.o)) q.o = e.o;
+                        if (typeof e.p === "string" && /^\/locked\/[^\s<>"'`\\]{0,300}$/.test(e.p)) q.p = e.p;
+                    }
+                    const was = by.get(q.id);
+                    if (!was || q.t >= was.t) by.set(q.id, q);
+                });
+                const td = [...by.values()];
+                if (td.length) r.td = td;
+            }
             out.d[k] = r;
         });
         Object.keys(lg).slice(0, 400).forEach((k) => {
@@ -6609,14 +6631,57 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (vis && typeof vis === "object") Object.keys(vis).forEach((sl) => { const t = +vis[sl] || 0; if (t > 0 && okSlug(sl)) item(dayKey(t), "/locked/" + sl + "/", "read", 1, t); });
         const sc = safe(() => JSON.parse(localStorage.getItem("sc-log") || "{}")) || {};
         if (sc && typeof sc === "object") Object.keys(sc).forEach((d) => { if (CAL_DAY.test(d)) at(d).m += Math.round((+sc[d] || 0) / 60); });
+        calPin(out);
         return out;
+    };
+    // Reading positions, problems and question marks keep only their last time, so a page read on Monday and again
+    // today would leave Monday. Each item is written once into that day's activity (calact:), which keeps it there.
+    const pinned = new Set();
+    let pinT = 0, pinQ = [];
+    const calPin = (st) => {
+        if (!palKey) return;
+        const from = dayKey(Date.now() - 400 * 864e5);
+        Object.keys(st).forEach((d) => {
+            if (d < from) return;
+            (st[d].w || []).forEach((x) => {
+                if (!["read", "prob", "qb"].includes(x.k)) return;
+                const id = x.k + "-" + actHash(x.p), q = d + id + ":" + x.n;
+                if (pinned.has(q)) return;
+                pinned.add(q);
+                pinQ.push({ d, id, k: x.k, p: x.p, n: Math.max(1, x.n || 1), t: x.t || 0 });
+            });
+        });
+        if (!pinQ.length) return;
+        clearTimeout(pinT);
+        pinT = setTimeout(() => {
+            const list = pinQ; pinQ = [];
+            const byMonth = new Map();
+            list.forEach((e) => { const m = e.d.slice(0, 7); if (!byMonth.has(m)) byMonth.set(m, []); byMonth.get(m).push(e); });
+            const merge = (c, l) => {
+                let ch = false;
+                l.forEach((e) => {
+                    const arr = c.d[e.d] || (c.d[e.d] = []), x = arr.find((y) => y.id === e.id);
+                    if (!x) { arr.push({ id: e.id, t: e.t, k: e.k, p: e.p, n: e.n }); ch = true; }
+                    else if (e.n > x.n || e.t > x.t) { x.n = Math.max(x.n, e.n); x.t = Math.max(x.t, e.t); ch = true; }
+                });
+                return ch;
+            };
+            // Written only when something is missing, so opening the calendar doesn't rewrite every month
+            byMonth.forEach((l, m) => encSafe("calact:" + m).then((cur) => {
+                if (load("calact:" + m, null) && !cur) return; // saved under another password: left as it is
+                if (!merge(actClean(cur), l)) return;
+                encUpdate("calact:" + m, (now) => { const c = actClean(now); merge(c, l); return actClean(c); }, (c) => !Object.keys(c.d).length);
+            }));
+        }, 1200);
     };
 
     // What you did on the library each day, for the calendar: pages opened, highlights and notes, drawing, cards made, AI
     // chats, code and chapters marked done. calact:<YYYY-MM> (encrypted like the rest): {v, d: {"YYYY-MM-DD": [{id, t, k, p,
     // ti, n}]}}: one entry per kind of thing and page each day (k the kind, p the page, ti its title, n how many times, t the
     // last time). Entries have ids, so sync joins two devices' lists. Only this site is seen, never other apps.
-    const ACT_KINDS = ["open", "hl", "ink", "card", "ai", "code", "note", "done"];
+    // read, prob and qb are the "What you studied" items pinned to their day (calPin), so a page read again later
+    // doesn't move off the day it was first read on
+    const ACT_KINDS = ["open", "hl", "ink", "card", "ai", "code", "note", "done", "read", "prob", "qb"];
     const actHash = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
     const actClean = (o) => {
         const out = { v: 1, d: {} }, d = o && typeof o.d === "object" && !Array.isArray(o.d) ? o.d : {};
@@ -6663,6 +6728,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (!palKey || p === "/locked/" || document.prerendering || document.visibilityState !== "visible" || actSeenAt === p + dayKey()) return;
         actSeenAt = p + dayKey();
         calTrack("open", p, actTitle());
+        actFlush(); // straight away, so a page left soon after is still counted
     };
     let actSeenT = 0;
     const actSoon = () => { clearTimeout(actSeenT); actSeenT = setTimeout(actSeen, 4000); };
@@ -6700,7 +6766,56 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         watch: (fn) => (LS.watch ? LS.watch((k, remote) => { if (k && (k.startsWith("cal:") || k.startsWith("ink:/locked/calendar/") || k.startsWith("calact:") || k.startsWith("cards-log:") || k === "qb:state" || k.startsWith("nc:"))) fn(k, remote); }) : null),
         tags: CAL_TAGS.slice(),
     };
+    // Adds a to-do to today's page of the calendar (from selected words on a study page): page is where it came from
+    window.__calTodo = (text, page) => {
+        const x = String(text || "").trim().replace(/\s+/g, " ").slice(0, 500);
+        if (!x || !palKey) return Promise.resolve(false);
+        const n = new Date(), k = n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0");
+        const e = { id: "td-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), x, t: Date.now(), o: k };
+        if (typeof page === "string" && page.startsWith("/locked/")) e.p = page;
+        return window.__calStore.update(n.getFullYear(), (c) => { const r = Object.assign({}, c.d[k] || {}); r.td = (r.td || []).concat(e); r.t = Date.now(); c.d[k] = r; return c; }).then((res) => !!res);
+    };
     // Opens the calendar inside the library (hash #cal, #cal=<view>/<date>); the page itself is src/calendar.js, loaded here
+    // Back from the calendar to the page you were reading. Tapping the calendar from a page keeps that page's address and
+    // how far down it was (this tab only, sessionStorage, no titles); the calendar's back button goes there, and the page
+    // scrolls back to the same spot once it has drawn itself.
+    const CAL_FROM = "cal-from", CAL_BACK = "cal-back";
+    const calHere = () => location.pathname + location.search + location.hash;
+    document.addEventListener("click", (e) => {
+        const a = e.target.closest && e.target.closest("a.cal-btn, a.app-tabs__cal, a[data-cal-link]");
+        if (!a || !/^\/locked\//.test(location.pathname)) return;
+        if (location.pathname === "/locked/" && !/^#(q|a|c)=/.test(location.hash)) { if (!document.querySelector(".cal")) safe(() => sessionStorage.removeItem(CAL_FROM)); return; }
+        safe(() => sessionStorage.setItem(CAL_FROM, JSON.stringify({ u: calHere().slice(0, 600), y: Math.round(window.scrollY), t: Date.now() })));
+    }, true);
+    window.__calFrom = () => {
+        const o = safe(() => JSON.parse(sessionStorage.getItem(CAL_FROM) || "null"));
+        if (!o || typeof o.u !== "string" || !/^\/locked\/[^\s<>"'`\\]*$/.test(o.u) || Date.now() - (+o.t || 0) > 12 * 3600e3) return null;
+        return { u: o.u, y: Math.max(0, +o.y || 0), path: o.u.replace(/[?#].*$/, "") };
+    };
+    window.__calGoBack = () => {
+        const f = window.__calFrom();
+        if (!f) return false;
+        safe(() => { sessionStorage.setItem(CAL_BACK, JSON.stringify({ u: f.u, y: f.y, t: Date.now() })); sessionStorage.removeItem(CAL_FROM); });
+        location.href = f.u;
+        return true;
+    };
+    // On the page you came back to: scroll to where you were, as the content grows, until you scroll yourself
+    window.__calReturn = () => {
+        const o = safe(() => JSON.parse(sessionStorage.getItem(CAL_BACK) || "null"));
+        if (!o || o.u !== calHere() || Date.now() - (+o.t || 0) > 600e3) return;
+        safe(() => sessionStorage.removeItem(CAL_BACK));
+        const y = Math.max(0, +o.y || 0);
+        if (!y) return;
+        let n = 0, stop = false;
+        const quit = () => { stop = true; };
+        ["wheel", "touchstart", "keydown", "pointerdown"].forEach((ev) => window.addEventListener(ev, quit, { once: true, passive: true }));
+        const tryIt = () => {
+            if (stop) return;
+            if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y);
+            if (++n < 16) setTimeout(tryIt, n < 6 ? 120 : 300);
+        };
+        tryIt();
+    };
     window.__calOpen = function (spec) {
         if (!palKey) return false;
         const host = document.querySelector("[data-locked-content]");
@@ -6759,6 +6874,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 if (doc) aicClean(doc).m.forEach((q) => { if (!q.del && q.r === "a") out.push({ kind: "AI chat", text: mdPlain(q.t), note: clip(q.cq, 140), page: nameOf(p), href: pageOf(p) }); });
             } else if (/^cal:\d{4}$/.test(k)) {
                 const c = calClean(await encSafe(k));
+                Object.keys(c.d).forEach((d) => { (c.d[d].td || []).forEach((e) => { if (!e.del && !e.mv) out.push({ kind: "To-do", text: e.x, note: e.d ? "Done" : "", page: "Calendar \u203a " + new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }), href: "/locked/#cal=d/" + d }); }); });
                 Object.keys(c.d).forEach((d) => { const x = c.d[d]; if (x.tx || x.lb) out.push({ kind: "Calendar", text: x.tx || x.lb, note: x.tx ? x.lb || "" : "", page: "Calendar \u203a " + new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }), href: "/locked/#cal=d/" + d }); });
             } else if (k.startsWith("ink:/locked/calendar/")) {
                 const p = k.slice(4), doc = await encSafe(k);
@@ -6883,15 +6999,17 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const ctx = cv.getContext("2d");
         const ui = document.createElement("div");
         ui.className = "ink-ui" + (scr ? " ink-ui--panel" : "");
-        ui.innerHTML = `<button type="button" class="ink-fab" data-i="toggle" aria-pressed="false" aria-label="Pen mode" title="Write and draw on this page">${PEN_ICON()}<span>Pen</span></button>
+        ui.innerHTML = `<button type="button" class="ink-fab" data-i="toggle" aria-pressed="false" aria-label="Pen mode" title="Write and draw on this page. Drag to move it anywhere">${PEN_ICON()}<span>Pen</span><i class="ink-fab__dot" aria-hidden="true"></i></button>
 <div class="ink-bar" role="toolbar" aria-label="Pen tools" hidden>
+${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double tap to put them back." aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>'}
 <div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). Holding the S Pen button while writing, or the eraser end, also erases">${ERASE_ICON()}</button><button type="button" data-tool="lasso" aria-label="Select" title="Select (L). Circle strokes to move, recolour, delete or turn into a card">${LASSO_ICON()}</button><button type="button" data-tool="note" aria-label="Sticky note" title="Sticky note (T). Tap the page to add one">${NOTE_ICON()}</button></div>
 <div class="ink-grp ink-selgrp" role="group" aria-label="Selection" hidden><button type="button" data-i="seldel">Delete</button><button type="button" data-i="selcard" title="Turn the selected drawing into a flashcard">Card</button><button type="button" data-i="selnone">Deselect</button></div>
 <div class="ink-grp ink-colors" role="group" aria-label="Colour">${INK_COLORS.concat(["#facc15"]).map((c) => `<button type="button" class="ink-sw ink-sw--pen" data-c="${c}" style="--sw:${c}" aria-label="Colour ${c}"></button>`).join("")}${HL_INK.map(([c, n]) => `<button type="button" class="ink-sw ink-sw--hl" data-c="${c}" style="--sw:${c}" aria-label="${n} highlighter" title="${n}"></button>`).join("")}<label class="ink-sw ink-sw--custom" title="Pick any colour"><input type="color" aria-label="Custom colour" value="#ef4444"></label></div>
 <label class="ink-grp ink-size" title="Thickness"><span class="ink-dot" aria-hidden="true"></span><input type="range" min="1" max="24" step="0.5" value="3" aria-label="Thickness"></label>
-<div class="ink-grp"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button><button type="button" data-i="pentest" title="Check whether the S Pen side button reaches this page. When it does, a click while the pen hovers turns Pen mode on or off">Pen button</button></div>
-<div class="ink-grp"><button type="button" data-i="pagecard" title="Turn what you drew on screen into a flashcard">Card</button></div>
-<div class="ink-grp"><button type="button" data-i="undo" aria-label="Undo" title="Undo (Ctrl+Z)">&#8630;</button><button type="button" data-i="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button><button type="button" data-i="clear" aria-label="Clear this page's ink" title="Clear this page's ink">Clear</button></div>
+<div class="ink-grp ink-extra"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button><button type="button" data-i="pentest" title="Check whether the S Pen side button reaches this page. When it does, a click while the pen hovers turns Pen mode on or off">Pen button</button></div>
+<div class="ink-grp ink-extra"><button type="button" data-i="pagecard" title="Turn what you drew on screen into a flashcard">Card</button></div>
+<div class="ink-grp ink-extra"><button type="button" data-i="clear" aria-label="Clear this page's ink" title="Clear this page's ink">Clear</button></div>
+<div class="ink-grp"><button type="button" data-i="undo" aria-label="Undo" title="Undo (Ctrl+Z)">&#8630;</button><button type="button" data-i="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">&#8631;</button><button type="button" class="ink-morebtn" data-i="more" aria-pressed="false" aria-label="More pen tools" title="More tools: snap, level, card, clear">&#8943;</button></div>
 <button type="button" class="ink-done" data-i="toggle" aria-label="Done">Done</button>
 <p class="ink-msg" role="status"></p>
 </div>`;
@@ -6899,6 +7017,73 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const bar = ui.querySelector(".ink-bar"), fab = ui.querySelector(".ink-fab"), range = ui.querySelector('input[type="range"]'), custom = ui.querySelector('input[type="color"]'), msg = ui.querySelector(".ink-msg");
         const say = (t) => { msg.textContent = t; };
         const savePrefs = () => save("ink-prefs", prefs);
+        // The tools used less often (snap, level, card, clear) fold behind a ⋯ button, so the bar stays one short row
+        const moreSet = (on) => { ui.classList.toggle("is-more", on); const b = ui.querySelector('[data-i="more"]'); if (b) b.setAttribute("aria-pressed", String(on)); safe(() => localStorage.setItem("ink-more", on ? "1" : "0")); };
+        moreSet(safe(() => localStorage.getItem("ink-more")) === "1");
+        // The Pen button and the pen tools float: drag either one anywhere on the screen (the tools by their grip), and it
+        // stays there on every page of this device (localStorage ink-pos, as parts of the screen so turning the tablet keeps
+        // it on screen). A double tap on the grip, or on the Pen button while dragging is off, puts them back.
+        const floatOff = [];
+        if (!scr) {
+            const POS = "ink-pos";
+            const posAll = () => { const o = safe(() => JSON.parse(localStorage.getItem(POS) || "{}")) || {}; return o && typeof o === "object" ? o : {}; };
+            const place = (el, which) => {
+                const q = posAll()[which];
+                if (!q || !(q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1)) { el.style.left = el.style.top = el.style.right = el.style.bottom = ""; el.classList.remove("is-placed"); return; }
+                const vw = (document.documentElement.clientWidth || window.innerWidth || 1), vh = window.innerHeight, r = el.getBoundingClientRect();
+                const w = r.width || 60, h = r.height || 42;
+                el.style.left = Math.round(Math.max(4, Math.min(vw - w - 4, q.x * vw))) + "px";
+                el.style.top = Math.round(Math.max(4, Math.min(vh - h - 4, q.y * vh))) + "px";
+                el.style.right = el.style.bottom = "auto";
+                el.classList.add("is-placed");
+            };
+            const keep = (which, q) => { const o = posAll(); if (q) o[which] = q; else delete o[which]; safe(() => localStorage.setItem(POS, JSON.stringify(o))); };
+            const drag = (el, handle, which) => {
+                let st = null, moved = false;
+                handle.addEventListener("pointerdown", (e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    const r = el.getBoundingClientRect();
+                    st = { id: e.pointerId, x: e.clientX, y: e.clientY, l: r.left, t: r.top, w: r.width, h: r.height };
+                    moved = false;
+                });
+                handle.addEventListener("pointermove", (e) => {
+                    if (!st || e.pointerId !== st.id) return;
+                    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+                    if (!moved && Math.hypot(dx, dy) < 8) return;
+                    if (!moved) { moved = true; try { handle.setPointerCapture(e.pointerId); } catch (x) { /* gone */ } el.classList.add("is-dragging"); }
+                    e.preventDefault();
+                    const vw = (document.documentElement.clientWidth || window.innerWidth || 1), vh = window.innerHeight;
+                    el.style.left = Math.round(Math.max(4, Math.min(vw - st.w - 4, st.l + dx))) + "px";
+                    el.style.top = Math.round(Math.max(4, Math.min(vh - st.h - 4, st.t + dy))) + "px";
+                    el.style.right = el.style.bottom = "auto";
+                    el.classList.add("is-placed");
+                });
+                const end = (e) => {
+                    if (!st || (e && e.pointerId !== st.id)) return;
+                    st = null;
+                    if (!moved) return;
+                    el.classList.remove("is-dragging");
+                    const r = el.getBoundingClientRect();
+                    keep(which, { x: +(r.left / (document.documentElement.clientWidth || window.innerWidth || 1)).toFixed(4), y: +(r.top / (window.innerHeight || 1)).toFixed(4) });
+                    // the tap that ends a drag doesn't also press the button
+                    const eat = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+                    handle.addEventListener("click", eat, { capture: true, once: true });
+                    setTimeout(() => handle.removeEventListener("click", eat, true), 400);
+                };
+                handle.addEventListener("pointerup", end);
+                handle.addEventListener("pointercancel", end);
+                handle.addEventListener("dblclick", (e) => { if (handle === el) return; e.preventDefault(); keep(which, null); place(el, which); });
+            };
+            const grip = bar.querySelector(".ink-grip");
+            drag(fab, fab, "fab");
+            if (grip) drag(bar, grip, "bar");
+            const replace = () => { place(fab, "fab"); if (!bar.hidden) place(bar, "bar"); };
+            requestAnimationFrame(replace);
+            new MutationObserver(() => { if (!bar.hidden) place(bar, "bar"); }).observe(bar, { attributes: true, attributeFilter: ["hidden"] });
+            const onR = () => requestAnimationFrame(replace);
+            window.addEventListener("resize", onR);
+            floatOff.push(() => window.removeEventListener("resize", onR));
+        }
 
         // ── Where things are ──
         // Headings, content blocks and the summary line of each folding section are the anchors; their page positions are measured once per layout
@@ -7602,6 +7787,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const hl = prefs.tool === "hl";
             range.min = hl ? 6 : 1; range.max = hl ? 48 : 24;
             range.value = String(t.w);
+            const fd = ui.querySelector(".ink-fab__dot");
+            if (fd) fd.style.background = prefs.tool === "erase" ? "var(--fg-subtle)" : t.c;
             ui.querySelector(".ink-dot").style.cssText = `width:${Math.min(22, t.w)}px;height:${Math.min(22, t.w)}px;background:${prefs.tool === "erase" ? "var(--fg-subtle)" : t.c};opacity:${hl ? 0.55 : 1}`;
             if (custom.value.toLowerCase() !== t.c.toLowerCase() && /^#[0-9a-f]{6}$/i.test(t.c)) custom.value = t.c;
             ui.querySelector('[data-i="undo"]').disabled = !undo.length;
@@ -7641,6 +7828,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             else if (b.dataset.i === "undo") doUndo();
             else if (b.dataset.i === "redo") doRedo();
             else if (b.dataset.i === "clear") doClear();
+            else if (b.dataset.i === "more") { moreSet(!ui.classList.contains("is-more")); if (bar.classList.contains("is-placed")) requestAnimationFrame(() => window.dispatchEvent(new Event("resize"))); }
         });
         custom.addEventListener("input", () => { if (sel.size) { recolor(custom.value); return; } if (["erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].c = custom.value; savePrefs(); refresh(); });
         range.addEventListener("input", () => { if (["erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].w = +range.value; savePrefs(); refresh(); });
@@ -7713,6 +7901,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (mo) mo.observe(box, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "hidden", "class"] });
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (box.isConnected) layout(); }); // a web font arriving moves every word
         function cleanup() {
+            floatOff.forEach((f) => f());
             stopFling();
             if (raf) cancelAnimationFrame(raf);
             document.removeEventListener("keydown", onKey);
@@ -8060,7 +8249,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const tool = document.createElement("div");
         tool.className = "hl-tool";
         tool.hidden = true;
-        tool.innerHTML = '<button type="button" data-act="hl">Highlight</button><button type="button" data-act="note">Add note</button><button type="button" data-act="ai">Ask AI</button>';
+        tool.innerHTML = '<button type="button" data-act="hl">Highlight</button><button type="button" data-act="note">Add note</button><button type="button" data-act="ai">Ask AI</button><button type="button" data-act="todo" title="Add the selected words to the to-do list in the calendar">To-do</button>';
         document.body.appendChild(tool);
         const aiBtn = tool.querySelector("[data-act=ai]");
         const pop = document.createElement("div");
@@ -8139,6 +8328,16 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         tool.addEventListener("click", (e) => {
             const b = e.target.closest("button");
             if (!b || !pending) return;
+            // To-do: the selected words go on today's to-do list in the calendar, with a link back to this page
+            if (b.dataset.act === "todo") {
+                const txt = String(pending.ask ? pending.text || pending.quote || "" : pending.shown || pending.tn.text.slice(pending.s, pending.e)).trim();
+                hideTool();
+                try { window.getSelection().removeAllRanges(); } catch (x) { /* gone */ }
+                const here = location.pathname + (/^#[a-z]=/.test(location.hash) ? location.hash : "");
+                if (!txt || !window.__calTodo) return;
+                window.__calTodo(txt, here).then((ok) => { if (window.__toast) window.__toast(ok ? "Added to today's to-do list in the calendar." : "Could not add it. Is the library still unlocked?"); });
+                return;
+            }
             // the selection may already be gone after a tap on a touch screen, so what it was is taken from when the toolbar showed
             if (pending.ask) {
                 if (b.dataset.act !== "ai") return;
@@ -11513,6 +11712,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         if (window.__fcAuto) window.__fcAuto();
         if (window.__fcResumeChip) window.__fcResumeChip();
         if (window.__appTabs) window.__appTabs();
+        if (window.__calReturn) setTimeout(window.__calReturn, 60);
     }
 
     // Unlock with a remembered key, if there is one. A key that no longer

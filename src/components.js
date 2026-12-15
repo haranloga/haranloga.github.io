@@ -1363,7 +1363,7 @@ document.addEventListener("DOMContentLoaded", () => {
 //    moves those entries across. Older versions kept everything in
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
-    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|ncchat:|aichat:|rough:|qb:|scratch-list$|fc-settings$)/;
+    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|ncchat:|aichat:|rough:|qb:|cal:|calact:|scratch-list$|fc-settings$)/;
     const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
@@ -2180,6 +2180,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         find: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>',
         cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="13" height="13" rx="2"/><path d="M7.5 4h11a2 2 0 0 1 2 2v11"/></svg>',
         notes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h4"/></svg>',
+        cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17.2h2"/></svg>',
     };
     window.__appTabs = () => {
         document.querySelectorAll(".app-tabs").forEach((x) => x.remove());
@@ -2190,7 +2191,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         const nav = document.createElement("nav");
         nav.className = "app-tabs";
         nav.setAttribute("aria-label", "Library tabs");
-        nav.innerHTML = `<a class="app-tabs__b${home ? " is-here" : ""}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>${hasCards ? `<button type="button" class="app-tabs__b" data-t="cards">${I.cards}<span>Cards</span>${due ? `<b class="app-tabs__n" aria-label="${due} due">${due > 99 ? "99+" : due}</b>` : ""}</button>` : `<a class="app-tabs__b" href="/locked/cheatsheet/">${I.cards}<span>Cheat sheet</span></a>`}<button type="button" class="app-tabs__b" data-t="notes">${I.notes}<span>My notes</span></button>`;
+        nav.innerHTML = `<a class="app-tabs__b${home ? " is-here" : ""}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button><a class="app-tabs__b app-tabs__cal" href="/locked/#cal">${I.cal}<span>Calendar</span></a>${hasCards ? `<button type="button" class="app-tabs__b" data-t="cards">${I.cards}<span>Cards</span>${due ? `<b class="app-tabs__n" aria-label="${due} due">${due > 99 ? "99+" : due}</b>` : ""}</button>` : `<a class="app-tabs__b" href="/locked/cheatsheet/">${I.cards}<span>Cheat sheet</span></a>`}<button type="button" class="app-tabs__b" data-t="notes">${I.notes}<span>My notes</span></button>`;
         nav.addEventListener("click", (e) => {
             const b = e.target.closest("[data-t]");
             if (!b) return;
@@ -2803,7 +2804,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 <div class="lib-stat"><span class="lib-stat__n">${sum((n) => n.questions)}</span><span class="lib-stat__l">Revise questions</span></div>
 <button type="button" class="lib-stat lib-stat--due" data-due-tile><span class="lib-stat__n" data-due-count>0</span><span class="lib-stat__l">Due for review</span></button>
 </div>
-<div class="lib-tools"><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
+<div class="lib-tools"><a class="lib-tool lib-tool--cal" href="#cal" data-cal-link>Calendar</a><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
 </section>
 <div class="lib-search" role="search">
 ${ICON.search}
@@ -3019,6 +3020,10 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         const scBtn = $("[data-scratch]");
         if (scBtn) scBtn.addEventListener("click", () => { if (window.__openScratchList) window.__openScratchList(); });
         if (/^#scratch=/.test(location.hash) && window.__scratchOpen) window.__scratchOpen(location.hash.slice(9));
+        // The calendar opens inside the library (#cal, #cal=<view>/<date>): from its button, the site header and the phone's tab bar
+        if (/^#cal(=|$)/.test(location.hash) && window.__calOpen) window.__calOpen(location.hash.slice(1));
+        const onCal = () => { if (!scBtn || !scBtn.isConnected) return window.removeEventListener("hashchange", onCal); if (/^#cal(=|$)/.test(location.hash) && !document.querySelector(".cal") && window.__calOpen) window.__calOpen(location.hash.slice(1)); };
+        window.addEventListener("hashchange", onCal);
         const onScr = () => { if (!scBtn || !scBtn.isConnected) return window.removeEventListener("hashchange", onScr); if (/^#scratch=/.test(location.hash) && window.__scratchOpen) window.__scratchOpen(location.hash.slice(9)); };
         window.addEventListener("hashchange", onScr);
         (async () => {
@@ -6537,6 +6542,161 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         return true;
     };
 
+    // ── Calendar: day, week, month and year pages to write and draw on (/locked/#cal, src/calendar.js) ──
+    // A year's days are cal:<year>, encrypted like highlights: {v, d: {"YYYY-MM-DD": {t, tx, tg, lb, bg, hg}}, lg: {"YYYY-MM-DD":
+    // {t, c, ok, q, p}}}. tx is the day's typed note (handwriting turned into text lands there too), tg its colour tag, lb a
+    // short label (an exam's name), bg the paper style, hg the paper's height. lg keeps the day's study counts as they were, so
+    // they stay right after a question or problem is marked again later. Every day has its own time t, so sync keeps the later
+    // of two edits of one day and joins the rest. The drawing of each view is ordinary ink at /locked/calendar/<view>/<key>/.
+    const CAL_TAGS = ["exam", "rev", "study", "rest", "other"];
+    const CAL_DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+    const calKey = (y) => (/^\d{4}$/.test(String(y)) ? "cal:" + y : "");
+    const calClean = (o) => {
+        const out = { v: 1, d: {}, lg: {} };
+        const d = o && typeof o.d === "object" && !Array.isArray(o.d) ? o.d : {}, lg = o && typeof o.lg === "object" && !Array.isArray(o.lg) ? o.lg : {};
+        Object.keys(d).slice(0, 400).forEach((k) => {
+            const x = d[k];
+            if (!CAL_DAY.test(k) || !x || typeof x !== "object") return;
+            const r = { t: +x.t || 0 };
+            if (typeof x.tx === "string" && x.tx) r.tx = x.tx.slice(0, 20000);
+            if (CAL_TAGS.includes(x.tg)) r.tg = x.tg;
+            if (typeof x.lb === "string" && x.lb.trim()) r.lb = x.lb.trim().slice(0, 80);
+            if (["dots", "blank", "lines", "grid"].includes(x.bg)) r.bg = x.bg;
+            if (+x.hg >= 1 && +x.hg <= 12) r.hg = Math.round(+x.hg);
+            out.d[k] = r;
+        });
+        Object.keys(lg).slice(0, 400).forEach((k) => {
+            const x = lg[k];
+            if (!CAL_DAY.test(k) || !x || typeof x !== "object") return;
+            const n = (v) => Math.max(0, Math.min(100000, Math.round(+v || 0)));
+            out.lg[k] = { t: +x.t || 0, c: n(x.c), ok: n(x.ok), q: n(x.q), p: n(x.p) };
+        });
+        return out;
+    };
+    const calPath = (v, k) => ((v === "d" && CAL_DAY.test(k)) || (v === "w" && CAL_DAY.test(k)) || (v === "m" && /^\d{4}-(0[1-9]|1[0-2])$/.test(k)) || (v === "y" && /^\d{4}$/.test(k)) ? "/locked/calendar/" + v + "/" + k + "/" : "");
+    const calHref = (p) => { const m = /^\/locked\/calendar\/([dwmy])\/([\d-]+)\/$/.exec(String(p || "")); return m ? "/locked/#cal=" + m[1] + "/" + m[2] : ""; };
+    // Study done each day, read from what the library already keeps: flashcard reviews (cards-log:), question bank marks
+    // (qb:state, the day a question was last marked), practice problems (nc:, the day of the last attempt) and minutes from
+    // the study clock (sc-log, this device only). {day: {c, ok, q, p, m}}
+    const calStudy = () => {
+        const out = {}, at = (k) => (out[k] = out[k] || { c: 0, ok: 0, q: 0, p: 0, m: 0 });
+        const keys = safe(() => LS.keys()) || [];
+        keys.forEach((k) => {
+            if (k.startsWith("cards-log:")) { const l = load(k, {}); if (l && typeof l === "object") Object.keys(l).forEach((d) => { const r = l[d]; if (CAL_DAY.test(d) && Array.isArray(r)) { const o = at(d); o.c += +r[0] || 0; o.ok += +r[1] || 0; } }); }
+            else if (k === "qb:state") { const st = load(k, null), p = st && st.p && typeof st.p === "object" ? st.p : {}; Object.keys(p).forEach((id) => { const e = p[id]; if (!Array.isArray(e) || !(+e[0] > 0)) return; const t = +e[3] || +e[1] || 0; if (t > 0) at(dayKey(t)).q++; }); }
+            else if (/^nc:/.test(k)) { const o = load(k, null), p = o && o.p && typeof o.p === "object" ? o.p : {}; Object.keys(p).forEach((sl) => { const t = +(p[sl] && p[sl].t) || 0; if (t > 0) at(dayKey(t)).p++; }); }
+        });
+        const sc = safe(() => JSON.parse(localStorage.getItem("sc-log") || "{}")) || {};
+        if (sc && typeof sc === "object") Object.keys(sc).forEach((d) => { if (CAL_DAY.test(d)) at(d).m += Math.round((+sc[d] || 0) / 60); });
+        return out;
+    };
+
+    // What you did on the library each day, for the calendar: pages opened, highlights and notes, drawing, cards made, AI
+    // chats, code and chapters marked done. calact:<YYYY-MM> (encrypted like the rest): {v, d: {"YYYY-MM-DD": [{id, t, k, p,
+    // ti, n}]}}: one entry per kind of thing and page each day (k the kind, p the page, ti its title, n how many times, t the
+    // last time). Entries have ids, so sync joins two devices' lists. Only this site is seen, never other apps.
+    const ACT_KINDS = ["open", "hl", "ink", "card", "ai", "code", "note", "done"];
+    const actHash = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+    const actClean = (o) => {
+        const out = { v: 1, d: {} }, d = o && typeof o.d === "object" && !Array.isArray(o.d) ? o.d : {};
+        Object.keys(d).forEach((k) => {
+            if (!CAL_DAY.test(k) || !Array.isArray(d[k])) return;
+            const l = d[k].filter((x) => x && typeof x.id === "string" && /^[a-z]{2,5}-[a-z0-9]{1,10}$/.test(x.id) && ACT_KINDS.includes(x.k) && typeof x.p === "string" && /^\/locked\//.test(x.p))
+                .map((x) => { const r = { id: x.id, t: +x.t || 0, k: x.k, p: x.p.slice(0, 300), n: Math.max(1, Math.min(1e6, Math.round(+x.n || 1))) }; if (typeof x.ti === "string" && x.ti.trim()) r.ti = x.ti.trim().slice(0, 160); return r; })
+                .sort((a, b) => b.t - a.t).slice(0, 400);
+            if (l.length) out.d[k] = l;
+        });
+        return out;
+    };
+    const actQ = new Map();
+    let actT = 0;
+    const actFlush = () => {
+        clearTimeout(actT); actT = 0;
+        if (!actQ.size || !palKey) return;
+        const byMonth = new Map();
+        actQ.forEach((e) => { const m = e.d.slice(0, 7); if (!byMonth.has(m)) byMonth.set(m, []); byMonth.get(m).push(e); });
+        actQ.clear();
+        byMonth.forEach((list, m) => encUpdate("calact:" + m, (cur) => {
+            const c = actClean(cur);
+            list.forEach((e) => {
+                const arr = c.d[e.d] || (c.d[e.d] = []), x = arr.find((y) => y.id === e.id);
+                if (x) { x.n += e.n; x.t = Math.max(x.t, e.t); if (e.ti) x.ti = e.ti; }
+                else arr.push(Object.assign({ id: e.id, t: e.t, k: e.k, p: e.p, n: e.n }, e.ti ? { ti: e.ti } : {}));
+            });
+            return actClean(c);
+        }, (c) => !Object.keys(c.d).length));
+    };
+    const calTrack = (k, p, ti) => {
+        if (!palKey || document.prerendering || !ACT_KINDS.includes(k) || !/^\/locked\/./.test(String(p || ""))) return;
+        const d = dayKey(), id = k + "-" + actHash(p), q = d + id, e = actQ.get(q) || { d, id, k, p, n: 0 };
+        e.n++; e.t = Date.now();
+        if (ti) e.ti = String(ti).slice(0, 160);
+        actQ.set(q, e);
+        clearTimeout(actT); actT = setTimeout(actFlush, 2500);
+    };
+    const actTitle = () => { const h = [...document.querySelectorAll("[data-locked-content] h1")].find((x) => x.offsetParent !== null) || document.querySelector("[data-locked-content] h1"); if (!h) return ""; const k = h.cloneNode(true); k.querySelectorAll(".heading-anchor").forEach((x) => x.remove()); return k.textContent.trim().slice(0, 160); };
+    // A page counts as opened once it has been shown, unlocked, for a few seconds (the library home and the calendar itself don't)
+    let actSeenAt = "";
+    const actSeen = () => {
+        const p = location.pathname + (/^#(q|a|c)=/.test(location.hash) ? location.hash : "");
+        if (!palKey || p === "/locked/" || document.prerendering || document.visibilityState !== "visible" || actSeenAt === p + dayKey()) return;
+        actSeenAt = p + dayKey();
+        calTrack("open", p, actTitle());
+    };
+    let actSeenT = 0;
+    const actSoon = () => { clearTimeout(actSeenT); actSeenT = setTimeout(actSeen, 4000); };
+    window.addEventListener("hashchange", actSoon);
+    window.__calSeen = actSoon;
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") actFlush(); else actSoon(); });
+    window.addEventListener("pagehide", actFlush);
+    // Your own changes on this device (sync and other tabs are not counted again)
+    const ACT_OF = [[/^hl:(\/locked\/.+)$/, "hl"], [/^ink:(\/locked\/(?!calendar\/|rough\/|scratch\/).+)$/, "ink"], [/^ccards:([a-z0-9-]+)$/, "card", (b) => "/locked/" + b + "/"], [/^aichat:(\/locked\/.+)$/, "ai"], [/^ncode:([a-z0-9-]+):([a-z0-9-]+)$/, "code", (b, sl) => ncPage(b, sl)], [/^ncnote:([a-z0-9-]+)$/, "note", (b) => (location.pathname.indexOf("/locked/" + b + "/") === 0 ? location.pathname + (b === QB_BOOK ? location.hash : "") : "/locked/" + b + "/")], [/^book-done:([a-z0-9-]+)$/, "done", (b) => "/locked/" + b + "/"]];
+    if (LS.watch) LS.watch((k, remote) => {
+        if (remote || !k || !palKey) return;
+        for (const [re, kind, f] of ACT_OF) {
+            const m = re.exec(k);
+            if (!m) continue;
+            const p = f ? f(m[1], m[2]) : pageOf(m[1]);
+            const here = p.split("#")[0] === location.pathname;
+            calTrack(kind, p, here ? actTitle() : "");
+            return;
+        }
+    });
+    window.__calStore = {
+        ready: () => !!palKey,
+        activity: async (m) => (/^\d{4}-\d{2}$/.test(String(m)) ? actClean(await encSafe("calact:" + m)) : actClean(null)),
+        flush: actFlush,
+        onLock: (f) => { lockHooks.add(f); return () => lockHooks.delete(f); },
+        read: async (y) => { const k = calKey(y); return k ? calClean(await encSafe(k)) : calClean(null); },
+        // fn gets the year's days and returns them changed; the answer is what was saved (null when it could not be)
+        update: (y, fn) => { const k = calKey(y); return k ? encUpdate(k, (cur) => { const c = calClean(cur); return calClean(fn(c) || c); }, (d) => !Object.keys(d.d).length && !Object.keys(d.lg).length) : Promise.resolve(null); },
+        years: () => (safe(() => LS.keys()) || []).filter((k) => /^cal:\d{4}$/.test(k)).map((k) => +k.slice(4)).sort(),
+        path: calPath,
+        // Which views have a drawing (shown as a small pen mark in the month and year views); nothing is opened
+        drawn: () => new Set((safe(() => LS.keys()) || []).filter((k) => k.startsWith("ink:/locked/calendar/")).map((k) => k.slice(4))),
+        study: calStudy,
+        watch: (fn) => (LS.watch ? LS.watch((k, remote) => { if (k && (k.startsWith("cal:") || k.startsWith("ink:/locked/calendar/") || k.startsWith("calact:") || k.startsWith("cards-log:") || k === "qb:state" || k.startsWith("nc:"))) fn(k, remote); }) : null),
+        tags: CAL_TAGS.slice(),
+    };
+    // Opens the calendar inside the library (hash #cal, #cal=<view>/<date>); the page itself is src/calendar.js, loaded here
+    window.__calOpen = function (spec) {
+        if (!palKey) return false;
+        const host = document.querySelector("[data-locked-content]");
+        if (!host) return false;
+        const go = () => { if (window.__calendar) window.__calendar(host, String(spec || "")); };
+        if (window.__calendar) { go(); return true; }
+        if (document.querySelector("script[data-cal-js]")) return true;
+        const me = document.querySelector('script[src*="/components.js"]');
+        const v = me && me.src.indexOf("?") > 0 ? me.src.slice(me.src.indexOf("?")) : "";
+        const sc = document.createElement("script");
+        sc.src = "/calendar.js" + v;
+        sc.dataset.calJs = "1";
+        sc.onload = go;
+        sc.onerror = () => { sc.remove(); if (window.__toast) window.__toast("The calendar could not load. Check the connection and try again."); };
+        document.head.appendChild(sc);
+        return true;
+    };
+
     // ── Search across my notes: highlights, notes, cards, sticky notes and scratch pages ──
     // Matching happens in memory after each item is opened with the key. No readable
     // index is ever written to the device, so what is stored stays encrypted.
@@ -6575,6 +6735,12 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             } else if (k.startsWith("aichat:")) {
                 const p = k.slice(7), doc = await encSafe(k);
                 if (doc) aicClean(doc).m.forEach((q) => { if (!q.del && q.r === "a") out.push({ kind: "AI chat", text: mdPlain(q.t), note: clip(q.cq, 140), page: nameOf(p), href: pageOf(p) }); });
+            } else if (/^cal:\d{4}$/.test(k)) {
+                const c = calClean(await encSafe(k));
+                Object.keys(c.d).forEach((d) => { const x = c.d[d]; if (x.tx || x.lb) out.push({ kind: "Calendar", text: x.tx || x.lb, note: x.tx ? x.lb || "" : "", page: "Calendar \u203a " + new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }), href: "/locked/#cal=d/" + d }); });
+            } else if (k.startsWith("ink:/locked/calendar/")) {
+                const p = k.slice(4), doc = await encSafe(k);
+                (doc && Array.isArray(doc.n) ? doc.n : []).forEach((n) => { if (n && typeof n.t === "string" && n.t.trim()) out.push({ kind: "Sticky note", text: n.t, note: "", page: "Calendar", href: calHref(p) }); });
             } else if (k.startsWith("ink:")) {
                 const p = k.slice(4), doc = await encSafe(k);
                 const ro = p.startsWith("/locked/rough/"), ri = ro ? sheetOf.get(p.split("/")[3]) : null;
@@ -6674,6 +6840,17 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         let strokes = [], notes = [], sel = new Set(), undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
         (window.__saving = window.__saving || []).push(() => writing); // the update banner waits for it
         let size = 0; // characters of the packed strokes, to hold the page under its limit
+        // opt.unit: the page is drawn the same on every screen, larger or smaller as a whole (the calendar). Points are kept in
+        // the page's own units (unit wide), so y and the pen's width scale with the width too, not only x. In memory they are
+        // screen pixels at the scale now (fNow); a new width scales every stroke and note by the change.
+        const unitW = +opt.unit > 0 ? +opt.unit : 0;
+        let fNow = 0;
+        const rescale = (k) => {
+            const seen = new Set();
+            const one = (s) => { if (!s || typeof s !== "object") return; if (Array.isArray(s)) { s.forEach(one); return; } if (Array.isArray(s.pts) && !seen.has(s.pts)) { seen.add(s.pts); s.pts.forEach((q) => { q[1] *= k; }); if (s.w) s.w *= k; } else if (s.y !== undefined && s.t !== undefined && !seen.has(s)) { seen.add(s); s.y *= k; } };
+            strokes.forEach(one); notes.forEach(one);
+            undo.concat(redo).forEach((a) => Object.keys(a || {}).forEach((x) => one(a[x])));
+        };
         const sizeOf = (s) => JSON.stringify(inkPack(s)).length;
 
         // ── Layers ──
@@ -6723,6 +6900,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             view = vRect();
             const r = box.getBoundingClientRect();
             boxR = { left: r.left, width: Math.max(1, r.width) };
+            if (unitW && r.width > 1) { const nf = r.width / unitW; if (fNow && Math.abs(nf / fNow - 1) > 1e-4) rescale(nf / fNow); fNow = nf; }
             hid = new Map(); sums = new Map();
             heads = [];
             const put = (id, el) => { if (shown(el)) heads.push({ id, top: toPageY(el.getBoundingClientRect().top) }); else hid.set(id, shownTop(el)); };
@@ -7335,13 +7513,15 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
 
         // ── Saving ──
         const persist = () => {
-            if (!scr && loaded) { // new or changed strokes (and older ones, a few at a time) learn their character
+            if (!scr && loaded && !unitW) { // new or changed strokes (and older ones, a few at a time) learn their character
                 if (dirty) measure();
                 blocks = null; posCache = new Map(); txtCache = new Map(); // notes may have been drawn again since the last measure
                 let n = 0;
                 for (let i = strokes.length - 1; i >= 0 && n < 60; i--) { const s = strokes[i]; if (!truth.has(s) && !gone(s)) { truth.set(s, anchorFor(s)); n++; } }
             }
-            const snap = strokes.map((s) => { const a = truth.get(s); return a ? Object.assign({}, s, { h: a.h, pts: a.pts, a: Object.assign({ k: a.k, o: a.o, x: a.x, y: a.y, W: a.W }, a.t ? { t: a.t, j: a.j } : {}) }) : s; }), nsnap = notes.map((n) => Object.assign({}, n)); writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
+            const snap = strokes.map((s) => { const a = truth.get(s); return a ? Object.assign({}, s, { h: a.h, pts: a.pts, a: Object.assign({ k: a.k, o: a.o, x: a.x, y: a.y, W: a.W }, a.t ? { t: a.t, j: a.j } : {}) }) : s; }), nsnap = notes.map((n) => Object.assign({}, n));
+            if (unitW && fNow) { const k = 1 / fNow; snap.forEach((s, i) => { snap[i] = Object.assign({}, s, { w: Math.min(60, Math.max(0.5, Math.round(s.w * k * 100) / 100)), pts: s.pts.map((q) => [q[0], q[1] * k, q[2]]) }); }); nsnap.forEach((n) => { n.y *= k; }); }
+            writing = writing.then(() => inkWrite(path, snap, nsnap)).catch(() => {}); };
         // An AI note changed (parts taken out, or edited as text): writing beside its blocks follows them to their new places,
         // and writing beside a block that is gone stays where it is and is anchored again to the words now nearest it
         const onNoteMoved = (e) => {
@@ -7358,7 +7538,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (n) { dirty = true; persist(); schedule(); }
         };
         document.addEventListener("hl-note-moved", onNoteMoved);
-        const reload = () => inkRead(path).then((d) => { if (!box.isConnected) return; adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
+        const reload = () => inkRead(path).then((d) => {
+            if (!box.isConnected) return;
+            if (unitW) { if (dirty || !fNow) measure(); const k = fNow || 1; d.s.forEach((s) => { s.w *= k; s.pts = s.pts.map((q) => [q[0], q[1] * k, q[2]]); }); d.n.forEach((n) => { n.y *= k; }); }
+            adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh(); });
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
             if (e.key === inkKey(path) && !cur && !notesLayer.contains(document.activeElement)) reload(); // drawn in another tab
@@ -7536,7 +7719,17 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             const back = () => { if (box.isConnected && !on && !document.documentElement.classList.contains("rp-open")) setOn(true); };
             if (document.prerendering) document.addEventListener("prerenderingchange", () => setTimeout(back, 60), { once: true }); else setTimeout(back, 60);
         }
-        const api = { cleanup, toggle: () => setOn(!on), setOn, isOn: () => on, count: () => strokes.length, layout };
+        // drawTo: paints the writing onto another canvas, with the box's top left corner at (0, 0) in g's units (the
+        // calendar's picture and PDF; the handwriting reader with ink: one colour on white). png: the picked or all writing.
+        const drawTo = (g, o) => {
+            o = o || {};
+            if (dirty) measure();
+            const t0 = headTop(""), list = strokes.filter((s) => !gone(s) && (!o.picked || !sel.size || sel.has(s.id)));
+            list.forEach((s) => { const top = headTop(s.h); drawStroke(o.ink ? Object.assign({}, s, { c: o.ink, k: "p" }) : s, g, s.pts.map((q) => [q[0] * boxR.width, top + q[1] - t0])); });
+            return list.length;
+        };
+        const notesNow = () => { if (dirty) measure(); const t0 = headTop(""); return notes.filter((n) => !hidden(n.h)).map((n) => ({ x: n.x * boxR.width, y: headTop(n.h) + n.y - t0, w: Math.max(110, n.w * boxR.width), t: n.t, c: n.c })); };
+        const api = { cleanup, toggle: () => setOn(!on), setOn, isOn: () => on, count: () => strokes.length, layout, drawTo, notesNow, clear: doClear, picked: () => sel.size, png: (picked) => renderPng(strokes.filter((s) => !gone(s) && (!picked || !sel.size || sel.has(s.id)))) };
         // The page's own pen, so a scratch page can set it aside while it is open and give it back after
         if (!scr && !opt.scratch) window.__pagePen = { api, box, opt };
         return api;
@@ -8411,6 +8604,52 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             if (lastKind === "blocked") return { msg: "The AI declined to answer that." };
             return { msg: "The AI could not answer. Try again soon." };
         };
+        // Reads handwriting from a picture (the calendar's Turn writing into text): Gemini first, then a Groq model that takes
+        // pictures, if the key's model list has one. Only ever called from a tap, since the picture leaves the device.
+        // Resolves { text, by } or { msg }.
+        window.__aiVision = async (png, prompt, opt) => {
+            opt = opt || {};
+            const signal = opt.signal || new AbortController().signal;
+            if (!palKey) return { msg: "Unlock the library first." };
+            if (!aiAnyKey()) await aiLoad();
+            if (!aiAnyKey()) return { msg: "nokey" };
+            const m = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(String(png || ""));
+            if (!m) return { msg: "There is no writing to read." };
+            const tries = [];
+            if (aiKeyOf("gemini")) tries.push("gemini");
+            if (aiKeyOf("groq")) tries.push("groq");
+            let last = "";
+            for (const p of tries) {
+                if (signal.aborted) return { stop: true };
+                const ac = new AbortController(), onAbort = () => ac.abort(), timer = setTimeout(() => ac.abort(), 45000);
+                signal.addEventListener("abort", onAbort);
+                try {
+                    if (p === "gemini") {
+                        const r = await fetch(AI_URL, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": aiKeyOf("gemini") }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: m[1], data: m[2] } }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 4000, thinkingConfig: { thinkingBudget: 0 } } }) });
+                        if (r.status === 401 || r.status === 403) { last = "Gemini did not accept the key."; continue; }
+                        if (r.status === 429) { last = "The free limit is used up for now. Try again later."; continue; }
+                        const j = r.ok ? await r.json() : null;
+                        const t = ((j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((x) => x.text || "").join("").trim();
+                        if (t) return { text: t, by: "Gemini" };
+                        last = "Gemini could not read it.";
+                    } else {
+                        let ids = [];
+                        try { const r0 = await fetch(AI_GROQ_MODELS, { signal: ac.signal, headers: { Authorization: "Bearer " + aiKeyOf("groq") } }); const j0 = r0.ok ? await r0.json() : null; ids = ((j0 && j0.data) || []).map((x) => x && x.active !== false && typeof x.id === "string" ? x.id : "").filter((x) => /llama-4|vision|scout|maverick/i.test(x)); } catch (e) { ids = []; }
+                        if (!ids.length) { last = last || "Reading handwriting needs a Gemini key (Groq has no model for pictures on this key)."; continue; }
+                        const r = await fetch(AI_GROQ, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + aiKeyOf("groq") }, body: JSON.stringify({ model: ids[0], temperature: 0.1, max_tokens: 3000, messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: png } }] }] }) });
+                        if (r.status === 429) { last = "The free limit is used up for now. Try again later."; continue; }
+                        const j = r.ok ? await r.json() : null;
+                        const t = String((j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "").trim();
+                        if (t) return { text: t, by: "Groq " + ids[0].split("/").pop() };
+                        last = last || "Groq could not read it.";
+                    }
+                } catch (e) {
+                    if (signal.aborted) return { stop: true };
+                    last = navigator.onLine === false ? "You're offline. Your writing is still saved here." : ac.signal.aborted ? "That took too long. Try again." : "Could not reach the AI. Check your connection.";
+                } finally { clearTimeout(timer); signal.removeEventListener("abort", onAbort); }
+            }
+            return { msg: last || "The AI could not read it. Try again soon." };
+        };
         async function groqModels(signal) {
             try { const c = JSON.parse(localStorage.getItem("ai-groq-models") || "null"); if (c && Array.isArray(c.list) && c.list.length && Date.now() - c.at < 432e5) return c.list; } catch (e) { /* none saved */ }
             let list = GROQ_PREF.slice(0, 3);
@@ -9198,7 +9437,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             S.persisted().then((ok) => (ok ? true : S.persist())).catch(() => {});
         } catch (e) { /* storage blocked */ }
     };
-    window.__studyUnlocked = (key, salt, older) => { if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; palOlder = typeof older === "function" ? older : null; keepSafe(); try { window.dispatchEvent(new Event("sync-state")); } catch (e) { /* old browser */ } if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
+    window.__studyUnlocked = (key, salt, older) => { if (window.__calSeen) window.__calSeen(); if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; palOlder = typeof older === "function" ? older : null; keepSafe(); try { window.dispatchEvent(new Event("sync-state")); } catch (e) { /* old browser */ } if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
     window.__studyLocked = () => { const was = palKey; [...preLock].forEach((f) => { try { f(was); } catch (e) { /* already gone */ } }); palKey = null; palData = null; palSalt = ""; palOlder = null; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
     window.__paletteReady = () => !!palKey;
     const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -9975,6 +10214,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         if (/^\/locked\/neetcode/.test(location.pathname)) assets.push("/vendor/codemirror/cm.js"); // the code editor on practice problems
         const gv = (assets.find((a) => /^\/components\.js\?v=/.test(a)) || "").split("?v=")[1];
         assets.push("/glossary.json" + (gv ? "?v=" + gv : "")); // the same address glossary.load asks for
+        if (location.pathname === "/locked/") assets.push("/calendar.js" + (gv ? "?v=" + gv : "")); // the calendar, opened inside the library
         let same = 0, changed = 0, added = 0, failed = 0, gone = 0, stop = "";
         try {
             const pc = await caches.open(PAGES), ac = await caches.open(ASSETS);
@@ -10983,7 +11223,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // page group); a page under another password keeps its own key
         const m = location.pathname.match(/^\/locked\/[a-z0-9-]+\//);
         if (!m) return;
-        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k.startsWith("ncode:" + m[0].split("/")[2] + ":") || k.startsWith("ncchat:" + m[0].split("/")[2] + ":") || k.startsWith("aichat:" + m[0]) || k === "scratch-list" || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
+        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k.startsWith("ncode:" + m[0].split("/")[2] + ":") || k.startsWith("ncchat:" + m[0].split("/")[2] + ":") || k.startsWith("aichat:" + m[0]) || k === "scratch-list" || /^cal(act)?:[\d-]{4,7}$/.test(k) || k.startsWith("ink:/locked/calendar/") || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
         for (const name of names) {
             const v = safe(() => JSON.parse(LS.getItem(name)));
             if (!v || !v.iv || !v.ct) continue;

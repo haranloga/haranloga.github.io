@@ -784,10 +784,13 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         }
         // a tall element (a code block) is shown from its top rather than pushed under the header
         if (down && up) down = 0;
+        const y0 = window.scrollY;
         if (down || up) window.scrollTo({ top: window.scrollY + (down || -up), behavior: "instant" });
+        window.__focusLast = [Math.round(r.top), Math.round(r.bottom), down, up, y0, window.scrollY].join(" ");
     };
     document.addEventListener("focusin", (e) => {
         const a = e.target;
+        window.__focusLast = "in " + (Date.now() - keyAt);
         if (!(a instanceof Element) || Date.now() - keyAt > 600 || a.closest(FLOATS) || a.closest("[aria-modal='true'], dialog, .ai-card, .pal, .ce")) return;
         // after the browser's own scroll (if any), then once more when the page has settled
         setTimeout(() => clear(a), 0);

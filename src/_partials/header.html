@@ -93,6 +93,7 @@ if (_locked) {
 <% if (!_locked) { %><script type="speculationrules">{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.xml"}},{"not":{"href_matches":"/*\\?*"}}]},"eagerness":"moderate"}]}</script><% } %>
 <% if (_locked) { %><script type="speculationrules">{"prerender":[{"where":{"selector_matches":"a[rel~=next]"},"eagerness":"eager"},{"where":{"selector_matches":"a[rel~=prev], .bk-mpager a, .bk-chlist a, a.home-btn, .bk-crumbs a, .nb-bar__back, .qb-home"},"eagerness":"moderate"}],"prefetch":[{"where":{"and":[{"href_matches":"/locked/*"},{"not":{"href_matches":"/locked/*\\?*"}}]},"eagerness":"moderate"}]}</script><% } %>
 <script src="/components.js?v=<%= _v %>" defer></script>
+<% if (_locked) { %><script src="/study.js?v=<%= _v %>" defer></script><% } %>
 <% if (!_locked) { %><script>
 // Google Analytics only loads after the visitor accepts cookies (see the banner in footer.html)
 window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}

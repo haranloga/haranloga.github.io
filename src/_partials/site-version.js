@@ -3,7 +3,7 @@
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 module.exports = function siteVersion(srcDir) {
     const h = crypto.createHash("sha256");
-    const files = ["components.js", "qbank.js", "extras.css", "style.css", "glossary.json"].concat(fs.readdirSync(path.join(srcDir, "_css")).sort().map((x) => "_css/" + x));
+    const files = ["components.js", "study.js", "qbank.js", "extras.css", "style.css", "glossary.json"].concat(fs.readdirSync(path.join(srcDir, "_css")).sort().map((x) => "_css/" + x));
     for (const f of files) { try { h.update(fs.readFileSync(path.join(srcDir, f))); } catch (e) { /* optional file */ } }
     return h.digest("hex").slice(0, 10);
 };

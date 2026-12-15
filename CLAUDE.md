@@ -319,3 +319,28 @@ Pages must open fitted to the screen with pinch zoom still allowed (the viewport
 ## Focus music (/locked/ only)
 
 The last IIFE in `components.js`. The reader adds their own audio files (MP3, M4A, OGG, WAV, FLAC and the like, 300 MB in all), kept on this device in IndexedDB `focus-music` (store `tracks`) and never synced or backed up. A note button in the site header (`.mu-chip`) opens the player (`.mu`): play/pause, previous/next, seek, volume, repeat (off, all, one), shuffle and removing a track. Track, position and play state are kept in localStorage `mu-state`, so the next page carries on in the same tab; if the browser blocks sound before a tap, the button asks for one. Lock-screen and headset controls use the Media Session API, and two tabs never play at once (BroadcastChannel `mu`). `window.__music.state()` is for tests.
+
+## Two scripts: components.js and study.js
+
+`src/components.js` is what every page runs (theme, motion, code colours, glossary, `enhanceProse`, layers, mind maps, search shortcut, the "New version ready" check and the tab heartbeat). Everything else (the local database `LS`, library, books, study tools, highlights, Ask AI, flashcards, ink, editor, sync, the locked-page decryption and unlock) is `src/study.js`, loaded only on locked pages by `header.html` (`<% if (_locked) %>`, `defer`, after components.js, so both share one global scope and study.js may use what components.js defines but never the other way round, except behind `typeof` or `window.__x &&` guards). Both are in the site version hash, the service worker's asset list and the Check workflow. Sections of CLAUDE.md that say "in components.js" for a locked-page feature mean study.js now.
+
+## Layers, back gesture and focus
+
+The layers IIFE in components.js (`window.__layers`) watches the open pop-ups (Ask AI, flashcards, palette, paper, editor, diagram viewer, image zoom, sheets). While one is open it keeps a single guard history entry (`{__lg: 1}`), so the Android back gesture closes the top layer instead of leaving the page; a close by button takes the entry back. Tab stays inside an `aria-modal` layer and Esc closes it when its own code did not. Same-document navigations (pushState) do not count as leaving. A new kind of pop-up goes in its `DEFS`.
+
+## Unlock: idle lock, fingerprint, reminders
+
+- Idle lock is on by default: `lock-idle` unset means 30 minutes (`window.__lockIdle {get, stale, set}`), and it applies to a key remembered for days too: `resume()` forgets the remembered key when the last activity (`lock-active`) is older than that.
+- Fingerprint or face unlock (locked-page IIFE in study.js, `window.__bio {state, off}`): WebAuthn with the PRF extension, platform authenticator, user verification required. The 32 key bits are sealed with AES-GCM under HKDF(PRF output, salt = the payload salt, info `locked-bio-v1`) and kept in IndexedDB `locked-bio` (store `b`, keyed by salt, `{v, id, ps, iv, ct, at}`). Never the password and never the raw key in storage; the bits are zeroed after use. The password always works; a failed or cancelled prompt leaves the form. Enrolled by the "Use fingerprint" box at unlock, removed in the Data dialog. A new password (new salt) needs a new enrolment. Tested in CI with a CDP virtual authenticator (`tests/e2e/specs/lock.spec.js`).
+- Study reminders (`window.__openReminders`, library tools and the palette): a daily study time and the exam date as a calendar file (`.ics`, RRULE daily with an alarm) or Google Calendar links, no server. The due-card count shows on the installed app's icon (Badging API, `window.__cardsDueAll`, `badge-off` turns it off). Settings in localStorage `study-reminder` and the exam in `fc-settings`.
+- Ctrl+K also searches the question bank: `qbData()` decrypts `/locked/questions/` with the in-memory key and builds the index in memory only (questions `qq`, answer sections `qa`); locking drops it.
+
+## Service worker: saved copy after 3 s
+
+`sw.js` `page()` races the network against 3 s: on a slow connection the saved copy shows and the network answer still updates the cache.
+
+## Browser tests
+
+`tests/e2e/` (Playwright 1.63, run by `.github/workflows/e2e.yml` on branch pushes and before every deploy, which needs it to pass): builds a test site with a test password and fixture notebook, book and answer (`build-test-site.cjs`), then runs the specs at desktop, Tab S8+ portrait and landscape and phone sizes, in light and dark. Failures print their error context in the log and every screenshot is printed as a small base64 JPEG (`SHOT <name> <base64>`), because artifact downloads may be blocked. No browser is installed locally: push a branch and read the run's log.
+
+The locked-page CSP allows the speculation rules by their sha256 too (computed in header.html from its own text), because Chrome blocks them under a meta CSP even with `'inline-speculation-rules'`.

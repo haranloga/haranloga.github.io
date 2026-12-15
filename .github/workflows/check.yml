@@ -35,6 +35,7 @@ jobs:
       - name: Check scripts parse
         run: |
           node --check src/components.js
+          node --check src/study.js
           node --check src/qbank.js
           node --check scripts/question-bank.cjs
           node --check scripts/qb-answers.cjs
@@ -42,7 +43,7 @@ jobs:
           node --check src/sw.js
           node --check src/vendor/sqlite/db-worker.js
           # Regex lookbehind breaks the whole script on older Safari
-          if grep -n '(?<[=!]' src/components.js src/qbank.js scripts/qb-answers.cjs scripts/qb-diagram.cjs; then echo "Regex lookbehind found in a site script"; exit 1; fi
+          if grep -n '(?<[=!]' src/components.js src/study.js src/qbank.js scripts/qb-answers.cjs scripts/qb-diagram.cjs; then echo "Regex lookbehind found in a site script"; exit 1; fi
 
       - name: Check code blocks
         run: node scripts/check-code-blocks.cjs

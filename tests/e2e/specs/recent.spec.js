@@ -20,7 +20,7 @@ test("Recent pages lists visited pages newest first, opens them, removes and cle
         }
         await expect(page.locator(".rcn .rcn__box")).toBeVisible();
     };
-    await expect(page.locator(".app-tabs .app-tabs__b")).toHaveCount(7);
+    await expect(page.locator(".app-tabs .app-tabs__b")).toHaveCount(8);
     await open();
     const rows = page.locator(".rcn .rcn__it");
     await expect(rows).toHaveCount(3);

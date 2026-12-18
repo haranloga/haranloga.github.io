@@ -4386,6 +4386,9 @@ html.rp-open .rp { transform: none; }
 @media print { .rp, .rp-tab { display: none !important; } }
 .ink-selgrp { background: color-mix(in oklab, var(--accent) 12%, transparent); border-radius: var(--radius-sm); padding: 0 0.25rem; }
 .ink-pastegrp[hidden] { display: none; }
+/* Copy and Paste stand out, so it is plain where they are */
+.ink-pastegrp { background: color-mix(in oklab, var(--accent) 12%, transparent); border-radius: var(--radius-sm); padding: 0 0.25rem; }
+.ink-bar [data-i="selcopy"], .ink-bar [data-i="paste"] { font-weight: 600; color: var(--accent); }
 .ink-notes { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 85; pointer-events: none; }
 .ink-note { position: absolute; left: 0; top: 0; pointer-events: auto; min-width: 110px; border-radius: var(--radius-sm); background: var(--nc, #fde68a); color: #1f1f1f; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 .ink-note[hidden] { display: none; }

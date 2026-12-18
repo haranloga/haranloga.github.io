@@ -8907,7 +8907,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             ui.querySelector('[data-i="redo"]').disabled = !redo.length && !(opt.can && opt.can("redo"));
             ui.querySelector('[data-i="clear"]').disabled = !strokes.length;
             ui.querySelector('[data-i="pagecard"]').hidden = !!opt.path && opt.cardBook === undefined;
-            say(on ? (sel.size || selN.size ? (prefs.tool === "snip" ? selSay() : sel.size + " selected. Drag to move, pick a colour to recolour.") : prefs.tool === "snip" ? "Drag a box round ink to copy or cut it" : leveling ? "Drag a box round the writing to level it" : prefs.tool === "note" ? "Tap the page to put a sticky note there" : prefs.tool === "text" ? "Tap where the text goes, then type or write with the S Pen" : prefs.tool === "lasso" && !sel.size ? "Circle ink to select it" : stat()) : "");
+            say(on ? (sel.size || selN.size ? (prefs.tool === "snip" ? selSay() : sel.size + " selected. Drag to move, pick a colour, or Copy to paste it on another page.") : prefs.tool === "snip" ? "Drag a box round ink to copy or cut it" : leveling ? "Drag a box round the writing to level it" : prefs.tool === "note" ? "Tap the page to put a sticky note there" : prefs.tool === "text" ? "Tap where the text goes, then type or write with the S Pen" : prefs.tool === "lasso" && !sel.size ? "Circle ink to select it" : stat()) : "");
         }
         const mainPen = !scr && (!opt.path || opt.main); // the page's own pen (a chapter, or a view of the question bank): its on/off carries to the next page in this tab
         function setOn(v) {

@@ -183,3 +183,76 @@ test("snip: a large selection copies and pastes quickly, and fits a narrower pag
     expect(bx[2]).toBeLessThanOrEqual(pg[1] + 10);
     expect(errors).toEqual([]);
 });
+
+// The calendar's pages have the same pen: what is copied on a page of a book pastes on the calendar, and ink circled
+// there with Select (not only Snip) copies back to a book
+const cink = (page, f) => page.evaluate((f) => { const c = [...document.querySelectorAll(".ink-cv:not(.ink-cv--panel)")].find((x) => x.isConnected && x.__ink); return c ? c.__ink[f]() : null; }, f);
+const calOpen = async (page, hash) => {
+    await page.goto("about:blank");
+    await page.goto("/locked/" + hash);
+    await expect(page.locator(".cal .cal-title__t")).not.toHaveText("", { timeout: 20000 });
+    await page.waitForFunction(() => [...document.querySelectorAll(".ink-cv:not(.ink-cv--panel)")].some((x) => x.isConnected && x.__ink));
+};
+test("snip: copy on a book page, paste on the calendar, circle it there with Select, copy it back to a book", async ({ page }) => {
+    const errors = watchErrors(page);
+    await unlock(page, A);
+    await penOn(page);
+    const a = await area(page);
+    await page.keyboard.press("b");
+    await pen(page, [line(a.x0 + 10, a.y0, a.x0 + 10, a.y0 + 50), line(a.x0 + 40, a.y0, a.x0 + 40, a.y0 + 50), line(a.x0, a.y0 + 25, a.x0 + 60, a.y0 + 25)], 30);
+    await page.keyboard.press("s");
+    await pen(page, [[[a.x0 - 8, a.y0 - 8], [a.x0 + 80, a.y0 + 60]]], 50);
+    await frames(page);
+    expect(await ink(page, "picked")).toBe(3);
+    await page.locator(`${sel} [data-i="selcopy"]`).click();
+    await page.locator(`${sel} [data-i="toggle"][aria-label="Done"]`).click();
+    await saved(page);
+
+    // the calendar's month page: Paste is there once the pen is on
+    await calOpen(page, "#cal=m/2027-03");
+    if (!(await cink(page, "on"))) await page.locator(".ink-fab").filter({ visible: true }).first().click();
+    await expect.poll(() => cink(page, "on")).toBe(true);
+    const c0 = await cink(page, "count");
+    const paste = page.locator(`${sel} [data-i="paste"]`).filter({ visible: true });
+    await expect(paste).toBeVisible();
+    await paste.click();
+    await expect.poll(() => cink(page, "count")).toBe(c0 + 3);
+    const bb = await cink(page, "selBox");
+    await page.locator(`${sel} [data-i="toggle"][aria-label="Done"]`).filter({ visible: true }).click();
+    await expect.poll(() => cink(page, "pending"), { timeout: 8000 }).toBe(false);
+    await page.waitForTimeout(600);
+
+    // kept with that month after a reload
+    await calOpen(page, "#cal=m/2027-03");
+    await expect.poll(() => cink(page, "count"), { timeout: 15000 }).toBe(c0 + 3);
+    if (!(await cink(page, "on"))) await page.locator(".ink-fab").filter({ visible: true }).first().click();
+    await expect.poll(() => cink(page, "on")).toBe(true);
+    // Select (the circling tool) picks it, and Copy is right there
+    await page.keyboard.press("l");
+    const m = 14, poly = [[bb[0] - m, bb[1] - m], [bb[2] + m, bb[1] - m], [bb[2] + m, bb[3] + m], [bb[0] - m, bb[3] + m], [bb[0] - m, bb[1] - m + 2]];
+    const pts = [];
+    for (let i = 0; i < poly.length - 1; i++) for (let j = 0; j < 8; j++) pts.push([poly[i][0] + ((poly[i + 1][0] - poly[i][0]) * j) / 8, poly[i][1] + ((poly[i + 1][1] - poly[i][1]) * j) / 8]);
+    pts.push(poly[poly.length - 1]);
+    await page.evaluate((pts) => {
+        const cv = [...document.querySelectorAll(".ink-cv:not(.ink-cv--panel)")].find((x) => x.isConnected && x.__ink);
+        const ev = (type, x, y, b) => cv.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 61, pointerType: "pen", isPrimary: true, clientX: x, clientY: y, pressure: b ? 0.6 : 0, buttons: b, button: 0 }));
+        ev("pointerdown", pts[0][0], pts[0][1], 1);
+        for (let i = 1; i < pts.length; i++) ev("pointermove", pts[i][0], pts[i][1], 1);
+        ev("pointerup", pts[pts.length - 1][0], pts[pts.length - 1][1], 0);
+    }, pts);
+    await frames(page);
+    expect(await cink(page, "picked")).toBe(3);
+    const copy = page.locator(`${sel} [data-i="selcopy"]`).filter({ visible: true });
+    await expect(copy).toBeVisible();
+    await copy.click();
+    await page.locator(`${sel} [data-i="toggle"][aria-label="Done"]`).filter({ visible: true }).click();
+    await page.waitForTimeout(600);
+
+    // back on a book page: Paste puts the three strokes there
+    await unlock(page, B);
+    await penOn(page);
+    const n0 = await ink(page, "count");
+    await page.locator(`${sel} [data-i="paste"]`).click();
+    await expect.poll(() => ink(page, "count")).toBe(n0 + 3);
+    expect(errors).toEqual([]);
+});

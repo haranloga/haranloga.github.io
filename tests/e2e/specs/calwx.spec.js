@@ -44,7 +44,7 @@ test("weather: set up, hour by hour, air quality, sun, warnings, units, week and
     await page.route(/https:\/\/api\.bigdatacloud\.net\/.*/, (r) => { named.push(r.request().url()); r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ city: "London", principalSubdivision: "England", countryName: "United Kingdom" }) }); });
     const k = ymd(new Date());
     await open(page, "#cal=d/" + k);
-    await page.evaluate(() => { localStorage.removeItem("wx-set"); localStorage.removeItem("wx-warned"); if (window.__wxStore) { window.__wxStore.clear(); window.__wxStore.setPlace(null); } });
+    await page.evaluate(() => { localStorage.removeItem("wx-set"); localStorage.removeItem("wx-warned"); localStorage.removeItem("cal-wx-more"); if (window.__wxStore) { window.__wxStore.clear(); window.__wxStore.setPlace(null); } });
     await open(page, "#cal=d/" + k);
     const card = page.locator(".cal-wx");
     await card.locator(".cal-wx__setup").click();
@@ -77,7 +77,27 @@ test("weather: set up, hour by hour, air quality, sun, warnings, units, week and
     expect(raw).toContain('"ct"');
     expect(raw).not.toContain("Europe/London");
     await expectFits(page);
+    // small at first: now and the warnings in view, air, the sun and the hours behind More
+    await expect(card.locator(".cal-wx__warn li").first()).toBeVisible();
+    await expect(card.locator(".cal-wx__hrs")).toBeHidden();
+    await expect(card.locator(".cal-wx__row")).toBeHidden();
+    const small = await card.evaluate((el) => el.getBoundingClientRect().height);
     await shots(page, testInfo, "cal-weather-day");
+    const more = card.locator(".cal-wx__more");
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
+    await expect(card.locator(".cal-wx__hrs")).toBeVisible();
+    await expect(card.locator(".cal-wx__aq")).toBeVisible();
+    await expect(card.locator(".cal-wx__more")).toHaveAttribute("aria-expanded", "true");
+    await expect(card.locator(".cal-wx__more")).toBeFocused();
+    expect(await card.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(small + 60);
+    await expectFits(page);
+    await shots(page, testInfo, "cal-weather-more");
+    // remembered
+    await page.reload();
+    await expect(page.locator(".cal-wx .cal-wx__hrs")).toBeVisible({ timeout: 15000 });
+    await page.locator(".cal-wx .cal-wx__more").click();
+    await expect(page.locator(".cal-wx .cal-wx__hrs")).toBeHidden();
 
     // °F
     await card.locator('[data-wx="set"]').last().click();

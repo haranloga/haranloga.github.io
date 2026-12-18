@@ -1228,7 +1228,7 @@
         const fmb = e.target.closest("[data-fmb]");
         if (fmb && S.sec.contains(fmb)) { e.preventDefault(); fmSet(fmb.dataset.fmb); return; }
         const wxb = e.target.closest("[data-wx]");
-        if (wxb && S.sec.contains(wxb)) { e.preventDefault(); const w = wxb.dataset.wx; if (w === "set") wxDlg(); else if (w === "refresh") { wxb.classList.add("is-busy"); wxLoad(true).then(() => { wxb.classList.remove("is-busy"); wxAfter(); }); } return; }
+        if (wxb && S.sec.contains(wxb)) { e.preventDefault(); const w = wxb.dataset.wx; if (w === "set") wxDlg(); else if (w === "more") { lsSet("cal-wx-more", wxMore() ? "" : "1"); wxPaint(); const m = S.body.querySelector(".cal-wx__more"); if (m) m.focus(); } else if (w === "refresh") { wxb.classList.add("is-busy"); wxLoad(true).then(() => { wxb.classList.remove("is-busy"); wxAfter(); }); } return; }
         const vcb = e.target.closest("[data-vc]");
         if (vcb && S.sec.contains(vcb)) { e.preventDefault(); vcClick(vcb); return; }
         }
@@ -3507,9 +3507,13 @@ ${own ? `<button type="button" data-a="pg-del" class="is-danger">Delete this pag
         else if ((S.v === "w" || S.v === "m") && !penOn() && !S.penOn && !document.querySelector(".cal-dlg")) draw(true);
     }
     const wxAgo = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : Math.round(m / 60) + " h ago"; };
+    // the day's weather opens small (where, now, the warnings); More shows air quality, the sun and the hours, and is remembered
+    const wxMore = () => lsGet("cal-wx-more", "") === "1";
     function wxPaint() {
         const box = S && S.v === "d" && S.body.querySelector(".cal-wx");
         if (!box) return;
+        const more = wxMore();
+        box.classList.toggle("is-more", more);
         const st = wxSet(), k = ymd(S.d), isToday = k === ymd(today()), past = S.d < today();
         if (!st.on) {
             box.hidden = past;
@@ -3519,7 +3523,7 @@ ${own ? `<button type="button" data-a="pg-del" class="is-danger">Delete this pag
         const d = wxDay(k), H = wxHours(k);
         const where = WX ? (WX.src === "city" ? WX.n : "My location" + (WX.n ? " · " + WX.n : isFinite(WX.lat) && isFinite(WX.lon) ? " · " + Math.abs(WX.lat).toFixed(2) + "° " + (WX.lat < 0 ? "S" : "N") + ", " + Math.abs(WX.lon).toFixed(2) + "° " + (WX.lon < 0 ? "W" : "E") : "")) : "";
         const err = wxErr === "denied" ? "Location is blocked for this site. Allow it in the browser's site settings, or pick a city." : wxErr === "loc" ? "Couldn't find where you are just now." : wxErr === "net" ? "Couldn't reach the weather service." : wxErr === "offline" ? "You're offline." : "";
-        const head = `<div class="cal-wx__h"><span class="cal-wx__where">📍 ${esc(where || "Weather")}${WX ? `<small>Updated ${esc(wxAgo(WX.t))}</small>` : ""}</span><button type="button" class="cal-ib cal-wx__btn" data-wx="refresh" aria-label="Update the weather" title="Update the weather">${I.redo}</button><button type="button" class="cal-ib cal-wx__btn" data-wx="set" aria-label="Weather settings" title="Weather settings">${I.gear}</button></div>`;
+        const head = `<div class="cal-wx__h"><span class="cal-wx__where">📍 ${esc(where || "Weather")}${WX ? `<small>Updated ${esc(wxAgo(WX.t))}</small>` : ""}</span>${WX ? `<button type="button" class="cal-ib cal-wx__btn cal-wx__more" data-wx="more" aria-expanded="${more}" aria-label="${more ? "Less weather" : "More weather: air, sun and the hours"}" title="${more ? "Less weather" : "More weather"}">${more ? I.up : I.down}</button>` : ""}<button type="button" class="cal-ib cal-wx__btn" data-wx="refresh" aria-label="Update the weather" title="Update the weather">${I.redo}</button><button type="button" class="cal-ib cal-wx__btn" data-wx="set" aria-label="Weather settings" title="Weather settings">${I.gear}</button></div>`;
         if (!d) {
             box.hidden = past && !!WX;
             box.innerHTML = head + `<p class="cal-muted cal-small">${esc(err || (WX ? (past ? "No weather for past days." : "The forecast reaches 16 days ahead.") : "Getting the weather…"))}</p>`;

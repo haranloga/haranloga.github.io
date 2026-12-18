@@ -8263,7 +8263,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             if (len < 12) { const hit = strokes.filter((s) => visible(s) && nearStroke(s, poly[0][0], poly[0][1], 10)).pop(); sel = new Set(hit ? [hit.id] : []); }
             else sel = new Set(strokes.filter((s) => { if (!visible(s)) return false; const top = headTop(s.h); let n = 0; s.pts.forEach((q) => { const [X, Y] = toScreen(s, q, top); if (inPoly(X, Y, poly)) n++; }); return n / s.pts.length >= 0.5; }).map((s) => s.id));
             // Snip takes the sticky notes and text boxes whose top left corner is in the box too
-            selN = new Set(snip && len >= 12 ? notes.filter((n) => { const el = noteEls.get(n.id); if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return inPoly(r.left + 4, r.top + 4, poly); }).map((n) => n.id) : []);
+            selN = new Set(snip && len >= 12 ? notes.filter((n) => { if (hidden(n.h)) return false; const x = boxR.left + n.x * boxR.width, y = toClientY(headTop(n.h) + n.y); return inPoly(x + 4, y + 4, poly) || inPoly(x + 30, y + 20, poly); }).map((n) => n.id) : []);
             placeNotes();
             say(sel.size || selN.size ? selSay() : snip ? "Nothing in the box. Drag a box round some ink." : "Nothing selected. Circle some ink.");
             refresh(); schedule();

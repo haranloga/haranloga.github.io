@@ -9,6 +9,9 @@ const sel = ".ink-ui:not(.ink-ui--panel)";
 const ink = (page, f) => page.evaluate((f) => { const c = document.querySelector(".ink-cv--page"); return c && c.__ink ? c.__ink[f]() : null; }, f);
 
 async function penOn(page) {
+    // the pen may still be on from the page before
+    await page.waitForFunction(() => { const c = document.querySelector(".ink-cv--page"); return c && c.__ink; });
+    if (await ink(page, "on")) return;
     await page.locator(`${sel} .ink-fab`).click();
     await page.waitForFunction(() => { const c = document.querySelector(".ink-cv--page"); return c && c.__ink && c.__ink.on(); });
 }

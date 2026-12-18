@@ -8856,7 +8856,8 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 const put = a.put !== back, si = new Set(a.ss.map((x) => x.id)), ni = new Set(a.ns.map((n) => n.id));
                 strokes = strokes.filter((x) => !si.has(x.id)); notes = notes.filter((n) => !ni.has(n.id));
                 if (put) { strokes = strokes.concat(a.ss); notes = notes.concat(a.ns); }
-                sel = new Set(); selN = new Set();
+                // what comes back (a paste redone, a cut undone) is picked, ready to drag, copy or delete again
+                sel = new Set(put ? a.ss.map((x) => x.id) : []); selN = new Set(put ? a.ns.map((n) => n.id) : []);
                 size = strokes.reduce((n, x) => n + sizeOf(x), 0);
                 placeNotes();
                 return;

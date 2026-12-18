@@ -118,9 +118,14 @@ test("snip: cut takes the ink away (undo brings it back), a sticky note comes al
     const n0 = await ink(page, "count"), m0 = await ink(page, "notes");
     expect(m0).toBeGreaterThanOrEqual(1);
     await page.keyboard.press("s");
-    await pen(page, [[[a.x0 - 6, a.y0 - 6], [a.x0 + 90, a.y0 + 80]]], 50);
+    // the box round the stroke and the note where it shows on screen
+    const nr = await page.evaluate(() => { const r = [...document.querySelectorAll(".ink-note")].pop().getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+    const bx = [Math.min(a.x0 - 6, nr[0] - 6), Math.min(a.y0 - 6, nr[1] - 6), Math.max(a.x0 + 90, nr[0] + 50), Math.max(a.y0 + 40, nr[1] + 40)];
+    await pen(page, [[[bx[0], bx[1]], [bx[2], bx[3]]]], 50);
     await frames(page);
-    expect(await ink(page, "picked")).toBe(2);
+    const got = await ink(page, "picked");
+    if (got !== 2) console.log("SNIP note", JSON.stringify({ a, nr, bx, got, sel: await ink(page, "selBox"), on: await ink(page, "on"), tool: await page.evaluate(() => { const b = document.querySelector('.ink-ui:not(.ink-ui--panel) [data-tool][aria-pressed="true"]'); return b && b.dataset.tool; }), active: await page.evaluate(() => document.activeElement && document.activeElement.className) }));
+    expect(got).toBe(2);
     await page.locator(`${sel} [data-i="selcut"]`).click();
     await expect.poll(() => ink(page, "count")).toBe(n0 - 1);
     expect(await ink(page, "notes")).toBe(m0 - 1);

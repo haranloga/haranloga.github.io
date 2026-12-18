@@ -4276,6 +4276,9 @@ html.fc-open { overflow: hidden; }
 .ink-cv.is-on { pointer-events: auto; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 html.ink-on { overscroll-behavior: contain; }
 .ink-cv.ink-cv--panel { z-index: 122; }
+/* The stroke being drawn, the eraser ring and the lasso: a layer of their own above the ink, so a pen move redraws only them */
+.ink-lv { position: fixed; left: 0; top: 0; z-index: 80; pointer-events: none; }
+.ink-lv.ink-lv--panel { z-index: 122; }
 .ink-notes.ink-notes--panel { z-index: 123; }
 .ink-ui.ink-ui--panel { left: auto; width: var(--rp-w); z-index: 124; }
 .ink-ui [hidden] { display: none !important; }

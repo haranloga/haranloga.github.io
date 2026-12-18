@@ -3229,7 +3229,8 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const hlPath = (p) => String(p || location.pathname).replace(/\/?$/, "/");
     const hlKey = (p) => "hl:" + hlPath(p);
     const hlClean = (arr) => (Array.isArray(arr) ? arr : []).filter((h) => h && typeof h.q === "string" && h.q && typeof h.id === "string" && /^[a-z0-9]{4,16}$/.test(h.id)).map((h) => ({ id: h.id, q: h.q, pre: String(h.pre || ""), suf: String(h.suf || ""), note: String(h.note || ""), at: +h.at || 0, ts: +h.ts || 0, c: [1, 2, 3, 4, 5].includes(+h.c) ? +h.c : 0, ai: h.ai ? 1 : 0, code: h.code ? 1 : 0, pin: h.pin ? 1 : 0, v: h.v === "c" ? "c" : "b", sq: String(h.sq || "").slice(0, 600), ...(typeof h.tt === "string" && h.tt.trim() ? { tt: h.tt.replace(/\s+/g, " ").trim().slice(0, 90) } : {}), ...(typeof h.af === "string" && /^[a-z0-9]{4,16}$/.test(h.af) ? { af: h.af } : {}) }));
-    const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+    // In pieces: one call with every byte as an argument stops working past about 150 KB (a page with a lot of ink)
+    const toB64 = (buf) => { const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf); let t = ""; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
     async function hlRead(p) {
         const raw = load(hlKey(p), null), key = palKey;
         if (!raw || !raw.iv || !raw.ct || !key) return [];
@@ -3526,6 +3527,18 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const INK_GROUP_MS = 4000, INK_GROUP_W = 360, INK_GROUP_H = 160;
     const inkBox = (pts, W) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; pts.forEach((q) => { const x = q[0] * W; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }); return [x0, y0, x1, y1]; };
     const inkUnion = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+    // Distance from a point to a line segment, and whether a line of points (P) comes within r of the segment a-b
+    const segDist = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy; const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0; return Math.hypot(ax + t * dx - px, ay + t * dy - py); };
+    const segCross = (ax, ay, bx, by, cx, cy, dx, dy) => { const d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax), d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx), d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx); return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)); };
+    const inkTouches = (P, ax, ay, bx, by, r) => {
+        if (!P.length) return false;
+        if (P.length === 1) return segDist(P[0][0], P[0][1], ax, ay, bx, by) <= r;
+        for (let i = 1; i < P.length; i++) {
+            const [cx, cy] = P[i - 1], [dx, dy] = P[i];
+            if (segDist(cx, cy, ax, ay, bx, by) <= r || segDist(dx, dy, ax, ay, bx, by) <= r || segDist(ax, ay, cx, cy, dx, dy) <= r || segDist(bx, by, cx, cy, dx, dy) <= r || segCross(ax, ay, bx, by, cx, cy, dx, dy)) return true;
+        }
+        return false;
+    };
     // A stroke joins a group when it touches the group's box, padded by about a letter, and the group stays word or phrase sized
     // (a group moves as one, so one wider than a phone screen would run off it)
     const inkJoins = (g, b) => {
@@ -7687,7 +7700,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         let strokes = [], notes = [], sel = new Set(), undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
         // every change kept for undo carries when it was made, so a part of the page with its own undo (opt.undo) can go first when it is newer
         undo.push = function (x) { if (x && typeof x === "object") x.at = Date.now(); return Array.prototype.push.call(this, x); };
-        (window.__saving = window.__saving || []).push(() => writing); // the update banner waits for it
+        (window.__saving = window.__saving || []).push(() => flushSave()); // the update banner waits for it (and a save waiting for the pen to rest goes now)
         let size = 0; // characters of the packed strokes, to hold the page under its limit
         // opt.unit: the page is drawn the same on every screen, larger or smaller as a whole (the calendar). Points are kept in
         // the page's own units (unit wide), so y and the pen's width scale with the width too, not only x. In memory they are
@@ -7700,7 +7713,10 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             strokes.forEach(one); notes.forEach(one);
             undo.concat(redo).forEach((a) => Object.keys(a || {}).forEach((x) => one(a[x])));
         };
-        const sizeOf = (s) => JSON.stringify(inkPack(s)).length;
+        // a stroke's packed size, worked out once per stroke (a changed stroke is a new object): adding up every stroke on
+        // each erase or undo was a pause on a page full of writing
+        const sizeMemo = new WeakMap();
+        const sizeOf = (s) => { let n = sizeMemo.get(s); if (n === undefined) { n = JSON.stringify(inkPack(s)).length; sizeMemo.set(s, n); } return n; };
 
         // ── Layers ──
         const cv = document.createElement("canvas");
@@ -7708,6 +7724,14 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         cv.setAttribute("aria-hidden", "true");
         document.body.appendChild(cv);
         const ctx = cv.getContext("2d");
+        // The live layer above it: the stroke being drawn, the eraser ring, the lasso and the level box. A pen move redraws
+        // only this layer; the writing below is drawn again only when it changes (redrawing all of it on every move of the
+        // pen is what made the pen lag on a page with a lot of writing)
+        const lv = document.createElement("canvas");
+        lv.className = "ink-lv" + (scr ? " ink-lv--panel" : "");
+        lv.setAttribute("aria-hidden", "true");
+        document.body.appendChild(lv);
+        const lctx = lv.getContext("2d");
         const ui = document.createElement("div");
         ui.className = "ink-ui" + (scr ? " ink-ui--panel" : "");
         ui.innerHTML = `<button type="button" class="ink-fab" data-i="toggle" aria-pressed="false" aria-label="Pen mode" title="Write and draw on this page. Drag to move it anywhere">${PEN_ICON()}<span>Pen</span><i class="ink-fab__dot" aria-hidden="true"></i></button>
@@ -7811,7 +7835,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
 
         // ── Where things are ──
         // Headings, content blocks and the summary line of each folding section are the anchors; their page positions are measured once per layout
-        let heads = [], hid = new Map(), sums = new Map(), boxR = { left: 0, width: 1 }, dirty = true, away = new WeakSet();
+        let heads = [], hid = new Map(), sums = new Map(), boxR = { left: 0, width: 1 }, dirty = true, away = new WeakSet(), layoutVer = 0;
         // Is it on the page right now? A closed <details> keeps its contents laid out where they would be if it were open
         // (Chrome hides them with content-visibility), so a box with a size is not enough: the browser is asked.
         const shown = (el) => {
@@ -7848,6 +7872,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             heads.sort((a, b) => a.top - b.top);
             heads.unshift({ id: "", top: toPageY(r.top) });
             dirty = false;
+            layoutVer++;
             reproject();
         };
         const headTop = (id) => { if (dirty) measure(); if (!id) return heads[0].top; const h = heads.find((x) => x.id === id); if (h) return h.top; const t = hid.get(id); return t != null ? t : heads[0].top; };
@@ -8129,10 +8154,14 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const sig = [w, h, view.left, view.top, dpr].join(",");
             if (sig === fitWas && cv.width) return false;
             fitWas = sig;
-            cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-            cv.style.left = view.left + "px"; cv.style.top = view.top + "px";
-            cv.style.width = w + "px"; cv.style.height = h + "px";
+            for (const c of [cv, lv]) {
+                c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+                c.style.left = view.left + "px"; c.style.top = view.top + "px";
+                c.style.width = w + "px"; c.style.height = h + "px";
+            }
             ctx.setTransform(dpr, 0, 0, dpr, -view.left * dpr, -view.top * dpr); // drawing stays in page-client coordinates
+            lctx.setTransform(dpr, 0, 0, dpr, -view.left * dpr, -view.top * dpr);
+            lDrew = false; // a canvas given a new size is empty
             if (scr) { const s = notesLayer.style; s.left = view.left + "px"; s.top = view.top + "px"; s.width = w + "px"; s.height = h + "px"; s.overflow = "hidden"; }
             dirty = true;
             return true;
@@ -8160,23 +8189,34 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 g.stroke();
                 return;
             }
-            // Curves between the midpoints of neighbouring points, each as wide as the pressure there
+            // Curves between the midpoints of neighbouring points, each as wide as the pressure there. Neighbours of about the
+            // same width (within a tenth of the pen's width, under a device pixel) share one path: one path per segment made
+            // a long stroke thousands of draws
+            const qw = Math.max(0.25, s.w * 0.1);
+            let wNow = -1;
             for (let i = 1; i < P.length; i++) {
                 const from = i > 1 ? [(P[i - 1][0] + P[i][0]) / 2, (P[i - 1][1] + P[i][1]) / 2] : P[0];
                 const to = i < P.length - 1 ? [(P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2] : P[i];
-                g.lineWidth = widthAt(s, (s.pts[i - 1][2] + s.pts[i][2]) / 2);
-                g.beginPath(); g.moveTo(from[0], from[1]);
+                const w = Math.max(qw, Math.round(widthAt(s, ((s.pts[i - 1] || s.pts[0])[2] + (s.pts[i] || s.pts[s.pts.length - 1])[2]) / 2) / qw) * qw);
+                if (w !== wNow) { if (wNow >= 0) g.stroke(); g.lineWidth = w; g.beginPath(); g.moveTo(from[0], from[1]); wNow = w; }
                 g.quadraticCurveTo(P[i][0], P[i][1], to[0], to[1]);
-                g.stroke();
             }
+            if (wNow >= 0) g.stroke();
         }
         // Strokes that touch the screen right now
+        // (its top and bottom on the page are worked out once per layout, not on every frame)
+        const vspan = new WeakMap();
         const visible = (s) => {
             if (gone(s)) return false;
-            const top = headTop(s.h);
-            let y0 = 1e9, y1 = -1e9;
-            for (const q of s.pts) { const y = toClientY(top + q[1]); if (y < y0) y0 = y; if (y > y1) y1 = y; }
-            return y1 + s.w > view.top - 10 && y0 - s.w < view.top + view.height + 10;
+            let b = vspan.get(s);
+            if (!b || b.v !== layoutVer || b.p !== s.pts || b.h !== s.h) {
+                const top = headTop(s.h);
+                let y0 = 1e9, y1 = -1e9;
+                for (const q of s.pts) { if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+                b = { v: layoutVer, p: s.pts, h: s.h, y0: top + y0, y1: top + y1 };
+                vspan.set(s, b);
+            }
+            return toClientY(b.y1) + s.w > view.top - 10 && toClientY(b.y0) - s.w < view.top + view.height + 10;
         };
         function paint() {
             raf = 0;
@@ -8191,14 +8231,27 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 drawStroke(s);
                 if (mv) ctx.restore();
             });
-            if (cur && cur.s) drawStroke(cur.pred && !cur.snapped ? Object.assign({}, cur.s, { pts: cur.s.pts.concat(cur.pred) }) : cur.s);
             if (sel.size) { const bb = selBox(); if (bb) { const mx = cur && cur.move ? cur.dx : 0, my = cur && cur.move ? cur.dy : 0; ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.lineWidth = 1.5; ctx.strokeRect(bb[0] + mx, bb[1] + my, bb[2] - bb[0], bb[3] - bb[1]); ctx.restore(); } }
-            if (cur && cur.lasso && cur.lasso.length > 1) { ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.fillStyle = "rgba(120,160,255,.10)"; ctx.lineWidth = 1.5; ctx.beginPath(); cur.lasso.forEach((q, k) => (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
             placeNotes();
-            if (cur && cur.level) { const [a, b, x, y] = cur.level; ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.fillStyle = "rgba(120,160,255,.10)"; ctx.lineWidth = 1.5; ctx.fillRect(Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)); ctx.strokeRect(Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)); ctx.restore(); }
-            if (cur && cur.erase && cur.at) { ctx.strokeStyle = "rgba(128,128,128,.9)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cur.at[0], cur.at[1], ERASE_R, 0, 7); ctx.stroke(); }
+            if (cur) paintLive(); // the page moved under a stroke being drawn: the live layer follows in the same frame
         }
         function schedule() { if (!raf) raf = requestAnimationFrame(paint); }
+        // The live layer: only what the pen is doing right now
+        let lraf = 0, lDrew = false;
+        function paintLive() {
+            if (lraf) { cancelAnimationFrame(lraf); lraf = 0; }
+            if (!box.isConnected) return;
+            if (lDrew) { lctx.save(); lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, lv.width, lv.height); lctx.restore(); lDrew = false; }
+            const c = cur;
+            if (!c) return;
+            if (dirty) measure();
+            const g = lctx;
+            if (c.s && c.s.pts.length) { drawStroke(c.pred && !c.snapped ? Object.assign({}, c.s, { pts: c.s.pts.concat(c.pred) }) : c.s, g); lDrew = true; }
+            if (c.lasso && c.lasso.length > 1) { g.save(); g.setLineDash([5, 4]); g.strokeStyle = "rgba(120,160,255,.95)"; g.fillStyle = "rgba(120,160,255,.10)"; g.lineWidth = 1.5; g.beginPath(); c.lasso.forEach((q, k) => (k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); g.fill(); g.stroke(); g.restore(); lDrew = true; }
+            if (c.level) { const [a, b, x, y] = c.level; g.save(); g.setLineDash([6, 4]); g.strokeStyle = "rgba(120,160,255,.95)"; g.fillStyle = "rgba(120,160,255,.10)"; g.lineWidth = 1.5; g.fillRect(Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)); g.strokeRect(Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)); g.restore(); lDrew = true; }
+            if (c.erase && c.at) { g.save(); g.strokeStyle = "rgba(128,128,128,.9)"; g.lineWidth = 1.5; g.beginPath(); g.arc(c.at[0], c.at[1], ERASE_R, 0, 7); g.stroke(); g.restore(); lDrew = true; }
+        }
+        function scheduleLive() { if (!lraf) lraf = requestAnimationFrame(paintLive); }
 
         // ── Selection, sticky notes and cards ──
         const penKey = () => (prefs.tool === "hl" ? "hl" : "pen");
@@ -8424,17 +8477,51 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             }
             return false;
         }
-        function eraseAt(x, y) {
-            const hit = strokes.filter((s) => visible(s) && nearStroke(s, x, y, ERASE_R));
-            if (!hit.length) return;
-            cur.gone = (cur.gone || []).concat(hit);
+        // The eraser. When it touches down, the strokes on screen are worked out once, in screen pixels with a box round each;
+        // each move then tests the line the eraser travelled since the last move (not only where it is now, so a quick
+        // swipe misses nothing) against the boxes first and the few strokes it reaches. The page may scroll (a flick going
+        // on): the eraser's points are moved back to the page as it was when the list was made.
+        function eraseList() {
+            const out = [];
+            strokes.forEach((s) => {
+                if (!visible(s)) return;
+                const top = headTop(s.h), P = s.pts.map((q) => toScreen(s, q, top));
+                let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+                P.forEach(([x, y]) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; });
+                const r = ERASE_R + (s.k === "h" ? s.w / 2 : s.w * 0.8);
+                out.push({ s, P, r, b: [x0 - r, y0 - r, x1 + r, y1 + r] });
+            });
+            return { list: out, y: sY() };
+        }
+        function eraseSeg(ax, ay, bx, by) {
+            const c = cur, ec = c.ec, d = sY() - ec.y;
+            ay += d; by += d;
+            const lx = Math.min(ax, bx), hx = Math.max(ax, bx), ly = Math.min(ay, by), hy = Math.max(ay, by);
+            let hit = null;
+            ec.list = ec.list.filter((e) => {
+                if (e.b[2] < lx || e.b[0] > hx || e.b[3] < ly || e.b[1] > hy) return true;
+                if (!inkTouches(e.P, ax, ay, bx, by, e.r)) return true;
+                (hit || (hit = [])).push(e.s);
+                return false;
+            });
+            if (!hit) return;
+            c.gone = (c.gone || []).concat(hit);
             const ids = new Set(hit.map((s) => s.id));
             strokes = strokes.filter((s) => !ids.has(s.id));
+            schedule();
         }
         cv.addEventListener("contextmenu", (e) => e.preventDefault());
         if (scr) cv.addEventListener("wheel", (e) => { scr.scrollBy({ left: e.deltaX, top: e.deltaY, behavior: "instant" }); e.preventDefault(); }, { passive: false }); // the paper sits under this layer, so the wheel is passed on to it
         cv.addEventListener("pointerdown", (e) => {
-            if (!on || cur || pan) return;
+            if (!on) return;
+            // A pen or mouse coming down while a stroke is still open: that stroke has ended, even if the browser never said
+            // so (a lost pen-up used to leave the pen and the eraser dead until the page was opened again)
+            if (cur && e.pointerType !== "touch") finish({ pointerId: cur.id, type: "pointerup" });
+            if (cur) return;
+            // The pen coming down while a finger is scrolling: that finger is a palm resting on the screen. The pen wins, and
+            // the palm stops scrolling the page under it
+            if (pan && e.pointerType !== "touch") { const id = pan.id; pan = null; try { cv.releasePointerCapture(id); } catch (x) { /* gone */ } }
+            if (pan) return;
             // opt.pass(e, brush): a part of the page that keeps its own writing (the calendar's day plan, which scrolls inside
             // itself) takes this stroke or finger; it answers true when it did, and this pen leaves it alone
             if (opt.pass && opt.pass(e, { tool: toolNow(e), pen: prefs.pen, hl: prefs.hl, palm: Date.now() - penAt < 300 })) { if (e.pointerType === "pen") penAt = Date.now(); return; }
@@ -8448,27 +8535,28 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             }
             if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 5) return;
             e.preventDefault();
+            stopFling();
             if (e.pointerType === "pen") penAt = Date.now();
             view = vRect();
             if (dirty) measure();
             const tool = toolNow(e);
             try { cv.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
-            if (leveling) { cur = { id: e.pointerId, level: [e.clientX, e.clientY, e.clientX, e.clientY] }; schedule(); return; }
+            if (leveling) { cur = { id: e.pointerId, level: [e.clientX, e.clientY, e.clientX, e.clientY] }; scheduleLive(); return; }
             if (tool === "lasso") {
                 const bb = sel.size ? selBox() : null;
                 if (bb && e.clientX >= bb[0] && e.clientX <= bb[2] && e.clientY >= bb[1] && e.clientY <= bb[3]) cur = { id: e.pointerId, move: true, from: [e.clientX, e.clientY], dx: 0, dy: 0 };
                 else { sel = new Set(); cur = { id: e.pointerId, lasso: [[e.clientX, e.clientY]] }; refresh(); }
-                schedule(); return;
+                schedule(); scheduleLive(); return;
             }
             if (tool === "note" || tool === "text") { addNote(e.clientX, e.clientY, tool === "text"); return; }
-            if (tool === "erase") { cur = { id: e.pointerId, erase: true, at: [e.clientX, e.clientY] }; eraseAt(e.clientX, e.clientY); schedule(); return; }
+            if (tool === "erase") { cur = { id: e.pointerId, erase: true, at: [e.clientX, e.clientY], ec: eraseList(), gone: [] }; eraseSeg(e.clientX, e.clientY, e.clientX, e.clientY); scheduleLive(); return; }
             const t = prefs[tool === "hl" ? "hl" : "pen"];
             cur = { id: e.pointerId, s: { id: inkId(), k: tool === "hl" ? "h" : "p", c: t.c, w: t.w, h: "", pts: [] }, anchor: null, raw: [], holdAt: [e.clientX, e.clientY], hold: 0, snapped: "" };
             const q = point(e);
             cur.raw.push(q);
             cur.s.h = cur.anchor.id;
-            cur.s.pts = cur.raw.slice();
-            schedule();
+            cur.s.pts = cur.raw;
+            scheduleLive();
         });
         cv.addEventListener("pointermove", (e) => {
             if (e.pointerType === "pen") penAt = Date.now();
@@ -8480,17 +8568,19 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             if (!cur || cur.id !== e.pointerId) return;
             e.preventDefault();
             const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-            if (cur.level) { cur.level[2] = e.clientX; cur.level[3] = e.clientY; schedule(); return; }
+            if (cur.level) { cur.level[2] = e.clientX; cur.level[3] = e.clientY; scheduleLive(); return; }
             if (cur.move) { cur.dx = e.clientX - cur.from[0]; cur.dy = e.clientY - cur.from[1]; schedule(); return; }
-            if (cur.lasso) { cur.lasso.push([e.clientX, e.clientY]); schedule(); return; }
-            if (cur.snapped) { if (cur.snapped === "line") { cur.raw = [cur.raw[0], point(e)]; cur.s.pts = cur.raw.slice(); schedule(); } return; } // a snapped line follows the pen
-            if (cur.erase) { (evs.length ? evs : [e]).forEach((ev) => eraseAt(ev.clientX, ev.clientY)); cur.at = [e.clientX, e.clientY]; schedule(); return; }
+            if (cur.lasso) { (evs.length ? evs : [e]).forEach((ev) => cur.lasso.push([ev.clientX, ev.clientY])); scheduleLive(); return; }
+            if (cur.snapped) { if (cur.snapped === "line") { cur.raw = [cur.raw[0], point(e)]; cur.s.pts = cur.raw.slice(); scheduleLive(); } return; } // a snapped line follows the pen
+            if (cur.erase) { let [px, py] = cur.at; (evs.length ? evs : [e]).forEach((ev) => { eraseSeg(px, py, ev.clientX, ev.clientY); px = ev.clientX; py = ev.clientY; }); cur.at = [e.clientX, e.clientY]; scheduleLive(); return; }
             (evs.length ? evs : [e]).forEach((ev) => {
                 const last = cur.raw[cur.raw.length - 1], q = point(ev);
                 if (Math.hypot((q[0] - last[0]) * boxR.width, q[1] - last[1]) < 0.6) return; // a hair of movement is noise
                 cur.raw.push(q);
             });
-            cur.s.pts = cur.raw.slice(-4000);
+            // A very long stroke is thinned as it goes (the same thinning as when it is kept), so drawing it each frame stays quick
+            if (cur.raw.length > 4000 && !cur.snapped) { const px = cur.raw.map((q) => [q[0] * boxR.width, q[1], q[2], q]); let th = px, eps = 0.45; do { th = inkSimplify(px, eps); eps *= 2; } while (th.length > 3000 && eps < 20); cur.raw = th.map((q) => q[3]); }
+            cur.s.pts = cur.raw;
             // Where the pen is about to be: drawn ahead for this frame only (never saved), so the line keeps up with the tip
             cur.pred = null;
             if (e.pointerType === "pen" && e.getPredictedEvents) {
@@ -8505,7 +8595,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 const c0 = cur;
                 cur.hold = setTimeout(() => snapNow(c0), 550);
             }
-            schedule();
+            scheduleLive();
         });
         function snapNow(c0) {
             if (cur !== c0 || c0.snapped || !c0.anchor) return;
@@ -8519,7 +8609,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             if (navigator.vibrate) navigator.vibrate(12);
             say("Snapped to " + sh.k);
             setTimeout(() => { if (msg.textContent.startsWith("Snapped")) refresh(); }, 1400);
-            schedule();
+            scheduleLive();
         }
         const finish = (e) => {
             if (pan && pan.id === e.pointerId) {
@@ -8532,6 +8622,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const c = cur;
             cur = null;
             clearTimeout(c.hold);
+            scheduleLive(); // the live layer empties in the same frame as the writing below takes the stroke
             if (c.lasso) { pickLasso(c.lasso); return; }
             if (c.move) { commitMove(c.dx, c.dy); return; }
             if (c.level) {
@@ -8571,13 +8662,30 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         cv.addEventListener("lostpointercapture", finish);
 
         // ── Saving ──
+        // A change is saved a moment after the pen rests (a word of several strokes is one save), never in the middle of a
+        // stroke: packing and locking a page full of writing, and finding the character beside each new stroke, took long
+        // enough on every pen-up that the next stroke lagged. It still goes at once when the pen is turned off, the page is
+        // left or hidden, anything outside the writing is touched (a link, a button), and before the site updates.
+        let saveT = 0, saveBy = 0;
+        // for the browser tests: how many strokes the page holds, and whether a change still waits to be saved
+        cv.__ink = { count: () => strokes.length, pending: () => !!(saveT || saveBy), on: () => on };
         const persist = () => {
+            const now = Date.now();
+            if (!saveBy) saveBy = now + 2000; // writing without a pause is still saved every two seconds
+            clearTimeout(saveT);
+            saveT = setTimeout(() => persistNow(false), Math.max(0, Math.min(400, saveBy - now)));
+        };
+        const flushSave = () => { if (saveT || saveBy) persistNow(true); return writing; };
+        const persistNow = (force) => {
+            clearTimeout(saveT); saveT = 0;
+            if (!force && cur && cur.s) { saveT = setTimeout(() => persistNow(false), 150); return; } // the pen is down: right after it lifts
+            saveBy = 0;
             if (!scr && loaded && !unitW) { // new or changed strokes (and older ones, a few at a time) learn their character
                 if (dirty) measure();
                 blocks = null; posCache = new Map(); txtCache = new Map(); // notes may have been drawn again since the last measure
                 let n = 0;
-                const seen = new Set();
-                for (let i = strokes.length - 1; i >= 0 && n < 60; i--) {
+                const seen = new Set(), t0 = performance.now();
+                for (let i = strokes.length - 1; i >= 0 && n < 60 && (force || n < 8 || performance.now() - t0 < 12); i--) {
                     const s = strokes[i];
                     if (truth.has(s) || gone(s) || (s.g && seen.has(s.g))) continue;
                     const mem = s.g ? strokes.filter((x) => x.g === s.g) : [s];
@@ -8642,7 +8750,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         }
         const onStore = (e) => {
             if (!box.isConnected) return window.removeEventListener("storage", onStore);
-            if (e.key === inkKey(path) && !cur && !notesLayer.contains(document.activeElement)) reload(); // drawn in another tab
+            if (e.key === inkKey(path) && !cur && !saveT && !saveBy && !notesLayer.contains(document.activeElement)) reload(); // drawn in another tab (a change of this tab's still to be saved is newer)
         };
         window.addEventListener("storage", onStore);
 
@@ -8693,6 +8801,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         }
         const mainPen = !scr && (!opt.path || opt.main); // the page's own pen (a chapter, or a view of the question bank): its on/off carries to the next page in this tab
         function setOn(v) {
+            if (!v) flushSave();
             on = v;
             if (v && mainPen) marksHidden(false);
             if (mainPen) try { if (v) sessionStorage.setItem("ink-pen", "1"); else sessionStorage.removeItem("ink-pen"); } catch (e) { /* storage blocked */ }
@@ -8791,6 +8900,13 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         document.addEventListener("pointerdown", onBarrel, true);
         document.addEventListener("pointermove", onBarrel, true);
         document.addEventListener("pointerup", onBarrel, true);
+        // A save waiting for the pen to rest goes at once when anything else is touched (a link, a button, the page's
+        // own controls) or the page is left or hidden
+        const onAway = (e) => { if ((saveT || saveBy) && e.target !== cv) flushSave(); };
+        const onLeave = (e) => { if (e.type === "pagehide" || document.visibilityState === "hidden") flushSave(); };
+        document.addEventListener("pointerdown", onAway, true);
+        window.addEventListener("pagehide", onLeave);
+        document.addEventListener("visibilitychange", onLeave);
         let ro = null;
         if (window.ResizeObserver) { ro = new ResizeObserver(layout); ro.observe(box); if (scr) ro.observe(scr); }
         box.addEventListener("load", layout, true); // images finishing change the layout
@@ -8806,6 +8922,11 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         if (mo) mo.observe(box, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "hidden", "class"] });
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (box.isConnected) layout(); }); // a web font arriving moves every word
         function cleanup() {
+            flushSave();
+            if (lraf) cancelAnimationFrame(lraf);
+            document.removeEventListener("pointerdown", onAway, true);
+            window.removeEventListener("pagehide", onLeave);
+            document.removeEventListener("visibilitychange", onLeave);
             floatOff.forEach((f) => f());
             stopFling();
             if (raf) cancelAnimationFrame(raf);
@@ -8825,7 +8946,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             cv.classList.remove("is-on");
             if (!document.querySelector(".ink-cv.is-on")) document.documentElement.classList.remove("ink-on");
             clearTimeout(noteSave);
-            cv.remove(); ui.remove(); notesLayer.remove();
+            cv.remove(); lv.remove(); ui.remove(); notesLayer.remove();
             if (window.__pagePen && window.__pagePen.box === box && !scr) window.__pagePen = null;
         }
         fit();
@@ -13692,7 +13813,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     });
     const bioGet = () => (payload && window.indexedDB ? bioDb("readonly", (st) => st.get(payload.s)).catch(() => null) : Promise.resolve(null));
     const bioDel = () => (payload && window.indexedDB ? bioDb("readwrite", (st) => st.delete(payload.s)).catch(() => {}) : Promise.resolve());
-    const u8b64 = (u8) => btoa(String.fromCharCode(...new Uint8Array(u8)));
+    const u8b64 = (u8) => { const u = new Uint8Array(u8); let t = ""; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
     const bioErr = (code, msg) => Object.assign(new Error(msg), { code });
     let bioCan = null;
     const bioSupported = () => {
@@ -13850,7 +13971,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         if (!old.length) return;
         const doneKey = "rekey-done:" + payload.s + ":" + ((location.pathname.match(/^\/locked\/[a-z0-9-]+\//) || ["/locked/"])[0]);
         if (Date.now() - (+safe(() => localStorage.getItem(doneKey)) || 0) < 864e5) return;
-        const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+        const toB64 = (buf) => { const u = new Uint8Array(buf); let t = ""; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
         // The AI keys and the sync settings are sealed with the library key and
         // kept on this device only: re-lock them with the new key too, so a
         // password change does not ask for them again

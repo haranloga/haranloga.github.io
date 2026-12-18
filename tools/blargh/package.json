@@ -1,0 +1,8 @@
+{
+    "name": "site-build-tools",
+    "private": true,
+    "description": "The site builder at a fixed version, with every package it uses locked in package-lock.json. CI installs it with npm ci --ignore-scripts. To upgrade: change the version here and in deploy.yml together, then npm install --package-lock-only --ignore-scripts in this folder.",
+    "dependencies": {
+        "@mariozechner/blargh": "0.0.28"
+    }
+}

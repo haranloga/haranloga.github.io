@@ -1,0 +1,88 @@
+---
+title: Course name
+shelf: Offensive Security
+tags: tag-one, tag-two
+status: done
+summary: One or two sentences on what the course covers, shown on the library card.
+source: https://www.notion.so/notion-page-link
+date: YYYY-MM-DD
+---
+<!--
+Course review template. Copy it to private/<course>.md (git-ignored), fill it in,
+then lock it:
+
+  node scripts/protect.cjs private/<course>.md --slug <course> --title "Course review" --password-file private/courses.password.txt
+
+Every review shares that password, so one unlock (30 days if ticked) opens them all.
+The front matter above (encrypted with the page) lists it in the library at /locked/.
+
+How it is laid out:
+- The mind map on top is the whole course at a glance: short labels and
+  inline `code` only. Each branch links to its section below: [Label](#label).
+  The #label is the section heading in lowercase, spaces as hyphens.
+- The sections hold the detail: code blocks, screenshots, explanations.
+- Images: put them in private/<course>-images/ and link them normally,
+  ![what it shows](<course>-images/shot.png). They are embedded and encrypted.
+Map rules: # headings set the level, bullets nest by indent,
+add <!-- fold --> to a line to start that branch closed, - [ ] / - [x] for to-dos.
+-->
+
+# Course name
+
+Finished YYYY-MM-DD. One sentence on what the course covers.
+
+```markmap
+# Course name
+## [Module 1: topic](#module-1-topic)
+### Key idea
+- What it is, in one line
+- `command --flag`: what it does
+## [Module 2: topic](#module-2-topic)
+- Point
+  - Sub-point
+## Weak spots <!-- fold -->
+- [ ] Practise this again
+- [x] Understood this
+```
+
+## Module 1: topic
+
+What it is and why it matters, in two or three sentences.
+
+```bash
+command --flag target
+```
+
+![What the screenshot shows](course-images/screenshot.png)
+
+## Module 2: topic
+
+Detail, examples, gotchas.
+
+## Key commands
+
+| Command | What it does |
+|---|---|
+| `command --flag` | One line |
+
+## Gotchas
+
+- Something that tripped me up, and the fix.
+
+## Revise
+
+<!-- Advanced cards only: apply the idea to a new case, an edge case, a trade-off, complexity, or "what breaks if...". No plain "What is X?". -->
+
+<details>
+<summary>What breaks if ... and why?</summary>
+
+The answer, in one or two sentences.
+
+</details>
+
+<details>
+<summary>When would you pick A over B, and what does it cost?</summary>
+
+The answer.
+
+</details>

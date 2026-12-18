@@ -1,0 +1,271 @@
+/* ── Reading mode (/locked/ only; study.js "Reading mode") ──
+   html.rd-on: one centred column (.rd-col) with the reader's font (data-rd-font), size (--rd-fs), spacing (--rd-lh) and
+   width (--rd-mw), in a theme of its own (data-rd-theme over the site's light or dark). html.rd-calm while reading
+   down: the header, tab bar, pager and reading bar slide away. html.rd-focus dims every block but .rd-cur.
+   html.rd-pinned with rd-pin-side (beside the text, landscape) or rd-pin-low (under it): the pinned diagram .rd-pin. */
+
+.rd-btn[hidden] { display: none; }
+.rd-btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+
+/* Themes: the site's light (Light, Sepia) or dark (Dark, Night, Black) underneath, these colours over it */
+html[data-rd-theme="sepia"] {
+    --bg: #f6eedd; --bg-elev: #fbf5e8; --bg-hover: #ede2ca; --fg: #3a2d20; --fg-muted: #66543f; --fg-subtle: #7b6852;
+    --border: #e6d9bd; --border-strong: #d6c5a2; --accent: #8c4a0c; --accent-soft: rgba(140, 74, 12, 0.1);
+    --header-bg: rgba(246, 238, 221, 0.86); --heading-sub: #7a4d22; --marker: rgba(222, 160, 40, 0.38);
+}
+html[data-rd-theme="night"] {
+    --bg: #19150f; --bg-elev: #211b14; --bg-hover: #2a231a; --fg: #eadbbf; --fg-muted: #bfab8b; --fg-subtle: #a08e72;
+    --border: #2f281e; --border-strong: #3d3427; --accent: #e5a95e; --accent-soft: rgba(229, 169, 94, 0.13);
+    --header-bg: rgba(25, 21, 15, 0.86); --heading-sub: #d8b88a; --marker: rgba(200, 150, 50, 0.4); --code-bg: #120f0a;
+}
+html[data-rd-theme="black"] {
+    --bg: #000; --bg-elev: #0c0c0e; --bg-hover: #161618; --border: #1d1d21; --border-strong: #2a2a2f;
+    --header-bg: rgba(0, 0, 0, 0.86); --code-bg: #08080a;
+}
+/* a theme of its own hides the site's light/dark switch, so the two never disagree (Aa has the themes) */
+html.rd-on[data-rd-theme] theme-toggle { display: none !important; }
+
+/* colours change gently when there is no view transition to cross-fade them */
+html.rd-on body, html.rd-on .site-header, html.rd-on .rd-bar, html.rd-on .rd-pop { transition: background-color var(--dur-3) ease, color var(--dur-3) ease, border-color var(--dur-3) ease; }
+html.rd-anim body, html.rd-anim .site-header { transition: none; }
+html.rd-anim::view-transition-group(root) { animation-duration: 0.34s; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+
+/* ── The page: one column, nothing beside it ── */
+html.rd-on .bk-side, html.rd-on .bk-otp, html.rd-on .bk-mbar, html.rd-on .bk-crumbs, html.rd-on .back-to-top,
+html.rd-on .locked__jump, html.rd-on .locked__toplock, html.rd-on .qb-libcrumb { display: none !important; }
+html.rd-on .bk-layout { display: block; }
+html.rd-on .locked--wide:has(.locked__content:not([hidden])) { margin-inline: auto !important; max-width: none; }
+html.rd-on main .container:has(.rd-col) { max-width: none; }
+html.rd-on .locked:has(.rd-col) { padding-top: 3.4rem; }
+html.rd-on .rd-col { max-width: min(var(--rd-mw, 680px), 100%); margin-inline: auto; }
+html.rd-on .locked .page-header:has(~ .locked__content .rd-col) { max-width: min(var(--rd-mw, 680px), 100%); margin-inline: auto; }
+html.rd-on article.qa.rd-col > .qa-toc { max-width: 100%; }
+
+/* the text itself */
+html.rd-on .rd-col.prose, html.rd-on .rd-col .prose { font-size: var(--rd-fs, 18px); line-height: var(--rd-lh, 1.65); }
+html.rd-on .rd-col :is(p, li) { hyphens: auto; -webkit-hyphens: auto; text-wrap: pretty; }
+html.rd-on .rd-col :is(p, ul, ol, blockquote) { margin-block: 0 calc(var(--rd-lh, 1.65) * 0.62em); }
+html.rd-on[data-rd-font="serif"] .rd-col :is(.prose, .prose p, .prose li, .prose blockquote, .prose td, .prose th):not(pre, code) { font-family: var(--font-serif); font-variant-numeric: oldstyle-nums proportional-nums; }
+html.rd-on[data-rd-font="serif"] .rd-col.prose, html.rd-on[data-rd-font="serif"] .rd-col .prose { font-family: var(--font-serif); }
+html.rd-on[data-rd-font="sans"] .rd-col :is(.prose, .prose p, .prose li) { font-family: var(--font-sans); }
+html.rd-on[data-rd-font="easy"] .rd-col :is(.prose, .prose p, .prose li, .prose blockquote, .prose td, .prose th) {
+    font-family: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", Verdana, "Segoe UI", Tahoma, var(--font-sans);
+    letter-spacing: 0.012em; word-spacing: 0.06em;
+}
+html.rd-on .rd-col.prose, html.rd-on .rd-col .prose { font-family: inherit; }
+html.rd-on .rd-col :is(pre, code, kbd, samp) { font-family: var(--font-mono); letter-spacing: 0; word-spacing: 0; }
+html.rd-on .rd-col pre { font-size: max(0.78em, 13px); line-height: 1.55; }
+html.rd-on .rd-col :is(h1, h2, h3, h4) { scroll-margin-top: 4.5rem; text-wrap: balance; }
+html.rd-on [id] { scroll-margin-top: 4.5rem; }
+html.rd-on .rd-col img { max-width: 100%; height: auto; }
+html.rd-on .rd-col :is(h2, h3) { margin-top: 1.7em; margin-bottom: 0.55em; }
+html.rd-on .rd-col :is(h2, h3):first-child { margin-top: 0.4em; }
+/* the answer's crumbs line up with its column */
+html.rd-on [data-locked-content]:has(.rd-col) > .qb-crumbs, html.rd-on .qb-crumbs:has(+ .rd-col) { max-width: min(var(--rd-mw, 680px), 100%); margin-inline: auto; }
+
+/* ── Focus line ── */
+/* a soft, unhurried hand-over between paragraphs: the next one brightens a little before the last one dims */
+html.rd-on.rd-focus .rd-blk { transition: opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1) 0.06s; }
+html.rd-on.rd-focus .rd-blk.rd-cur { transition-duration: 0.35s; transition-delay: 0s; }
+html.rd-on.rd-focus .rd-blk:not(.rd-cur) { opacity: 0.3; }
+@media (hover: hover) { html.rd-on.rd-focus .rd-blk:not(.rd-cur):hover { opacity: 0.62; } }
+
+/* ── Calm: what slides away while reading down ── */
+html.rd-on .site-header, html.rd-on .locked-app .app-tabs, html.rd-on .rd-bar, html.rd-on .bk-mpager, html.rd-on .rp-tab, html.rd-on .ink-fab, html.rd-on .qa-toc {
+    transition: transform 0.36s cubic-bezier(0.2, 0, 0, 1), opacity 0.26s ease, visibility 0s linear 0s;
+}
+html.rd-on.rd-calm .site-header { transform: translateY(-105%); box-shadow: none; }
+html.rd-on.rd-calm .locked-app .app-tabs { transform: translateY(105%); opacity: 0; pointer-events: none; }
+html.rd-on.rd-calm.tabs-side.tabs-l .locked-app .app-tabs { transform: translateX(-105%); }
+html.rd-on.rd-calm.tabs-side.tabs-r .locked-app .app-tabs { transform: translateX(105%); }
+html.rd-on.rd-calm .rd-bar { transform: translate(-50%, calc(-1 * var(--rd-hh, 56px) - 140%)); opacity: 0; pointer-events: none; }
+html.rd-on.rd-calm .bk-mpager, html.rd-on.rd-calm .rp-tab { opacity: 0; pointer-events: none; visibility: hidden; transition: transform 0.36s cubic-bezier(0.2, 0, 0, 1), opacity 0.26s ease, visibility 0s linear 0.26s; }
+html.rd-on.rd-calm .ink-fab:not(:hover):not(:focus-visible):not([aria-pressed="true"]) { opacity: 0.5; }
+html.rd-on.rd-calm .qa-toc { transform: translateY(calc(-1 * var(--rd-hh, 56px))); }
+.qa-toc.rd-flash, .rd-flash { animation: rd-flash 1.2s ease; }
+@keyframes rd-flash { 0%, 60% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+
+/* ── The reading bar, under the header ── */
+.rd-bar { display: none; }
+html.rd-on .rd-bar {
+    position: fixed; z-index: 88; top: calc(var(--rd-hh, 56px) + 8px); left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 16px); height: 42px; padding: 3px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+    backdrop-filter: blur(12px) saturate(1.2); -webkit-backdrop-filter: blur(12px) saturate(1.2); box-shadow: var(--shadow-sm);
+}
+html.rd-on.rd-pin-side .rd-bar { left: calc((100% - var(--rd-pin, 0px)) / 2); }
+.rd-bar__b { display: inline-grid; place-items: center; flex: none; min-width: 36px; height: 34px; padding: 0 0.45rem; border: 0; border-radius: var(--radius-pill); background: none; color: var(--fg-muted); font: inherit; cursor: pointer; }
+.rd-bar__b[hidden] { display: none; }
+.rd-bar__b:hover { background: var(--bg-hover); color: var(--fg); }
+.rd-bar__b:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.rd-bar__b[aria-pressed="true"], .rd-bar__b[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.rd-bar__aa span { font-family: var(--font-serif); font-size: 1.12rem; font-weight: 600; letter-spacing: -0.01em; }
+.rd-bar__t { flex: 0 1 auto; min-width: 0; padding: 0 0.6rem; overflow: hidden; color: var(--fg-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
+.rd-bar__t:empty { display: none; }
+@media (pointer: coarse) { .rd-bar__b { min-width: 44px; height: 40px; } html.rd-on .rd-bar { height: 48px; } }
+
+/* thin progress line at the very top (a chapter has its own) */
+.rd-prog { display: none; }
+html.rd-on .rd-prog:not([hidden]) { display: block; position: fixed; z-index: 61; top: 0; left: 0; right: 0; height: 2px; pointer-events: none; }
+.rd-prog span { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.12s linear; }
+
+/* ── Aa: text and page settings ── */
+.rd-pop {
+    position: fixed; z-index: 130; top: calc(var(--rd-hh, 56px) + 58px); left: 50%; transform: translateX(-50%);
+    width: min(440px, calc(100vw - 16px)); max-height: calc(100dvh - var(--rd-hh, 56px) - 72px); overflow: auto; overscroll-behavior: contain;
+    border: 1px solid var(--border-strong); border-radius: 18px; background: var(--bg-elev); color: var(--fg); box-shadow: var(--shadow-lg);
+    animation: rd-in 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.rd-pop[hidden] { display: none; }
+@keyframes rd-in { from { opacity: 0; transform: translate(-50%, -6px) scale(0.985); } }
+.rd-pop__head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 0.7rem 0.7rem 0.4rem 1rem; background: var(--bg-elev); }
+.rd-pop__head b { font-size: var(--fs-lg); }
+.rd-pop__x { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--fg-muted); cursor: pointer; }
+.rd-pop__x:hover { background: var(--bg-hover); color: var(--fg); }
+.rd-pop__body { display: grid; gap: 0.95rem; padding: 0.3rem 1rem 1rem; }
+.rd-row { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); align-items: center; gap: 0.6rem; }
+.rd-row[hidden] { display: none; }
+.rd-row--sw { grid-template-columns: minmax(0, 1fr); }
+.rd-k { color: var(--fg-muted); font-size: var(--fs-sm); }
+.rd-pop button:focus-visible, .rd-pop input:focus-visible, .rd-pop select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+.rd-themes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.4rem; }
+.rd-sw { display: grid; justify-items: center; gap: 0.25rem; padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
+.rd-sw__c { display: grid; place-items: center; width: 100%; max-width: 54px; aspect-ratio: 1; border: 1px solid var(--border-strong); border-radius: 12px; font-family: var(--font-serif); font-size: 1.05rem; font-weight: 600; transition: box-shadow var(--dur-1) ease, transform var(--dur-1) ease; }
+.rd-sw:hover .rd-sw__c { transform: translateY(-1px); }
+.rd-sw[aria-checked="true"] { color: var(--fg); font-weight: 600; }
+.rd-sw[aria-checked="true"] .rd-sw__c { box-shadow: 0 0 0 2px var(--bg-elev), 0 0 0 4px var(--accent); }
+.rd-sw--site .rd-sw__c { background: linear-gradient(135deg, #ffffff 50%, #18181b 50%); color: #888; }
+.rd-sw--light .rd-sw__c { background: #ffffff; color: #18181b; }
+.rd-sw--sepia .rd-sw__c { background: #f6eedd; color: #3a2d20; }
+.rd-sw--dark .rd-sw__c { background: #18181b; color: #e4e4e7; }
+.rd-sw--black .rd-sw__c { background: #000; color: #e4e4e7; }
+.rd-sw:focus-visible { box-shadow: none !important; }
+.rd-sw:focus-visible .rd-sw__c { box-shadow: var(--focus-ring); }
+
+.rd-seg { display: flex; padding: 3px; border-radius: 12px; background: var(--bg-hover); }
+.rd-seg button { flex: 1 1 0; min-width: 0; min-height: 34px; padding: 0.3rem 0.35rem; border: 0; border-radius: 9px; background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background-color var(--dur-1) ease, color var(--dur-1) ease; }
+.rd-seg button:hover { color: var(--fg); }
+.rd-seg button[aria-checked="true"] { background: var(--bg-elev); color: var(--fg); font-weight: 600; box-shadow: var(--shadow-sm); }
+.rd-seg [data-set="font"][data-v="serif"] { font-family: var(--font-serif); }
+.rd-seg [data-set="font"][data-v="easy"] { font-family: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", Verdana, Tahoma, sans-serif; }
+
+.rd-size { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 2.2em; align-items: center; gap: 0.5rem; }
+.rd-size input { width: 100%; accent-color: var(--accent); }
+.rd-step { min-width: 38px; height: 34px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; font-family: var(--font-serif); font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+.rd-step--up { font-size: 1.1rem; }
+.rd-step:disabled { opacity: 0.4; cursor: default; }
+.rd-size__v { color: var(--fg-muted); font-size: var(--fs-sm); text-align: right; font-variant-numeric: tabular-nums; }
+
+.rd-chk { display: flex; align-items: flex-start; gap: 0.65rem; cursor: pointer; }
+.rd-chk input { flex: none; width: 20px; height: 20px; margin: 0.1rem 0 0; accent-color: var(--accent); }
+.rd-chk span { display: grid; gap: 0.1rem; }
+.rd-chk b { font-weight: 600; font-size: var(--fs-md); }
+.rd-chk small, .rd-dim { color: var(--fg-subtle); font-size: var(--fs-xs); line-height: 1.4; }
+.rd-night { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; padding-left: 5.2rem; font-size: var(--fs-sm); color: var(--fg-muted); }
+.rd-night select { margin-left: 0.3rem; padding: 0.3rem 0.4rem; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; }
+.rd-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
+.rd-foot b { color: var(--fg); font-weight: 600; }
+.rd-reset { padding: 0.35rem 0.7rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.rd-reset:hover { color: var(--fg); background: var(--bg-hover); }
+
+/* phones: a sheet from the bottom, one control a row */
+@media (max-width: 600px) {
+    .rd-pop { top: auto; bottom: 0; left: 0; right: 0; transform: none; width: auto; max-height: 82dvh; border-radius: 20px 20px 0 0; padding-bottom: env(safe-area-inset-bottom); animation-name: rd-up; }
+    @keyframes rd-up { from { transform: translateY(24px); opacity: 0; } }
+    .rd-row { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+    .rd-night { padding-left: 0; }
+    .rd-pop__body { padding-bottom: 1.25rem; }
+}
+@media (pointer: coarse) { .rd-seg button { min-height: 40px; } .rd-step { min-width: 44px; height: 40px; } .rd-chk input { width: 22px; height: 22px; } }
+
+/* Contents on a page without its own list */
+.rd-toc .kb-help__box { width: min(480px, calc(100vw - 24px)); }
+.rd-toc__l { display: grid; gap: 2px; max-height: min(64dvh, 560px); overflow: auto; padding: 0.25rem; }
+.rd-toc__l a { display: block; padding: 0.55rem 0.75rem; border-radius: 10px; color: var(--fg); text-decoration: none; line-height: 1.35; }
+.rd-toc__l a.is-sub { padding-left: 1.6rem; color: var(--fg-muted); font-size: var(--fs-md); }
+.rd-toc__l a:hover { background: var(--bg-hover); }
+.rd-toc__l a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+/* ── Pin: the button on a diagram or picture, and the pinned copy ── */
+.rd-pinhost { position: relative; }
+.rd-pinb {
+    position: absolute; z-index: 3; top: 0.5rem; right: 0.5rem; display: inline-flex; align-items: center; gap: 0.3rem; height: 30px; padding: 0 0.65rem;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--bg-elev) 92%, transparent); color: var(--fg-muted);
+    font: inherit; font-family: var(--font-sans); font-size: var(--fs-xs); line-height: 1; letter-spacing: 0; cursor: pointer; opacity: 0; transition: opacity var(--dur-2) ease, background-color var(--dur-1) ease;
+    box-shadow: var(--shadow-sm);
+}
+.rd-pinhost:hover > .rd-pinb, .rd-pinb:focus-visible, .rd-pinb[aria-pressed="true"] { opacity: 1; }
+.rd-pinb:hover { color: var(--fg); }
+.rd-pinb[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.rd-pinb:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.rd-pinb--cap { position: static; opacity: 1; height: 28px; box-shadow: none; }
+@media (hover: none) { .rd-pinb { opacity: 0.94; } }
+html.rd-focus .rd-pinb { opacity: 1; }
+
+.rd-pin { display: none; }
+html.rd-on.rd-pinned .rd-pin:not([hidden]) {
+    position: fixed; z-index: 86; display: flex; flex-direction: column; background: var(--bg-elev); color: var(--fg);
+    box-shadow: var(--shadow-lg); animation: rd-pin-in 0.3s cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes rd-pin-in { from { opacity: 0; } }
+html.rd-pin-side .rd-pin { top: 0; right: 0; bottom: 0; z-index: 101; width: var(--rd-pin, 36vw); border-left: 1px solid var(--border-strong); }
+/* beside a pinned diagram the header keeps to the text's side */
+html.rd-pin-side .site-header { margin-right: 0; max-width: 100%; overflow: hidden; }
+html.rd-pin-low .rd-pin { left: 0; right: 0; bottom: 0; height: var(--rd-pin, 38vh); border-top: 1px solid var(--border-strong); border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); z-index: 96; }
+html.rd-pin-side body { padding-right: var(--rd-pin, 36vw); }
+html.rd-pin-low body { padding-bottom: calc(var(--rd-pin, 38vh) + 0.5rem) !important; }
+html.rd-pin-side .locked-app .app-tabs { right: var(--rd-pin, 36vw); }
+html.rd-pin-side .ink-fab { right: calc(var(--rd-pin, 36vw) + 1rem) !important; }
+html.rd-pin-side .ink-ui { right: var(--rd-pin, 36vw); }
+html.rd-pin-side .bk-mpager { left: calc((100% - var(--rd-pin, 36vw)) / 2); }
+html.rd-pin-side .rp-tab { display: none; }
+html.rd-pin-low .locked-app .app-tabs, html.rd-pin-low .bk-mpager, html.rd-pin-low .rp-tab { display: none !important; }
+html.rd-pin-low .ink-fab { bottom: calc(var(--rd-pin, 38vh) + 0.9rem) !important; }
+html.rd-pin-low .ink-ui { bottom: calc(var(--rd-pin, 38vh) + 0.6rem) !important; }
+
+.rd-pin__grip { position: absolute; z-index: 2; touch-action: none; }
+html.rd-pin-side .rd-pin__grip { top: 0; bottom: 0; left: -5px; width: 10px; cursor: col-resize; }
+html.rd-pin-low .rd-pin__grip { top: 0; left: 0; right: 0; height: 18px; cursor: row-resize; }
+html.rd-pin-low .rd-pin__grip::after { content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--border-strong); }
+.rd-pin__grip:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.rd-pin__head { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.55rem 0.45rem 0.9rem; border-bottom: 1px solid var(--border); }
+html.rd-pin-low .rd-pin__head { padding-top: 1rem; }
+.rd-pin__t { flex: 1; min-width: 0; overflow: hidden; color: var(--fg); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.rd-pin__tools { display: flex; flex: none; gap: 2px; }
+.rd-pin__tools button { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0 0.4rem; border: 0; border-radius: 8px; background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.rd-pin__tools button:hover { background: var(--bg-hover); color: var(--fg); }
+.rd-pin__tools button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+@media (pointer: coarse) { .rd-pin__tools button { min-width: 40px; height: 40px; } }
+@media (max-width: 480px) { .rd-pin__tools [data-pa="go"] { display: none; } }
+.rd-pin__view { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0.75rem; background: var(--bg); touch-action: pan-x pan-y; }
+.rd-pin__view:fullscreen { padding: 2rem; }
+.rd-pin__stage { height: 100%; margin: 0 auto; }
+.rd-pin__stage > svg, .rd-pin__stage > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.rd-pin__stage.is-zoomed { height: auto; }
+.rd-pin__stage.is-zoomed > svg, .rd-pin__stage.is-zoomed > img { height: auto; }
+
+/* ── The calm and the motion are off for people who ask for less motion ── */
+@media (prefers-reduced-motion: reduce) {
+    html.rd-on .site-header, html.rd-on .locked-app .app-tabs, html.rd-on .rd-bar, html.rd-on .bk-mpager, html.rd-on .rp-tab, html.rd-on .ink-fab, html.rd-on .qa-toc, html.rd-on body,
+    .rd-pop, .rd-pin, .rd-blk, .rd-prog span, .rd-pinb, .rd-sw__c { transition: none !important; animation: none !important; }
+}
+@media print {
+    .rd-bar, .rd-pop, .rd-pin, .rd-prog, .rd-pinb, .rd-btn { display: none !important; }
+    html.rd-pinned body { padding: 0 !important; }
+    html.rd-focus .rd-blk { opacity: 1 !important; }
+}
+html.rd-on .nb-hl { display: none; }
+/* notes keep clear of what you are looking at: above a pin under the text, in the text's middle beside a pin, at the top while the settings are open */
+html.rd-pin-low .st-toast { bottom: calc(var(--rd-pin, 38vh) + 12px); }
+html.rd-pin-side .st-toast { left: calc((100vw - var(--rd-pin, 36vw)) / 2); max-width: calc(100vw - var(--rd-pin, 36vw) - 24px); }
+html.rd-on:has(.rd-pop:not([hidden])) .st-toast { bottom: auto; top: calc(var(--rd-hh, 56px) + 12px); }
+/* the reading button takes a place in the header: the blog's own links (still in the footer) step aside a little sooner */
+@media (max-width: 860px) { .locked-app .site-nav:has(.rd-btn:not([hidden])) .site-nav__link { display: none; } }
+/* Today's reading tile: the week on its own line under the day */
+.lib-today__rd .lib-today__w { display: block; margin-top: 0.2rem; font-size: 0.75rem; color: var(--fg-subtle); }
+/* the reading line shown for a moment when its place is chosen */
+.rd-guide { position: fixed; left: 0; right: 0; height: 0; border-top: 2px dashed color-mix(in oklab, var(--accent) 70%, transparent); z-index: 87; pointer-events: none; opacity: 0; transition: opacity 0.35s ease; }
+.rd-guide.is-on { opacity: 1; }
+html:not(.rd-on) .rd-guide { display: none; }
+@media (prefers-reduced-motion: reduce) { html.rd-on.rd-focus .rd-blk { transition: none !important; } }

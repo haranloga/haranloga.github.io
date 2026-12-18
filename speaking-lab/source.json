@@ -1,0 +1,29 @@
+{
+  "built": "2026-12-16",
+  "meganotes": "3523ca7",
+  "counts": {
+    "english": {
+      "months": 1,
+      "merged": 6,
+      "media": 887
+    },
+    "sinhala": {
+      "months": 1,
+      "merged": 26,
+      "media": 108
+    },
+    "chinese": {
+      "months": 1,
+      "merged": 0,
+      "media": 838
+    }
+  },
+  "code": {
+    "speaking-lab.js": "1bb280ea4a84a8e9b2dd62ffc7c75b6340661ae6484ab08fc454f7eab12a8754",
+    "lang-lab.js": "b9806df3b2494e073d1400615ce7fa112e39263b66f986d08ddf98d22428cde5"
+  },
+  "routes": "ec01734ddac01bfd44df606427167969cf4aeb878ad56c81c0c9bab5a1abaa69",
+  "content": "4b0c739dcb5a3e1bfad2fc27fcbdf159d4f8fb95018a990d09b911ecb5ed45e7",
+  "lang": "bbb1225b2aa8127b7cf981d9510f98739f991276689cdc2770410cc1c819273a",
+  "prompts": "3d45f465ee7ba96478c2442c0aa5d3a62b016c9b313e71ec13e69cc032da7ba0"
+}

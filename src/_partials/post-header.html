@@ -1,0 +1,88 @@
+<%
+    const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const [_y, _mo, _d] = String(date || '').split('-');
+    const _date = _mo ? _months[+_mo - 1] + ' ' + (+_d) + ', ' + _y : '';
+    const _allTags = (typeof tags !== 'undefined' && Array.isArray(tags)) ? tags : [];
+    const _slug = (s) => String(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const _isProject = _allTags.some(t => String(t).toLowerCase() === 'project');
+    const _cat = typeof category !== 'undefined' && category ? category : '';
+    const _topic = _allTags.find(t => String(t).toLowerCase() !== 'project');
+    const _eyebrow = _cat || (_isProject ? 'Project' : (_topic || ''));
+    const _eyebrowHref = _cat ? '/posts/?category=' + _slug(_cat) : (_isProject ? '/projects/' : '/posts/?tag=' + _slug(_topic || ''));
+    const _mins = typeof reading_time !== 'undefined' && reading_time ? reading_time : 0;
+    const _cap = typeof caption !== 'undefined' && caption ? caption : '';
+    const _fs = require('fs'), _path = require('path');
+    const _postDir = String(url || '').split('/posts/')[1]?.replace(/\/+$/, '') || '';
+    const _coverFile = image && _postDir ? _path.resolve(inputPath, '../..', 'posts', _postDir, image) : '';
+    const _coverWebp = image && /\.(png|jpe?g)$/i.test(image) ? image.replace(/\.(png|jpe?g)$/i, '.webp') : '';
+    const _hasCoverWebp = _coverWebp && _fs.existsSync(_path.resolve(inputPath, '../..', 'posts', _postDir, _coverWebp));
+    // Cover size (any format) so the browser reserves its space before it loads
+    const { imageSize: _imageSize } = require(_path.resolve(inputPath, '..', 'image-size.js'));
+    let _coverW = 0, _coverH = 0;
+    if (_coverFile && !/\.(mp4|webm|ogg|mov|mkv)$/i.test(_coverFile) && _fs.existsSync(_coverFile)) {
+        [_coverW, _coverH] = _imageSize(_coverFile) || [0, 0];
+    }
+    // Phones get the 800px cover (scripts/optimize-images.py) when it exists
+    let _coverSrcset = _coverWebp;
+    const _smallWebp = _coverWebp.replace(/\.webp$/, '-800.webp');
+    if (_hasCoverWebp && _fs.existsSync(_path.resolve(inputPath, '../..', 'posts', _postDir, _smallWebp))) {
+        const _full = _imageSize(_path.resolve(inputPath, '../..', 'posts', _postDir, _coverWebp));
+        if (_full && _full[0] > 800) _coverSrcset = _smallWebp + ' 800w, ' + _coverWebp + ' ' + _full[0] + 'w';
+    }
+    const _vtName = 'cover-' + _postDir.replace(/[^a-zA-Z0-9_-]/g, '');
+    // The post's own meta.json: htb (Box Info), tldr, series, updated, type
+    const _metaFile = _postDir ? _path.resolve(inputPath, '../..', 'posts', _postDir, 'meta.json') : '';
+    const _meta = _metaFile && _fs.existsSync(_metaFile) ? JSON.parse(_fs.readFileSync(_metaFile, 'utf8')) : {};
+    const _box = _meta.htb || null;
+    const { text: _text, escape: _esc } = require(_path.resolve(inputPath, '..', 'post-extras.js'));
+    const _tldr = (Array.isArray(_meta.tldr) ? _meta.tldr : (_meta.tldr ? [_meta.tldr] : [])).filter(Boolean);
+    const _isNote = _meta.type === 'note';
+    const _fmt = (d) => { const [y, m, dd] = String(d || '').split('-'); return m ? _months[+m - 1] + ' ' + (+dd) + ', ' + y : ''; };
+    const _updated = /^\d{4}-\d{2}-\d{2}$/.test(_meta.updated || '') && _meta.updated > (date || '') ? _meta.updated : '';
+    // Series: every published post with the same "series" name, oldest first
+    let _series = null;
+    if (_meta.series) {
+        const _parts = metas('../posts')
+            .filter(p => p.meta.published && p.meta.series === _meta.series)
+            .sort((a, b) => String(a.meta.date).localeCompare(String(b.meta.date)));
+        const _idx = _parts.findIndex(p => p.directory === _postDir);
+        if (_parts.length > 1 && _idx >= 0) _series = { name: _meta.series, parts: _parts, idx: _idx };
+    }
+%><%= render("./header.html", { title, description: description ?? "", url, image: image ? url + image : null, extras: true, ogType: 'article', datePublished: date, dateModified: _updated, noindex: _meta.published === false, markdown: _postDir && _meta.published === true && _meta.listed !== false ? url + 'index.md' : null }) %>
+<article class="post" data-progress data-toc="h2, h3"<% if (_cat) { %> data-category="<%= _slug(_cat) %>"<% } %>>
+<header class="post-header">
+<a href="/posts/" class="back-link"><span aria-hidden="true">&larr;</span> All writing</a><% if (_eyebrow) { %>
+<p class="post-eyebrow"><a href="<%= _eyebrowHref %>"><%= _cat ? _cat : render("./tag-label.html", { tag: _eyebrow }) %></a><% if (_cat && _isProject) { %><span class="post-eyebrow__sep" aria-hidden="true">/</span><a href="/projects/">Project</a><% } %></p><% } %>
+<h1 class="post-title"><%= title %></h1><% if (description) { %>
+<p class="post-dek"><%= description %></p><% } %>
+<div class="post-meta">
+<span class="post-meta__author"><span class="avatar" aria-hidden="true">AL</span>Araharan Loganayagam</span>
+<span class="dot-sep" aria-hidden="true"></span>
+<time datetime="<%= date %>"><%= _date %></time><% if (_updated) { %>
+<span class="dot-sep" aria-hidden="true"></span>
+<span class="post-meta__updated">Updated <time datetime="<%= _updated %>"><%= _fmt(_updated) %></time></span><% } %><% if (_isNote) { %>
+<span class="dot-sep" aria-hidden="true"></span>
+<span class="note-badge">Note</span><% } %><% if (_mins) { %>
+<span class="dot-sep" aria-hidden="true"></span>
+<span><%= _mins %> min read</span><% } %>
+</div>
+</header><% if (image) { %>
+<figure class="post-cover"><% if (/\.(mp4|webm|ogg|mov|mkv)(\?|$)/i.test(image)) { %>
+<video autoplay muted loop playsinline><source src="<%= image %>" type="video/<%= image.split('.').pop().split('?')[0].replace('mov', 'mp4') %>"></video><% } else { %>
+<picture><% if (_hasCoverWebp) { %><source srcset="<%= _coverSrcset %>"<% if (_coverSrcset !== _coverWebp) { %> sizes="(min-width: 768px) 720px, calc(100vw - 2rem)"<% } %> type="image/webp"><% } %><img src="<%= image %>" alt="<%= _cap || title %>" fetchpriority="high" decoding="async"<% if (_coverW) { %> width="<%= _coverW %>" height="<%= _coverH %>"<% } %><% if (_postDir) { %> style="view-transition-name: <%= _vtName %>"<% } %>></picture><% } %><% if (_cap) { %>
+<figcaption><%= _cap %></figcaption><% } %>
+</figure><% } %>
+<div class="prose"><% if (_series) { %>
+<nav class="series-box" aria-label="Series: <%= _esc(_series.name) %>">
+<p class="series-box__label">Part <%= _series.idx + 1 %> of <%= _series.parts.length %> in the series <strong><%= _esc(_series.name) %></strong></p>
+<ol class="series-box__list"><% for (let i = 0; i < _series.parts.length; i++) { const p = _series.parts[i]; %>
+<li><% if (i === _series.idx) { %><span aria-current="page"><%= p.meta.title %></span><% } else { %><a href="/posts/<%= p.directory %>/"><%= p.meta.title %></a><% } %></li><% } %>
+</ol>
+</nav><% } %><% if (_box) { %><%= render("./htb-box.html", { box: _box }) %><% } %><% if (_tldr.length) { %>
+<aside class="tldr" aria-labelledby="tldr-label">
+<p class="tldr__label" id="tldr-label">TL;DR</p>
+<ol class="tldr__list"><% for (const step of _tldr) { %>
+<li><%= _text(step) %></li><% } %>
+</ol>
+</aside><% } %>
+

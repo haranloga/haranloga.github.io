@@ -1,0 +1,32 @@
+<%
+    // Header of one weekly TL;DR page (src/tldr/YYYY-MM-DD/index.md)
+    const _fs = require('fs'), _path = require('path');
+    const { escape: _esc, isWeek: _isWeek, weekRange: _range } = require(_path.resolve(inputPath, '..', 'post-extras.js'));
+    const _week = String(url || '').split('/tldr/')[1]?.replace(/\/+$/, '') || '';
+    let _meta = {};
+    try { _meta = JSON.parse(_fs.readFileSync(_path.resolve(inputPath, '../..', 'tldr', _week, 'meta.json'), 'utf8')); } catch (e) { _meta = {}; }
+    const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const _isDate = _isWeek(_week);
+    const _fmt = (d) => { const [y, m, dd] = String(d).split('-'); return _months[+m - 1] + ' ' + (+dd) + ', ' + y; };
+    const _title = _meta.title ? String(_meta.title) : (_isDate ? 'Week of ' + _fmt(_week) : 'Weekly TL;DR');
+    // From the week's own meta.json: blargh's meta() falls back to the site's title and description
+    const _desc = _meta.description ? String(_meta.description) : '';
+    const _slug = (s) => String(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const _wtags = (Array.isArray(_meta.tags) ? _meta.tags : (_meta.tags ? [_meta.tags] : [])).map(String).map(t => t.trim()).filter(t => t && _slug(t));
+    // Only a dated, published week is listed and indexed
+    const _hidden = _meta.published !== true || !_isDate;
+%><%= render("./header.html", { title: _title + ' - TL;DR', description: _desc || (_isDate ? 'What I read in the week of ' + _fmt(_week) + '.' : 'What I read this week.'), url, extras: true, ogType: 'article', datePublished: _isDate ? _week : undefined, noindex: _hidden, markdown: _hidden ? null : url + 'index.md' }) %>
+<article class="post tldr-page" data-progress data-toc="h2, h3">
+<header class="post-header">
+<a href="/tldr/" class="back-link"><span aria-hidden="true">&larr;</span> All TL;DRs</a>
+<p class="post-eyebrow"><a href="/tldr/">Weekly TL;DR</a></p>
+<h1 class="post-title"><%= _esc(_title) %></h1><% if (_desc) { %>
+<p class="post-dek"><%= _esc(_desc) %></p><% } %>
+<div class="post-meta">
+<span class="post-meta__author"><span class="avatar" aria-hidden="true">AL</span>Araharan Loganayagam</span>
+<% if (_isDate) { %><span class="dot-sep" aria-hidden="true"></span>
+<span><time datetime="<%= _week %>"><%= _range(_week) %></time></span><% } %>
+</div><% if (_wtags.length) { %>
+<div class="chips tldr-page__tags" aria-label="Tags"><% for (const tag of _wtags) { %><a class="chip" href="/tldr/?tag=<%= _slug(tag) %>">#<%= render("./tag-label.html", { tag }) %></a><% } %></div><% } %>
+</header>
+<div class="prose">

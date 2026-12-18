@@ -1,0 +1,221 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches:
+      - main
+    # Nothing in these is built into the site. A push that only touches them starts no deploy:
+    # question-bank/** is picked up by lock-question-bank.yml, which deploys once the page is locked
+    paths-ignore:
+      - "question-bank/**"
+      - "*.md"
+  workflow_dispatch:
+
+# Queue deployments instead of cancelling in-flight ones — cancelling a
+# Pages deploy mid-run leaves the environment locked and fails the next run
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+# Nothing by default: each job asks only for what it needs
+permissions: {}
+
+jobs:
+  # What changed since the last successful deploy decides which slow checks run. Only content a
+  # check never looks at is skipped; app code (JS, CSS, partials, scripts, vendor, sw.js, tests,
+  # workflows) or any doubt runs everything. Code-block and link checks always run.
+  #   e2e: the browser tests open only a TEST library built from tests/e2e/fixtures, never the real
+  #     content, so they are skipped when only content changed: src/locked/** and vault/** (encrypted books,
+  #     notebooks, the question page), blog pages (src/posts, about, projects, tldr, img),
+  #     question-bank/** and root *.md
+  #   Lighthouse audits home, posts, about and one post: skipped when only src/locked/**,
+  #     question-bank/** or root *.md changed (a new post or page still runs it)
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # find the last successful deploy
+    outputs:
+      e2e: ${{ steps.diff.outputs.e2e }}
+      lighthouse: ${{ steps.diff.outputs.lighthouse }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare with the last successful deploy
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          all() { echo "e2e=true" >> "$GITHUB_OUTPUT"; echo "lighthouse=true" >> "$GITHUB_OUTPUT"; echo "$1: running every check."; exit 0; }
+          base=$(gh run list --workflow deploy.yml --branch main --status success --limit 1 --json headSha -q '.[0].headSha' 2>/dev/null || true)
+          [ -n "$base" ] || all "No earlier successful deploy found"
+          git merge-base --is-ancestor "$base" HEAD 2>/dev/null || all "Last deployed commit $base is not behind HEAD"
+          files=$(git diff --name-only "$base" HEAD)
+          [ -n "$files" ] || all "No file changes since $base (a manual redeploy)"
+          echo "Changed since $base:"; echo "$files" | sed 's/^/  /'
+          e2e=false; lh=false
+          while IFS= read -r f; do
+            case "$f" in
+              question-bank/*|src/locked/*|vault/*) ;;
+              src/posts/*|src/about/*|src/projects/*|src/tldr/*|src/img/*) lh=true ;;
+              */*) e2e=true; lh=true ;;
+              *.md) ;;
+              *) e2e=true; lh=true ;;
+            esac
+          done <<< "$files"
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"; echo "lighthouse=$lh" >> "$GITHUB_OUTPUT"
+          echo "Browser tests: $e2e. Lighthouse: $lh."
+
+  build:
+    needs: changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # A hung step (npm, Lighthouse's Chrome) fails fast instead of holding
+    # the pages concurrency group for the default 6 hours
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      # The course and book folders are in git only as vault/ (scripts/vault.cjs). Open them into
+      # src/locked/ with the VAULT_KEY secret. Without it the deploy stops: building without them would
+      # take every book off the live site.
+      - name: Open the vault
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          node scripts/vault.cjs lint
+          node scripts/vault.cjs unpack --require
+          # Nothing private goes live: forbidden files, tokens, keys, hidden names, private terms, and
+          # the last commit's author and committer are no-reply addresses (prints file paths only)
+          node scripts/vault.cjs guard --head --require
+
+      # Fails the deploy if a code block would render without highlighting.
+      # This log is public: every path under /locked/ that names a book is masked (build-site.cjs --mask)
+      - name: Check code blocks
+        run: |
+          set -o pipefail
+          node scripts/check-code-blocks.cjs 2>&1 | node scripts/build-site.cjs --mask
+
+      # Pinned so a new blargh release can't change the site without a commit: @mariozechner/blargh@0.0.28,
+      # with every package it uses locked in tools/blargh/package-lock.json (installed without running their
+      # install scripts). .githooks/pre-commit reads this version and refuses to build with another.
+      - name: Install blargh
+        run: |
+          npm ci --prefix tools/blargh --ignore-scripts --no-audit --no-fund
+          echo "$GITHUB_WORKSPACE/tools/blargh/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # Never "blargh" itself here: it prints every file it builds, and this log is public, so the folder
+      # names of the books would be readable. build-site.cjs prints a count, masks paths in any error, and
+      # puts a generic title on every locked book page.
+      - name: Build site
+        run: node scripts/build-site.cjs
+
+      # Fails the deploy if any internal link, image, script or stylesheet is missing
+      - name: Check links
+        run: |
+          set -o pipefail
+          node scripts/check-links.cjs 2>&1 | node scripts/build-site.cjs --mask
+
+      # Fails the deploy if accessibility, best practices, SEO or layout shift drop
+      # below lighthouserc.json; performance only warns (runner speed is noisy)
+      - name: Lighthouse
+        if: needs.changes.outputs.lighthouse != 'false'
+        run: npx --yes @lhci/cli@0.14.0 autorun
+
+      - name: Upload Lighthouse report
+        if: always() && needs.changes.outputs.lighthouse != 'false'
+        uses: actions/upload-artifact@v7
+        with:
+          name: lighthouse-report
+          path: lighthouse-report
+          if-no-files-found: ignore
+
+      # What actions/upload-pages-artifact does, without its "tar -v" (which lists every file in this public
+      # log). The deploy job deletes this copy as soon as it has published it.
+      - name: Pack the site
+        run: |
+          tar --dereference --hard-dereference --directory html -cf "$RUNNER_TEMP/artifact.tar" \
+            --exclude=.git --exclude=.github --exclude='.[^/]*' .
+          echo "Packed $(du -h "$RUNNER_TEMP/artifact.tar" | cut -f1)."
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # The study app's browser tests (e2e.yml): a change that breaks it never goes live
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e != 'false'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yml
+
+  # Deploys when the build passed and the browser tests passed or were skipped by the changes job
+  # (never when the changes job itself failed: then e2e is skipped too, so it is checked here)
+  deploy:
+    needs: [changes, build, e2e]
+    if: always() && needs.changes.result == 'success' && needs.build.result == 'success' && (needs.e2e.result == 'success' || needs.e2e.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      actions: write # delete the site copy and older run logs after publishing
+      deployments: write # delete older deployment records
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+      # The site copy holds every built page, books included, and any signed-in GitHub user could download
+      # it while it is kept. Once published it is not needed. (A failed deploy: use "Re-run all jobs".)
+      - name: Delete the site copy
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.name == "github-pages") | .id')
+          for id in $ids; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" && echo "Deleted the site copy."; done
+
+      # GitHub keeps every run log and deployment record, each with its commit title, and on a public repo
+      # anyone can read them. After a good deploy only this run and this deployment are kept: older finished
+      # runs (of every workflow) and older deployment records are deleted. Runs still going are left alone.
+      # The changes job compares with the last successful deploy, which is this run, so that keeps working.
+      - name: Delete older run logs and deployment records
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R="repos/$GITHUB_REPOSITORY"
+          runs=$(gh api --paginate "$R/actions/runs?status=completed&per_page=100" --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id")
+          n=0; for id in $runs; do gh api -X DELETE "$R/actions/runs/$id" >/dev/null && n=$((n+1)); done
+          echo "Deleted $n older run log(s)."
+          keep=$(gh api "$R/deployments?environment=github-pages&per_page=1" --jq '.[0].id // empty')
+          [ -n "$keep" ] || { echo "No deployment record found; nothing more to delete."; exit 0; }
+          deps=$(gh api --paginate "$R/deployments?per_page=100" --jq ".[] | select(.id != $keep) | .id")
+          n=0; for id in $deps; do
+            gh api -X POST "$R/deployments/$id/statuses" -f state=inactive >/dev/null 2>&1 || true
+            gh api -X DELETE "$R/deployments/$id" >/dev/null && n=$((n+1))
+          done
+          echo "Deleted $n older deployment record(s); kept $keep."

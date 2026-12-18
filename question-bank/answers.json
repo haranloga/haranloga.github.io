@@ -1,0 +1,70 @@
+{
+  "note": "Questions that have a full answer, by progress id: [round, date the answer was last changed, hash of its file]. The answers themselves are in the private meganotes repository (question-bank-answers/<id>.md), never here. Read by build: an answer listed here must be there.",
+  "answers": {
+    "88926597d5": [
+      "System Design",
+      "2026-12-14",
+      "0aa087175ac4"
+    ],
+    "8881d1a6af": [
+      "CS Fundamentals",
+      "2026-12-14",
+      "4e98f4a4297e"
+    ],
+    "c05e10100b": [
+      "Coding",
+      "2026-12-14",
+      "a95eefab0f1d"
+    ],
+    "f4dfb3fe3c": [
+      "Security",
+      "2026-12-14",
+      "07b68bc9493f"
+    ],
+    "046169357d": [
+      "Behavioral",
+      "2026-12-14",
+      "fb28d2173c26"
+    ],
+    "4b75c2e47c": [
+      "Linux & Networking",
+      "2026-12-14",
+      "a8ccee38e3dd"
+    ],
+    "2a6a399641": [
+      "Troubleshooting",
+      "2026-12-14",
+      "91b551c19bd2"
+    ],
+    "9de1de3e5c": [
+      "Incident Response",
+      "2026-12-14",
+      "50e215339c04"
+    ],
+    "dd49733e9e": [
+      "Security Design",
+      "2026-12-14",
+      "8f2a107a4d22"
+    ],
+    "3a332920dd": [
+      "Threat Modeling",
+      "2026-12-14",
+      "0c41bad63bfe"
+    ],
+    "1e2ec17e1e": [
+      "Threat Modeling",
+      "2026-12-14",
+      "b3338f506a11"
+    ],
+    "511366566f": [
+      "Kubernetes",
+      "2026-12-14",
+      "c659d25d034e"
+    ],
+    "15edf48b67": [
+      "System Design",
+      "2026-12-15",
+      "ae861bb52ff6"
+    ]
+  }
+}

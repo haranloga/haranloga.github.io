@@ -1,0 +1,9 @@
+Pyodide 314.0.8 (CPython 3.14.2 compiled to WebAssembly), used by the code editor's Run button
+(src/vendor/coderun/py.js). Files copied unchanged from the pyodide npm package 314.0.8, except:
+pyodide.asm.wasm is stored gzipped as pyodide.asm.wasm.gz (the worker unpacks it), and the
+sourceMappingURL comments were removed from pyodide.mjs and pyodide.asm.mjs.
+
+Pyodide: Mozilla Public License 2.0, https://github.com/pyodide/pyodide/blob/main/LICENSE
+CPython and its standard library (python_stdlib.zip): Python Software Foundation License,
+https://docs.python.org/3/license.html
+The source of every file is available from the projects above.

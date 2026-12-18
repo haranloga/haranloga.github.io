@@ -1,0 +1,6 @@
+#!/bin/sh
+# After a pull or merge: open what the vault brought into src/locked/ (scripts/vault.cjs, three-way, never
+# overwrites an edit made here). Without a key nothing happens. Enable once per clone:
+# git config core.hooksPath .githooks
+node scripts/vault.cjs unpack --quiet || echo "vault: run node scripts/vault.cjs status to see what needs a decision."
+exit 0

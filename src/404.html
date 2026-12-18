@@ -1,0 +1,18 @@
+<% meta() %><%
+    // GitHub Pages serves this file for any missing URL, at that URL's path,
+    // so every link and asset here must be absolute (the header's already are)
+    const posts = metas("./posts").filter(p => p.meta.published && p.meta.listed !== false);
+    posts.sort((a, b) => b.meta.date.localeCompare(a.meta.date));
+%><%= render("./_partials/header.html", { title: "Page not found - Araharan Loganayagam", description: "This page doesn't exist. It may have moved, or the link may have a typo.", url: url + "/404.html", noindex: true }) %>
+
+<header class="page-header">
+<p class="eyebrow">404</p>
+<h1 class="page-title" style="margin-top: 0.9rem;">Page not found</h1>
+<p class="page-lead notfound-lead">This page doesn't exist. It may have moved, or the link may have a typo. Try one of the latest posts, or browse <a href="/posts/">all writing</a> and <a href="/projects/">projects</a>.</p>
+</header><% if (posts.length) { %>
+
+<ul class="notfound-list"><% for (const p of posts.slice(0, 4)) { %>
+<li><a href="/posts/<%= p.directory %>/"><%= p.meta.title %></a></li><% } %>
+</ul><% } %>
+
+<%= render("./_partials/footer.html") %>

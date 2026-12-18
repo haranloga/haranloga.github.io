@@ -1,0 +1,32 @@
+/* Speaking Lab page (/locked/speaking/, src/speaking.js, SPEAKING-LAB.md).
+   The lab's own styles come with meganotes' scripts (they add <style id="sl-css"> and <style id="ll-css">, scoped to
+   .sl and .ll). They use meganotes' colour names, so here those names point at this site's colours, in light and dark. */
+.sl-app, .ll-app {
+    --surface: var(--bg-elev);
+    --surface-2: var(--bg-hover);
+    --border-soft: var(--border);
+    --text: var(--fg);
+    --text-dim: var(--fg-muted);
+    --text-faint: var(--fg-subtle);
+    --card: var(--bg-elev);
+    --muted: var(--fg-muted);
+    --sans: var(--font-sans);
+    --mono: var(--font-mono);
+    --w-0a0e14-t: #fff; /* text on an accent button: white on this site's blue */
+    margin-top: 1rem;
+}
+/* The question bank's section switch (All rounds, AI engineer, Speaking Lab), then the lab's own tabs under it:
+   a line of tabs, like the bank's Rounds / Tracking / Companies, so the two levels do not look alike */
+.sp-seg { margin: 0.2rem 0 0; }
+.sp-tabs { display: flex; gap: 1.25rem; margin: 1.1rem 0 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.sp-tabs::-webkit-scrollbar { display: none; }
+.sp-tabs a { padding: 0.55rem 0.1rem; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--fg-muted); font-weight: 550; text-decoration: none; white-space: nowrap; }
+@media (hover: hover) { .sp-tabs a:hover { color: var(--fg); } }
+.sp-tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+.sp-tabs a:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 4px; }
+.sp-note { margin: 0.7rem 0 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.sp-err { padding: 1.2rem; text-align: center; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--fg-muted); }
+.sp-err p { margin: 0 0 0.7rem; }
+@media (max-width: 480px) { .sp-tabs { gap: 1rem; } }
+/* The page title and tab already say "Speaking Lab": the lab's own heading and tagline would be a third time */
+.sl-app .sl-top h2, .sl-app .sl-top .sub { display: none !important; }

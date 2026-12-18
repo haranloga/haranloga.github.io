@@ -1,0 +1,43 @@
+#!/bin/sh
+# Blocks a commit that would publish broken code blocks, images or links.
+# Enable once per clone: git config core.hooksPath .githooks
+# Skip in an emergency with: git commit --no-verify
+# (Lighthouse runs only on deploy; it takes about a minute.)
+set -e
+
+# Build with the same blargh version the deploy pins, so what passes here
+# is what goes live
+want=$(sed -n 's/.*@mariozechner\/blargh@\([0-9.]*\).*/\1/p' .github/workflows/deploy.yml)
+have=$(npx --no-install blargh --version 2>/dev/null || echo none)
+if [ "$want" != "$have" ]; then
+    echo "blargh $have is installed but the deploy uses $want. Run: npm install -g @mariozechner/blargh@$want"
+    exit 1
+fi
+
+# The plain sources of password-protected pages must never be committed
+if git diff --cached --name-only | grep -q "^private/"; then
+    echo "Refusing to commit files from private/ (plain text of protected pages). Run: git rm --cached -r private"
+    exit 1
+fi
+
+# The course and book folders of src/locked/ live in git only as vault/ (scripts/vault.cjs): pack
+# what changed here and stage it. Without a key (a clone that has none) nothing happens. Then make sure
+# no folder name of a book is tracked.
+if node scripts/vault.cjs has-key; then
+    node scripts/vault.cjs sync --quiet
+    git add -A vault
+fi
+node scripts/vault.cjs lint >/dev/null || node scripts/vault.cjs lint
+# Nothing private in what this commit publishes: forbidden files, tokens, keys, hidden book and chapter
+# names, private terms (vault/terms.bin), and the author must be a no-reply address. Never bypass it.
+node scripts/vault.cjs guard --author --quiet
+
+# Secrets: no .env, password file, test key, password or API token
+node scripts/check-secrets.cjs
+
+node scripts/check-code-blocks.cjs
+# Clean build: blargh's incremental rebuild skips unchanged pages and can
+# drop rss.xml and sitemap.xml; the deploy always builds from scratch
+find html -mindepth 1 -delete 2>/dev/null || true
+npx --no-install blargh --in src --out html >/dev/null
+node scripts/check-links.cjs

@@ -1,0 +1,88 @@
+name: Check
+
+# The same checks as the deploy, without publishing anything: runs on every
+# push to a branch other than main and on every pull request, so a broken
+# change shows up before it goes live. Lighthouse runs only on the deploy.
+
+on:
+  push:
+    branches-ignore:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      # A syntax error in one of these stops every script on the site
+      - name: Check scripts parse
+        run: |
+          node --check src/components.js
+          node --check src/study.js
+          node --check src/qbank.js
+          node --check src/calendar.js
+          node --check scripts/question-bank.cjs
+          node --check scripts/qb-answers.cjs
+          node --check scripts/qb-diagram.cjs
+          node --check src/sw.js
+          node --check src/vendor/sqlite/db-worker.js
+          node --check src/vendor/coderun/ui.js
+          node --check src/vendor/coderun/js.js
+          node --check src/vendor/coderun/py.js
+          # Regex lookbehind breaks the whole script on older Safari
+          if grep -n '(?<[=!]' src/components.js src/study.js src/qbank.js src/calendar.js src/vendor/coderun/ui.js src/vendor/coderun/js.js src/vendor/coderun/py.js scripts/qb-answers.cjs scripts/qb-diagram.cjs; then echo "Regex lookbehind found in a site script"; exit 1; fi
+
+      # No course or book folder name may be tracked (scripts/vault.cjs). Open the vault when the
+      # VAULT_KEY secret is there (a branch of this repository); without it the check builds without the books.
+      - name: Open the vault
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          node scripts/vault.cjs lint
+          node --check scripts/vault.cjs
+          node scripts/vault.cjs selftest
+          node scripts/vault.cjs unpack
+          node scripts/vault.cjs guard --head
+
+      - name: Check code blocks
+        run: |
+          set -o pipefail
+          node scripts/check-code-blocks.cjs 2>&1 | node scripts/build-site.cjs --mask
+
+      # The same version as deploy.yml
+      # The same locked install as deploy.yml; the version there and in tools/blargh must agree
+      - name: Install blargh
+        run: |
+          want=$(sed -n 's/.*@mariozechner\/blargh@\([0-9.]*\).*/\1/p' .github/workflows/deploy.yml)
+          lock=$(node -p 'require("./tools/blargh/package-lock.json").packages["node_modules/@mariozechner/blargh"].version')
+          [ "$want" = "$lock" ] || { echo "::error::deploy.yml pins blargh $want but tools/blargh/package-lock.json has $lock"; exit 1; }
+          npm ci --prefix tools/blargh --ignore-scripts --no-audit --no-fund
+          echo "$GITHUB_WORKSPACE/tools/blargh/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # Never "blargh" itself: it lists every file, and this log is public (see deploy.yml)
+      - name: Build site
+        run: node scripts/build-site.cjs
+
+      - name: Check links
+        run: |
+          set -o pipefail
+          node scripts/check-links.cjs 2>&1 | node scripts/build-site.cjs --mask

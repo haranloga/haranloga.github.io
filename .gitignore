@@ -1,0 +1,29 @@
+docker/data
+html/
+report.html
+.DS_Store
+.claude/
+%USERPROFILE%/
+
+# Local only
+.env
+scripts/notion-*.py
+scripts/NOTION-PIPELINE.md
+private/
+
+# Lighthouse CI output
+.lighthouseci/
+lighthouse-report/
+
+# Course and book folders of the locked library: their names would say what the owner studies, so git
+# keeps them sealed in vault/ (scripts/vault.cjs). Only folders with names that say nothing stay in git.
+# Keep this list the same as PUBLIC in scripts/vault.cjs.
+/src/locked/*/
+!/src/locked/cheatsheet/
+!/src/locked/questions/
+!/src/locked/speaking/
+!/src/locked/sample/
+!/src/locked/demo-book/
+
+# Build tools installed from tools/*/package-lock.json
+node_modules/

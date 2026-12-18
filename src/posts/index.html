@@ -1,0 +1,35 @@
+<% meta("../meta.json") %><%
+    title = "Writing - Araharan Loganayagam";
+    description = "Notes, write-ups, and walkthroughs on application, cloud, and AI security.";
+    url = url + "/posts/";
+    const posts = metas("./").filter(p => p.meta.published && p.meta.listed !== false);
+    posts.sort((a, b) => b.meta.date.localeCompare(a.meta.date));
+    const byYear = {};
+    for (const p of posts) {
+        const y = p.meta.date.substring(0, 4);
+        (byYear[y] = byYear[y] || []).push(p);
+    }
+    const years = Object.keys(byYear).sort((a, b) => b.localeCompare(a));
+%>
+<%= render("../_partials/header.html", { title, description, url }) %>
+
+<header class="page-header">
+<h1 class="page-title reveal">Writing</h1>
+<p class="page-lead reveal-1">Notes, write-ups, and walkthroughs on application, cloud, and AI security.</p>
+</header>
+<% if (posts.length) { %>
+<div data-listing>
+<%= render("../_partials/listing-controls.html", { items: posts, noun: "post", nounPlural: "posts", placeholder: "Search posts by title, topic or keyword" }) %>
+<div id="archive" class="reveal-3" data-listing-items><% for (const year of years) { %>
+<section class="year-group" data-group>
+<h2 class="year-group__label"><%= year %></h2>
+<ul class="post-rows"><% for (const post of byYear[year]) { %>
+<%= render("../_partials/post-row.html", { post, short: true }) %><% } %>
+</ul>
+</section><% } %>
+</div>
+<div class="empty-state" data-listing-empty hidden><strong>No posts match these filters.</strong><button type="button" class="text-button" data-clear-filters>Clear all filters</button> or <a href="/tags/">browse topics</a>.</div>
+</div><% } else { %>
+<div class="empty-state"><strong>Nothing published yet.</strong>The first posts are on the way. Follow along via <a href="/rss.xml">RSS</a> or <a href="https://www.linkedin.com/in/dream4ip/">LinkedIn</a>.</div><% } %>
+
+<%= render("../_partials/footer.html") %>

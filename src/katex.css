@@ -1,0 +1,2 @@
+/* Maths styling: components.js loads this only on pages that render KaTeX */
+<%= render("./_css/katex.min.css") %>

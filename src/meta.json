@@ -1,0 +1,43 @@
+{
+    "title": "Araharan Loganayagam - AI systems, system design and security",
+    "description": "Araharan Loganayagam builds and secures software and AI systems: AI agents and LLMs, system design, backend engineering and security.",
+    "url": "https://haranloga.github.io",
+    "categories": [
+        {
+            "name": "AI Security",
+            "description": "Attacking and defending LLM apps, agents and RAG systems."
+        },
+        {
+            "name": "Application Security",
+            "description": "Code review, threat modelling and API security."
+        },
+        {
+            "name": "Cloud Security",
+            "description": "IAM, posture and cloud security architecture."
+        },
+        {
+            "name": "DevSecOps & MLOps",
+            "description": "Security checks in CI/CD and ML pipelines."
+        },
+        {
+            "name": "Backend Engineering",
+            "description": "Services, APIs and distributed systems."
+        },
+        {
+            "name": "Malware & Integrity",
+            "description": "Detecting malicious files and proving files haven't changed."
+        },
+        {
+            "name": "Machine Learning",
+            "description": "Machine learning and NLP projects."
+        },
+        {
+            "name": "CTF Writeups",
+            "description": "HackTheBox machine walkthroughs, from first scan to root."
+        },
+        {
+            "name": "Tech General",
+            "description": "Broader technology topics, trends and explainers."
+        }
+    ]
+}

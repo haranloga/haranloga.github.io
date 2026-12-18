@@ -1,0 +1,4 @@
+#!/bin/sh
+# Last check before anything becomes public: every outgoing commit's author, message, added files and
+# added lines (scripts/vault.cjs guard-push). Also refuses a force push that rewrites main. Never bypass.
+node scripts/vault.cjs guard-push

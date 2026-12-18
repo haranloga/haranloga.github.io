@@ -1,0 +1,107 @@
+name: Browser tests
+
+# Opens a TEST library (tests/e2e/build-test-site.cjs: the fixtures in tests/e2e/fixtures, locked with a test
+# password, in a scratch copy of the site) in Chromium at desktop, Galaxy Tab S8+ portrait and landscape, and
+# Galaxy S24 Ultra sizes, and checks unlocking, the library, notebooks, books, flashcards, the pen, search and the
+# question bank, in light and dark. Runs on every push to a branch, and before every deploy (deploy.yml calls it),
+# so a change that breaks the study app never goes live. Screenshots of every checked screen are kept as an artifact.
+
+on:
+  push:
+    branches-ignore:
+      - main
+    # Content the tests never open (they use a test library from tests/e2e/fixtures): no run
+    paths-ignore:
+      - "question-bank/**"
+      - "src/locked/**"
+      - "vault/**"
+      - "src/posts/**"
+      - "src/about/**"
+      - "src/projects/**"
+      - "src/tldr/**"
+      - "src/img/**"
+      - "*.md"
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'Browser tests' }}
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Split across 4 runners at once (free on a public repo): the same tests, about a quarter of the wait
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      # The same locked install as deploy.yml
+      - name: Install blargh
+        run: |
+          npm ci --prefix tools/blargh --ignore-scripts --no-audit --no-fund
+          echo "$GITHUB_WORKSPACE/tools/blargh/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # Kept outside the repository: the site itself has no dependencies
+      - name: Install Playwright
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install --no-audit --no-fund @playwright/test@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Build the test site
+        run: node tests/e2e/build-test-site.cjs /tmp/site-test
+
+      - name: Run the browser tests
+        env:
+          CI: "1"
+          NODE_PATH: /tmp/pw/node_modules
+          SITE: /tmp/site-test/html
+          RESULTS: ${{ runner.temp }}/pw-results
+          SHOTS: ${{ runner.temp }}/pw-shots
+          REPORT: ${{ runner.temp }}/pw-report
+        run: /tmp/pw/node_modules/.bin/playwright test -c tests/e2e/playwright.config.cjs --shard=${{ matrix.shard }}/4
+
+      # The page snapshot at each failure, readable in the log without downloading anything
+      - name: Show failures
+        if: failure()
+        run: |
+          find "${{ runner.temp }}/pw-results" -name error-context.md | sort | while read -r f; do
+            echo "::group::$(basename "$(dirname "$f")")"; head -c 6000 "$f"; echo; echo "::endgroup::"
+          done
+
+      # Small JPEG copies of the screenshots in the log (one line each: SHOT name base64), for a reviewer who can
+      # read the log but not download artifacts
+      - name: Print screenshot thumbnails
+        if: always()
+        run: |
+          d="${{ runner.temp }}/pw-shots/thumbs"; [ -d "$d" ] || exit 0
+          ls "$d" | wc -l
+          # In lines of 3000 characters (one very long line per picture gets cut from the log)
+          for f in "$d"/*.jpg; do n=$(basename "$f" .jpg); base64 -w 3000 "$f" | sed "s|^|SHOT $n |"; done
+
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-tests-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/pw-results
+            ${{ runner.temp }}/pw-shots
+            ${{ runner.temp }}/pw-report
+          if-no-files-found: ignore
+          retention-days: 14

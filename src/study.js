@@ -12836,6 +12836,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         if (/^\/locked\/neetcode/.test(location.pathname)) assets.push("/vendor/codemirror/cm.js"); // the code editor on practice problems
         const gv = (assets.find((a) => /^\/components\.js\?v=/.test(a)) || "").split("?v=")[1];
         assets.push("/glossary.json" + (gv ? "?v=" + gv : "")); // the same address glossary.load asks for
+        assets.push("/playground.js" + (gv ? "?v=" + gv : "")); // interactive figures in notes, the address enhanceProse loads
         if (location.pathname === "/locked/" || key === "library") assets.push("/calendar.js" + (gv ? "?v=" + gv : "")); // the calendar, opened inside the library
         // The whole library: the question bank, the Speaking Lab and the code editor work offline too
         if (key === "library") ["/qbank.js", "/speaking.js", "/vendor/meganotes/speaking-lab.js", "/vendor/meganotes/lang-lab.js"].forEach((a) => assets.push(a + (gv ? "?v=" + gv : "")));
@@ -13458,9 +13459,9 @@ ${badgeLine}
         });
         // 2. Commands and code blocks
         root.querySelectorAll("pre > code").forEach((code) => {
-            if (code.closest("details, .bk-map, .markmap")) return;
+            if (code.closest("details, .bk-map, .markmap, .pg")) return;
             const lang = ((code.className.match(/language-([a-z0-9_+-]+)/) || [])[1] || "").toLowerCase();
-            if (lang === "markmap" || lang === "mermaid") return;
+            if (lang === "markmap" || lang === "mermaid" || lang === "playground") return;
             const text = code.textContent.replace(/\s+$/, "");
             const h = headOf(code);
             if (SHELL.includes(lang)) {

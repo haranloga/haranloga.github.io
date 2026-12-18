@@ -196,7 +196,7 @@ function render(file) {
     const md = new Marked(markedHighlight({
         langPrefix: "hljs language-",
         highlight(code, lang) {
-            if (lang === "markmap") return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // drawn as a mind map in the browser
+            if (lang === "markmap" || lang === "playground") return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // drawn in the browser (a mind map, or an interactive playground)
             return hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value;
         },
     }));
@@ -428,7 +428,7 @@ function pageStats(html, selfSlug) {
     for (const c of body.matchAll(/<pre><code(?: class="(?:hljs )?language-([^"]{1,40})")?>([\s\S]*?)<\/code><\/pre>/g)) {
         if (code.length >= 200) break;
         const lang = (c[1] || "text").toLowerCase().replace(/[^a-z0-9_+-]/g, "") || "text";
-        if (lang === "markmap" || lang === "mermaid") continue;
+        if (lang === "markmap" || lang === "mermaid" || lang === "playground") continue;
         const text = decode(c[2].replace(/<[^>]+>/g, "")).replace(/\s+$/, "");
         // What it is: the paragraph (or heading) right above the block, back to the previous block
         const prevEnd = body.lastIndexOf("</pre>", c.index);
@@ -575,7 +575,7 @@ function buildCheatsheet(entries, key, salt) {
         const stOf = (c, id) => { const s = ch.secs.find((x) => x.id === id && (x.ch || "") === (c || "")); return s ? s.title : ""; };
         const cmds = [], snippets = [], seen = new Set();
         for (const b of ch.code) {
-            if (b.lang === "markmap" || b.lang === "mermaid") continue;
+            if (b.lang === "markmap" || b.lang === "mermaid" || b.lang === "playground") continue;
             const list = commandsOf(b.lang, b.text);
             if (list.length) {
                 for (const { c, d } of list) {
@@ -612,7 +612,7 @@ function buildCheatsheet(entries, key, salt) {
 // browser uses the index only while it matches the library it opened, so a stale index is never searched.
 const SEARCH_FILE = path.join(lockedDir, "search-index.bin");
 function sectionsOf(html, url, where) {
-    const clean = html.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ").replace(/<svg\b[\s\S]*?<\/svg>/gi, " ").replace(/<(img|video|template)\b[\s\S]*?>/gi, " ");
+    const clean = html.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ").replace(/<svg\b[\s\S]*?<\/svg>/gi, " ").replace(/<pre><code class="[^"]*language-playground">[\s\S]*?<\/code><\/pre>/gi, " ").replace(/<(img|video|template)\b[\s\S]*?>/gi, " ");
     // Headings get the ids the browser gives them (h1 to h4 counted, the same rule as pageStats)
     const used = new Set(), cuts = [];
     let i = 0;

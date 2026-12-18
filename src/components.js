@@ -380,7 +380,7 @@ const codeColor = (() => {
             const end = Math.min(list.length, i + 25);
             for (; i < end; i++) {
                 const c = list[i], lang = labelOf(c);
-                if (/^(?:markmap|terminal|mermaid)$/.test(lang)) continue;
+                if (/^(?:markmap|terminal|mermaid|playground)$/.test(lang)) continue;
                 const coloured = !!c.querySelector("span");
                 if (coloured && !(lang !== "http" && HTTP_START.test(firstLine(c.textContent)))) continue;
                 colorEl(c, lang);
@@ -400,7 +400,7 @@ window.__codeColor = codeColor;
 // search and copying work as before. Turned off with the card's "Hide term pop-ups" (localStorage gl-off).
 const glossary = (() => {
     let terms = null, re = null, loading = null, card = null, cur = null, pinned = false, tOpen = 0, tClose = 0;
-    const SKIP = "pre, code, kbd, samp, a, button, input, textarea, select, label, svg, script, style, h1, h2, h3, h4, h5, h6, .gl, .hl-ai, .ce-pins, .hl-tool, .hl-pop, .katex, .mindmap, .mock-bar, .nb-bar, .bk-foot, .locked__answers, .locked__cards, .ai-card, .fc, [contenteditable]";
+    const SKIP = "pre, code, kbd, samp, a, button, input, textarea, select, label, svg, script, style, h1, h2, h3, h4, h5, h6, .gl, .hl-ai, .ce-pins, .hl-tool, .hl-pop, .katex, .mindmap, .pg, .mock-bar, .nb-bar, .bk-foot, .locked__answers, .locked__cards, .ai-card, .fc, [contenteditable]";
     const isOff = () => { try { return localStorage.getItem("gl-off") === "1"; } catch (e) { return false; } };
     const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     function build(data) {
@@ -611,13 +611,27 @@ document.addEventListener("copy", (e) => {
     e.preventDefault();
 });
 
+// Playgrounds: a ```playground block (JSON) becomes an interactive figure, drawn by
+// /playground.js, which is loaded only when a page has one (see that file)
+function playgrounds(scope) {
+    if (!scope.querySelector("pre > code.language-playground")) return;
+    if (window.__playground) { window.__playground.render(scope); return; }
+    const sc = document.querySelector('script[src*="/components.js"]');
+    const v = sc ? (sc.getAttribute("src").match(/[?&]v=([\w]+)/) || [])[1] : "";
+    const s = document.createElement("script");
+    s.src = "/playground.js" + (v ? "?v=" + v : "");
+    s.onload = () => { if (window.__playground) window.__playground.render(scope); };
+    document.head.appendChild(s);
+}
+
 function enhanceProse(scope) {
+    playgrounds(scope);
     codeColor.colorBlocks(scope);
     if (/^\/locked\//.test(location.pathname)) glossary.mark(scope);
     // Copy buttons on code blocks
     scope.querySelectorAll(".prose pre").forEach((pre) => {
         const code = pre.querySelector("code");
-        if (!code || code.classList.contains("language-markmap")) return;
+        if (!code || code.classList.contains("language-markmap") || code.classList.contains("language-playground")) return;
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "code-copy-btn";
@@ -656,7 +670,7 @@ function enhanceProse(scope) {
 
         scope.querySelectorAll(".prose pre").forEach((pre) => {
             const code = pre.querySelector("code");
-            if (!code || code.classList.contains("language-markmap")) return;
+            if (!code || code.classList.contains("language-markmap") || code.classList.contains("language-playground")) return;
             const lineCount = code.innerText.replace(/\n$/, "").split("\n").length;
             if (lineCount <= LINES_BEFORE_COLLAPSE) return;
 

@@ -41,6 +41,34 @@ def fib(n):
 
 - [ ] Compare LRU and LFU on a skewed workload
 
+## Hit rate playground
+
+Drag the hit rate and see the average read time:
+
+```playground
+{
+  "title": "Average read time",
+  "controls": [
+    {"id": "tier", "type": "choice", "label": "Cache", "options": ["memory", "disk"]},
+    {"id": "h", "type": "slider", "label": "Hit rate", "min": 0, "max": 1, "step": 0.01, "value": 0.9, "pct": true},
+    {"id": "s", "type": "steps", "label": "Step", "options": ["Hits", "Misses", "Average"]}
+  ],
+  "let": {
+    "fast": "pick(tier, 1, 10)",
+    "t": "h * fast + (1 - h) * 50",
+    "w": "softmax([2, 1, 0])",
+    "M": "causal(3)"
+  },
+  "views": [
+    {"type": "bars", "title": "Share of reads", "value": "[h, 1 - h]", "labels": ["hit", "miss"], "pct": true, "max": 1},
+    {"type": "plot", "title": "Map", "x": "hits", "y": "misses", "points": [{"at": "[h, 1 - h]", "label": "\u0027now\u0027"}]},
+    {"type": "matrix", "title": "Mask", "value": "mask([[1,2,3],[4,5,6],[7,8,9]], M)", "mask": "M", "masked": "blocked"},
+    {"type": "table", "head": ["Step", "Value"], "rows": [["\u0027weights\u0027", "pct(w)"]], "highlight": "s"},
+    {"type": "text", "wide": true, "text": ["Average read: **{round(t, 1)} ms** at {pct(h, 0)} hits."]}
+  ]
+}
+```
+
 ## Revise
 
 <details>

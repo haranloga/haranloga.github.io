@@ -4719,9 +4719,16 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
     html.tabs-drag, html.tabs-drag * { cursor: grabbing !important; user-select: none; }
 }
 @media (max-width: 600px) {
-    .app-tabs__b { font-size: 0.66rem; } /* the size phone tab bars use, so "Questions" fits in an eighth of the screen */
+    .app-tabs__b { --tl: 0.66rem; font-size: var(--tl); } /* the size phone tab bars use (a little smaller on the narrowest phones) */
+    /* eight tabs on a phone: a long label takes its short form (data-s), so the labels keep a gap between them; the tab
+       keeps its full name for screen readers (aria-label) */
+    html:not(.tabs-side) .app-tabs__b span[data-s] { font-size: 0; }
+    html:not(.tabs-side) .app-tabs__b span[data-s]::after { content: attr(data-s); font-size: var(--tl); }
     html.tabs-side .locked-app.has-tabs { --tabs-rail: 58px; --tabs-g: 14px; }
     html.tabs-side .app-tabs__b svg { width: 20px; height: 20px; }
+}
+@media (max-width: 380px) {
+    .app-tabs__b { --tl: 0.62rem; }
 }
 /* the menu that the handle opens when held: Bottom, Left, Right, Hide */
 .app-tabs__pos { position: fixed; z-index: 1150; display: flex; flex-direction: column; min-width: 160px; padding: 0.35rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); color: var(--fg); box-shadow: var(--shadow); font-size: var(--fs-sm); }

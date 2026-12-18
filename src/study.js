@@ -11425,7 +11425,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
     // ids (highlights, strokes, sticky notes, cards) are joined, and a kept value beats a deletion, so nothing is lost.
     // The token (a fine-grained token for that one repository, Contents read and write) is stored encrypted with the
     // library key, like the Ask AI keys, and only works while the library is unlocked.
-    const SY = { cfg: "sync-cfg", base: "sync-base", bx: "sync-bx", sha: "sync-sha", last: "sync-last", err: "sync-err", salt: "sync-salt", prev: "sync-prev", cmp: "sync-compact" };
+    const SY = { cfg: "sync-cfg", base: "sync-base", bx: "sync-bx", sha: "sync-sha", last: "sync-last", err: "sync-err", salt: "sync-salt", prev: "sync-prev", cmp: "sync-compact", seen: "sync-seen" };
     const SY_N = 16, SY_API = "https://api.github.com", SY_MAX = 256 * 1048576;
     let SY_PART = 4 * 1048576; // bytes of ciphertext per part (a test lowers it)
     const syAD = (what) => new TextEncoder().encode("locked-sync:" + what); // authenticated with the encryption, not stored
@@ -11436,6 +11436,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
     const syFile = (i) => "s" + i.toString(16) + ".bin";
     const syErr = (code, msg) => Object.assign(new Error(msg), { code });
     let syMem = null, syRun = null, syTimer = 0, syAgain = false, syWait = null, syPubAt = 0;
+    const SY_SEEN = 40, syStampBack = {}; // versions remembered per file; entries the next upload stamps earlier (test hook)
     lockHooks.add(() => { syMem = null; clearTimeout(syTimer); syTimer = 0; syFirst = 0; setTimeout(syEmit, 0); });
     async function sySeal(text) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -11812,6 +11813,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         if (!local) throw syErr("VOLATILE", "This tab can't save right now, so it doesn't sync. Reload the page.");
         const L = new Map(local.map((e) => [e[0], e]));
         let base = replace ? {} : await syBaseLoad(), shas = replace ? {} : syJ(SY.sha, {}), prev = replace ? {} : syJ(SY.prev, {});
+        // The versions of each file this device has read or written lately (git blob ids only, nothing readable), so a
+        // version put back on GitHub can be told from a new one (see fresh below)
+        const seen = replace ? {} : syJ(SY.seen, {});
         const resalt = syJ(SY.salt, "") !== palSalt; // first run under this password: look at every file, in case one is still under the old password
         // Still private? Asked about once an hour: a repository made public after sync was set up stops sync until it is
         // private again (the files are encrypted either way, but their sizes and times would be public)
@@ -11852,6 +11856,12 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 // A file this device synced before is never deleted by the app (an emptied one stays as a file), so a
                 // missing one was deleted on GitHub: stop before its absence turns into deletions here
                 if (!replace && !remoteSha && shas[i]) throw syErr("ROLLBACK", "A sync file on GitHub was deleted.");
+                // A version of this file this device has never seen: a new upload by a device holding the key (versions
+                // never repeat, since every upload has a fresh random iv). Only a version seen here before can be an old
+                // one put back, so only that one is refused below; a new one is merged even where a time in it went down
+                // (an older version of this app, or a device whose clock is behind, could stamp an edit that way)
+                const known = new Set((seen[i] || []).concat(shas[i] || [], prev[i] || []));
+                const fresh = !!remoteSha && remoteSha !== (shas[i] || null) && !known.has(remoteSha);
                 const got = replace || !remoteSha ? { items: {} } : await syGet(cfg, name, remoteSha), R = got.items;
                 const keys = new Set([...mine.map((e) => e[0]), ...Object.keys(R), ...Object.keys(base).filter((k) => syShard(k) === i)]);
                 const F = {}, applyRows = [], held = {};
@@ -11861,14 +11871,19 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                     const b = base[k];
                     // Rolled back on GitHub: an entry's time there only ever grows (a write is stamped after the value it
                     // replaces, a join after both), so an entry older than the one this device last synced, or one gone
-                    // from the file while it was still too recent for any device to drop it, means the file was put back
-                    // to an older version by hand or by someone holding the token. Stop rather than undo notes here.
-                    // Not for the version this device itself replaced (back), a Replace, or the first run under a new password
-                    if (!replace && !resalt && !back && b !== undefined && (re ? rt < bR(b) : bR(b) > Date.now() - 80 * 864e5)) throw syErr("ROLLBACK", "A sync file on GitHub went back to an older version.");
-                    const lc = replace || (back && !!le && b !== undefined) ? true : b === undefined ? !!le : lt !== bL(b);
+                    // from the file while it was still too recent for any device to drop it, in a version this device has
+                    // seen before, means the file was put back to that version by hand or by someone holding the token.
+                    // Stop rather than undo notes here. Not for the version this device itself replaced (back), a Replace,
+                    // or the first run under a new password
+                    const older = !replace && !resalt && !back && b !== undefined && (re ? rt < bR(b) : bR(b) > Date.now() - 80 * 864e5);
+                    if (older && !fresh) throw syErr("ROLLBACK", "A sync file on GitHub went back to an older version.");
+                    // In a new version an entry that is missing although it is recent is not a deletion (a deletion is a kept
+                    // tombstone): what this device has stays and goes back up
+                    const gone = older && !re;
+                    const lc = replace || gone || (back && !!le && b !== undefined) ? true : b === undefined ? !!le : lt !== bL(b);
                     // First run under a new password: a file another device rewrote with only its own notes (Replace) lacks
                     // what it never had. Missing there is not a deletion (a deletion is a kept tombstone), so it stays here
-                    const rc = replace ? false : b === undefined ? !!re : resalt && !re ? false : rt !== bR(b);
+                    const rc = replace || gone ? false : b === undefined ? !!re : resalt && !re ? false : rt !== bR(b);
                     if (!le && !re) continue;
                     let fv, ft;
                     // GitHub unchanged since the last sync: nothing new here keeps its entry as it is there, and a change here
@@ -11880,6 +11895,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                     else if (lv == null || rv == null) { fv = await keepOverDelete(lv == null ? rv : lv, await baseOf(k)); ft = Math.max(lt, rt) + 1; stats.joined++; } // kept beats deleted
                     else { fv = await joinEntry(lv, lt, rv, rt, await baseOf(k)); ft = Math.max(lt, rt) + 1; stats.joined++; }
                     if (fv == null && ft < Date.now() - 90 * 864e5) { delete base[k]; if (lv != null) applyRows.push([k, null, ft, lt]); continue; } // old deletions are dropped
+                    if (syStampBack[k]) { ft -= syStampBack[k]; delete syStampBack[k]; } // test hook only (stampBack below)
                     F[k] = [fv, ft];
                     // Only a value that differs is saved here; the same value under another time is simply remembered
                     // with both times, so it is neither saved again here nor sent up again next time
@@ -11904,7 +11920,8 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 });
                 Object.keys(base).forEach((k) => { if (syShard(k) === i && !(k in F)) delete base[k]; });
                 if (sha) shas[i] = sha; else delete shas[i];
-                await syBaseSave(base); syW(SY.sha, shas); syW(SY.prev, prev);
+                seen[i] = (seen[i] || []).filter((x) => x !== remoteSha && x !== sha).concat([remoteSha, sha].filter((x, j, a) => x && a.indexOf(x) === j)).slice(-SY_SEEN);
+                await syBaseSave(base); syW(SY.sha, shas); syW(SY.prev, prev); syW(SY.seen, seen);
                 if (skipped.size) syAgain = true;
                 break;
             }
@@ -12063,7 +12080,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             if (!palKey) throw syErr("LOCKED", "Unlock the library first.");
             const cfg = await syCheck(token, repo);
             const prev = await syCfg();
-            if (!prev || prev.repo !== cfg.repo) { [SY.base, SY.bx, SY.sha, SY.prev, SY.cmp].forEach((k) => localStorage.removeItem(k)); } // another repository: start the comparison fresh
+            if (!prev || prev.repo !== cfg.repo) { [SY.base, SY.bx, SY.sha, SY.prev, SY.cmp, SY.seen].forEach((k) => localStorage.removeItem(k)); } // another repository: start the comparison fresh
             if (!syW(SY.cfg, await sySeal(JSON.stringify(cfg)))) throw syErr("FULL", "This browser would not save the settings.");
             syMem = { key: palKey, cfg }; syPubAt = 0;
             return syncNow();
@@ -12074,9 +12091,12 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         join: (a, b) => joinVal(a, b), // test hook: how two changed copies of one value are joined (b the newer); changes nothing
         join3: (o, a, b) => join3(o, a, b), // test hook: the same with o, the value both had at the last sync
         seal: (v) => (palKey ? syReseal(v) : Promise.resolve(null)), // test hook: a value encrypted with the library key, as highlights are; reads nothing
+        // test hook: the next upload of entry k is stamped ms earlier, as an older version of this app or a device whose
+        // clock is behind could do; changes nothing until then
+        stampBack: (k, ms) => { if (Number.isFinite(ms) && ms > 0) syStampBack[String(k)] = ms; },
         partSize: (n) => { if (Number.isInteger(n) && n >= 1024) SY_PART = n; return SY_PART; }, // test hook: smaller parts, so a test can check big files
         replace: () => syncNow({ replace: true }),
-        forget: () => { [SY.cfg, SY.base, SY.bx, SY.sha, SY.last, SY.err, SY.salt, SY.prev, SY.cmp].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; syPubAt = 0; clearTimeout(syTimer); syTimer = 0; syFirst = 0; syStopped = ""; syHold = 0; syEmit(); },
+        forget: () => { [SY.cfg, SY.base, SY.bx, SY.sha, SY.last, SY.err, SY.salt, SY.prev, SY.cmp, SY.seen].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* blocked */ } }); syMem = null; syPubAt = 0; clearTimeout(syTimer); syTimer = 0; syFirst = 0; syStopped = ""; syHold = 0; syEmit(); },
     };
     // The sync chip in the site header (library pages, once sync is set up): synced, syncing, waiting, offline or a problem.
     // A tap opens the Data dialog at its sync part, where Sync now is.

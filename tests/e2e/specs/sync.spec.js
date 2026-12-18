@@ -304,6 +304,31 @@ test("two devices: big notes in parts, swapped files, encrypted highlights, no e
     await expect(B.page.locator(".sy-chip")).toHaveClass(/is-ok/);
     expect(await ids(B.page, "library-quiet")).toEqual(["q1:3", "q2:7"]);
 
+    // a new version in which an entry's time went down (an older version of this app, or a device whose clock is
+    // behind, stamps an edit that way): merged, not refused, and sync goes on both ways
+    await put(A.page, "library-clock", [{ id: "c1", t: 1 }]);
+    await sync(A.page); await sync(B.page);
+    expect(await ids(B.page, "library-clock")).toEqual(["c1:1"]);
+    const cName = await B.page.evaluate(() => window.__sync.fileOf("library-clock")), cOld = G.files[cName];
+    await A.page.evaluate(() => window.__sync.stampBack("library-clock", 3600000));
+    await put(A.page, "library-clock", [{ id: "c1", t: 1 }, { id: "c2", t: 2 }]);
+    await sync(A.page);
+    expect(G.files[cName]).not.toBe(cOld);
+    expect(await syncErr(B.page)).toBe("");
+    expect(await ids(B.page, "library-clock")).toEqual(["c1:1", "c2:2"]);
+    await expect(B.page.locator(".sy-chip")).toHaveClass(/is-ok/);
+    await put(B.page, "library-clock", [{ id: "c1", t: 1 }, { id: "c2", t: 2 }, { id: "c3", t: 3 }]);
+    await sync(B.page); await sync(A.page);
+    expect(await ids(A.page, "library-clock")).toEqual(["c1:1", "c2:2", "c3:3"]);
+    // the version before those, which this device has seen, put back: still refused, and nothing here changes
+    const cNew = G.files[cName];
+    G.files[cName] = cOld;
+    expect(await syncErr(B.page)).toBe("ROLLBACK");
+    expect(await ids(B.page, "library-clock")).toEqual(["c1:1", "c2:2", "c3:3"]);
+    G.files[cName] = cNew;
+    await sync(B.page);
+    await expect(B.page.locator(".sy-chip")).toHaveClass(/is-ok/);
+
     expect(errs).toEqual([]);
     await A.ctx.close(); await B.ctx.close();
 });

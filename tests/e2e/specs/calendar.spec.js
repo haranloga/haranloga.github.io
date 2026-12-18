@@ -66,9 +66,10 @@ test("age counter: the ages are right, it is saved encrypted and shows after a r
     expect(r.future).toBeNull();
     expect(r.sameMinute).toBe("0,0,0,0,0");
     // set it once in the app
-    const chip = page.locator(".cal-chip--age");
-    await expect(chip).toHaveText(/Add your birthday/);
-    await chip.click();
+    // no reminder in the bar; it is set from More > Age counter
+    await expect(page.locator(".cal-chip--age")).toHaveCount(0);
+    await page.locator('.cal-tools > [data-a="menu"]').click();
+    await page.locator('.cal-menu [data-a="age"]').click();
     const dlg = page.locator(".cal-dlg--age");
     await expect(dlg).toBeVisible();
     // a day that hasn't come is refused

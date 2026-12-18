@@ -153,6 +153,11 @@ html.cal-open body .site-main { padding-top: 0.6rem; } /* the calendar's bar sta
 .cal-dh__t { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .cal-dh__t b { font-size: var(--fs-lg); }
 .cal-dh__t span { color: var(--fg-muted); font-size: var(--fs-sm); }
+/* Where the bar shows the whole date, the day's block keeps only how far it is from today */
+@media (min-width: 600px) {
+    .cal-dh--main .cal-dh__big, .cal-dh--main .cal-dh__t > b, .cal-dh--main .cal-dh__t > span:not(.cal-dh__when) { display: none; }
+    .cal-dh--main .cal-dh__when { font-size: var(--fs-sm); }
+}
 .cal-dh__when { color: var(--accent) !important; font-weight: 600; }
 .cal-dh__when.is-past { color: var(--fg-subtle) !important; text-decoration: line-through; text-decoration-color: var(--cal-x); }
 .cal-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }

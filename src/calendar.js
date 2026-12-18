@@ -77,6 +77,8 @@
         // stays the last calendar view you used underneath
         const f = /^#?cal=(?:f(?:\/(f[a-z0-9]{4,16}|none))?|n\/(n[a-z0-9]{4,16}))$/.exec(String(h || ""));
         if (f) { const fv = f[2] ? { k: "n", id: f[2] } : String(h).replace(/^#?cal=/, "").startsWith("f/") ? { k: "f", id: f[1] === "none" ? "" : f[1] } : { k: "home" }; return { v: fromHash("#cal").v, d: today(), fv }; }
+        // #cal=t: today's day page, full screen (the tab bar's Today)
+        if (/^#?cal=t$/.test(String(h || ""))) return { v: "d", d: today(), focus: true };
         const m = /^#?cal(?:=([dwmyr])\/([\d-]{4,10}))?$/.exec(String(h || ""));
         if (!m) return null;
         const v = m[1] || (VIEWS.some((x) => x[0] === lsGet("cal-view", "")) ? lsGet("cal-view", "m") : "m");
@@ -103,7 +105,12 @@
     };
     window.__calendar = function (host, spec) {
         const want = fromHash(spec && spec.charAt(0) === "#" ? spec : "#" + (spec || "cal")) || fromHash("#cal");
-        if (S && S.sec.isConnected) { if (want.fv) goF(want.fv, "replace"); else go(want.v, want.d, "replace"); return; }
+        if (S && S.sec.isConnected) {
+            if (want.fv) goF(want.fv, "replace");
+            else if (want.focus) { const m = S.v === "d" && !S.fv && S.fm ? S.fm : fmLast(); go("d", want.d, "replace"); fmSet(m); }
+            else go(want.v, want.d, "replace");
+            return;
+        }
         if (!St() || !St().ready()) return;
         open(host, want);
     };
@@ -113,7 +120,7 @@
         sec.className = "cal";
         sec.setAttribute("aria-label", "Calendar");
         sec.innerHTML = `<div class="cal-bar">
-<div class="cal-bar__top"><button type="button" class="cal-ib cal-back" data-a="close" aria-label="Back to the library" title="Back to the library">${I.back}</button><button type="button" class="cal-title" data-a="jump" title="Go to a date"><span class="cal-title__t"></span><span class="cal-title__c" aria-hidden="true">&#9662;</span></button><input class="cal-jump" type="date" tabindex="-1" aria-hidden="true"><div class="cal-tools"><button type="button" class="cal-btn2 cal-rvbtn" data-a="review" hidden></button><button type="button" class="cal-ib cal-fold" data-a="folders" aria-label="Folders" title="Folders">${I.folder}</button><button type="button" class="cal-ib cal-fsbtn" data-a="fs" aria-label="Full screen plan (F)" title="Full screen plan, notes and pages (F)" hidden>${TL_EXPAND}</button><button type="button" class="cal-ib" data-a="search" aria-label="Search the calendar" title="Search the calendar">${I.find}</button><button type="button" class="cal-ib cal-qbtn" data-a="quick" aria-label="Quick add (N)" title="Quick add (N)">${I.plus}</button><button type="button" class="cal-ib cal-ulbtn" data-a="ul" aria-pressed="false" aria-label="Up next beside the calendar" title="Up next beside the calendar">${I.side}</button><button type="button" class="cal-ib" data-a="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">${I.more}</button><div class="cal-menu" role="menu" hidden><button type="button" role="menuitem" data-a="add">New study block</button><button type="button" role="menuitem" data-a="quick">Quick add</button><button type="button" role="menuitem" data-a="agenda">Up next</button><button type="button" role="menuitem" data-a="wx">Weather</button><button type="button" role="menuitem" data-a="folders">Folders</button><button type="button" role="menuitem" data-a="pick">Go to a date</button><button type="button" role="menuitem" data-a="age">Age counter</button><button type="button" role="menuitem" data-a="png">Save as picture</button><button type="button" role="menuitem" data-a="pdf">Save as PDF</button><button type="button" role="menuitem" data-a="erase">Erase all drawing here</button></div></div></div>
+<div class="cal-bar__top"><button type="button" class="cal-ib cal-back" data-a="close" aria-label="Back to the library" title="Back to the library">${I.back}</button><button type="button" class="cal-title" data-a="jump" title="Go to a date"><span class="cal-title__t"></span><span class="cal-title__c" aria-hidden="true">&#9662;</span></button><input class="cal-jump" type="date" tabindex="-1" aria-hidden="true"><div class="cal-tools"><button type="button" class="cal-btn2 cal-rvbtn" data-a="review" hidden></button><button type="button" class="cal-ib cal-fold" data-a="folders" aria-label="Folders" title="Folders">${I.folder}</button><button type="button" class="cal-ib cal-fsbtn" data-a="fs" aria-label="Full screen day (F)" aria-pressed="false" title="Full screen: plan, notes and pages (F)" hidden>${TL_EXPAND}</button><button type="button" class="cal-ib" data-a="search" aria-label="Search the calendar" title="Search the calendar">${I.find}</button><button type="button" class="cal-ib cal-qbtn" data-a="quick" aria-label="Quick add (N)" title="Quick add (N)">${I.plus}</button><button type="button" class="cal-ib cal-ulbtn" data-a="ul" aria-pressed="false" aria-label="Up next beside the calendar" title="Up next beside the calendar">${I.side}</button><button type="button" class="cal-ib" data-a="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">${I.more}</button><div class="cal-menu" role="menu" hidden><button type="button" role="menuitem" data-a="add">New study block</button><button type="button" role="menuitem" data-a="quick">Quick add</button><button type="button" role="menuitem" data-a="agenda">Up next</button><button type="button" role="menuitem" data-a="wx">Weather</button><button type="button" role="menuitem" data-a="folders">Folders</button><button type="button" role="menuitem" data-a="pick">Go to a date</button><button type="button" role="menuitem" data-a="age">Age counter</button><button type="button" role="menuitem" data-a="png">Save as picture</button><button type="button" role="menuitem" data-a="pdf">Save as PDF</button><button type="button" role="menuitem" data-a="erase">Erase all drawing here</button></div></div></div>
 <div class="cal-bar__row"><div class="cal-seg" role="tablist" aria-label="View">${VIEWS.map(([v, n]) => `<button type="button" role="tab" data-v="${v}" aria-selected="false">${n}</button>`).join("")}</div><div class="cal-nav"><button type="button" class="cal-ib" data-a="prev" aria-label="Previous">${I.prev}</button><button type="button" class="cal-today" data-a="today">Today</button><button type="button" class="cal-ib" data-a="next" aria-label="Next">${I.next}</button></div></div>
 <div class="cal-chips"></div>
 </div><div class="cal-body"></div>`;
@@ -126,7 +133,7 @@
         const held = window.__pagePen;
         if (held) held.api.cleanup();
         S = { sec, host, held, from: null, body: sec.querySelector(".cal-body"), v: want.v, d: want.d, ink: null, penOn: false, docs: new Map(), acts: new Map(), prac: new Map(), drawn: new Set(), study: {}, day: ymd(today()), seq: 0, saveT: 0, offs: [], dirty: new Set(), per: null, notes: null, me: null, fv: null, fvUi: {}, hst: history.state && typeof history.state === "object" && !history.state.__lg ? Object.assign({}, history.state) : null };
-        if (S.v === "d") S.fsWant = fsPref();
+        if (S.v === "d") S.fsWant = want.focus ? { m: fmLast() } : { m: fsPref().m };
         sec.addEventListener("click", onClick);
         sec.addEventListener("input", onInput);
         sec.addEventListener("change", onChange);
@@ -242,6 +249,8 @@
         if (VC) vcStop();
         if (vcAudio) { vcAudio.pause(); vcAudio = null; }
         if (s.ink) s.ink.cleanup();
+        if (s.fbRo) s.fbRo.disconnect();
+        document.documentElement.classList.remove("cal-focus");
         s.offs.forEach((f) => { try { f(); } catch (e) { /* already gone */ } });
         document.removeEventListener("keydown", onKey);
         window.removeEventListener("popstate", onPop);
@@ -272,7 +281,7 @@
         const changed = !!ofv || v !== S.v || keyOf(v, d) !== keyOf(S.v, S.d);
         const ov = S.v, ok = keyOf(S.v, S.d), od = S.d;
         if (changed) saveNow(S);
-        if (v !== S.v || ofv) { S.toTop = true; S.tlFull = false; S.fsPages = false; S.fsNotes = false; S.fsWant = v === "d" ? fsPref() : null; } // another view opens at its top (the day's weather card and tags), not where the last one was scrolled to
+        if (v !== S.v || ofv) { S.toTop = true; S.fm = ""; S.fsWant = null; } // another view opens at its top (the day's weather card and tags), not where the last one was scrolled to
         S.follow = false; // you moved: midnight no longer moves the view for you
         S.v = v; S.d = d; S.fv = null;
         if (v !== "r") lsSet("cal-view", v); // #cal alone opens the last calendar view, never the review
@@ -538,9 +547,7 @@
     function onKey(e) {
         if (!S || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === "Escape" && pgMenu(false)) { e.preventDefault(); return; }
-        if (e.key === "Escape" && S.fsNotes && S.v === "d" && !document.querySelector(".cal-dlg")) { e.preventDefault(); fsNotes(false); return; }
-        if (e.key === "Escape" && S.fsPages && S.v === "d" && !document.querySelector(".cal-dlg")) { e.preventDefault(); fsPages(false); return; }
-        if (e.key === "Escape" && S.tlFull && S.v === "d" && !document.querySelector(".cal-dlg")) { e.preventDefault(); tlFull(false); return; }
+        if (e.key === "Escape" && S.fm && S.v === "d" && !penOn() && !document.querySelector(".cal-dlg, .kb-help, .pal, .fc")) { e.preventDefault(); fmSet(""); return; }
         if (e.key === "Escape" && S.body.querySelector(".cal-pnote.is-full") && !document.querySelector(".cal-dlg")) { e.preventDefault(); pnFull(false); return; }
         const a = document.activeElement, typing = !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
         const busy = penOn() || document.querySelector(".kb-help, .pal, .fc, .cal-dlg, .ai-card:not([hidden])");
@@ -554,7 +561,8 @@
         if (S.fv) { if (/^[dwmy]$/i.test(k)) { e.preventDefault(); go(k.toLowerCase(), S.d, "push"); } return; }
         if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); step(k === "ArrowLeft" ? -1 : 1); }
         else if (k === "t" || k === "T") { e.preventDefault(); go(S.v, today(), "replace"); }
-        else if ((k === "f" || k === "F") && S.v === "d") { e.preventDefault(); if (S.fsPages) fsPages(false); else tlFull(!S.tlFull); }
+        else if ((k === "f" || k === "F") && S.v === "d") { e.preventDefault(); fmSet(S.fm ? "" : fmLast()); }
+        else if (/^[123]$/.test(k) && S.v === "d") { e.preventDefault(); fmSet(FM[+k - 1]); }
         else if (/^[dwmy]$/i.test(k)) { e.preventDefault(); go(k.toLowerCase(), S.d, "push"); }
     }
 
@@ -837,7 +845,7 @@
         const room = window.innerHeight - 61 - bh - 16;
         fr.style.maxWidth = r && window.innerWidth > window.innerHeight * 1.05 ? Math.max(600, Math.round(room * r)) + "px" : "";
     }
-    function onResize() { if (!S) return; clearTimeout(S.fitT); S.fitT = setTimeout(() => { if (!S) return; ulDraw(); fit(); if (S.ink) S.ink.layout(); }, 60); }
+    function onResize() { if (!S) return; clearTimeout(S.fitT); S.fitT = setTimeout(() => { if (!S) return; ulDraw(); fit(); if (S.fm && S.fm !== "pages") fmTop(); if (S.ink) S.ink.layout(); }, 60); }
 
     const tagStyle = (r) => (r.tg ? ` style="--tg:${TAGS[r.tg][1]}"` : "");
     const dayClass = (day, t, extra) => {
@@ -1153,7 +1161,7 @@
 <input class="cal-lb" data-k="${k}" type="text" maxlength="80" placeholder="${r.tg === "exam" ? "Which exam? (for the countdown)" : "Label (optional)"}" aria-label="Label for this day" value="${esc(r.lb || "")}"${r.tg || r.lb ? "" : " hidden"}></div>
 <div class="cal-blk cal-tl"></div>
 <div class="cal-blk cal-todo"></div>
-<div class="cal-blk cal-note"><label class="cal-h" for="cal-tx">Notes</label><button type="button" class="cal-ib cal-note__x" data-a="fs-notes" aria-label="Close the notes" title="Close the notes (Esc)" hidden>&times;</button><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx" data-k="${k}" rows="5" placeholder="Type, speak with Voice note, or write with the S Pen in this box. Select words to highlight them." spellcheck="true">${esc(r.tx || "")}</textarea></div>${hxBarHtml(true)}<div class="cal-note__row"><button type="button" class="cal-btn2 cal-vc__rec" data-vc="rec" aria-pressed="${VC && VC.k === k ? "true" : "false"}">${I.mic}<span>Voice note</span></button><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status"></span></div><div class="cal-vc" data-k="${k}"></div></div>
+<div class="cal-blk cal-note"><label class="cal-h" for="cal-tx">Notes</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx" data-k="${k}" rows="5" placeholder="Type, speak with Voice note, or write with the S Pen in this box. Select words to highlight them." spellcheck="true">${esc(r.tx || "")}</textarea></div>${hxBarHtml(true)}<div class="cal-note__row"><button type="button" class="cal-btn2 cal-vc__rec" data-vc="rec" aria-pressed="${VC && VC.k === k ? "true" : "false"}">${I.mic}<span>Voice note</span></button><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status"></span></div><div class="cal-vc" data-k="${k}"></div></div>
 <div class="cal-blk cal-log"></div>
 <div class="cal-blk cal-paperset"><span class="cal-h">Paper</span><div class="cal-segs">${BGS.map(([b, n]) => `<button type="button" data-bg="${b}" aria-pressed="${bg === b}">${n}</button>`).join("")}</div><div class="cal-segs"><button type="button" data-a="taller">Add space</button><button type="button" data-a="shorter"${hg > 1 ? "" : " disabled"}>Less space</button></div></div>
 </div>
@@ -1217,6 +1225,8 @@
     // ── Taps ──
     function onClick(e) {
         if (S) {
+        const fmb = e.target.closest("[data-fmb]");
+        if (fmb && S.sec.contains(fmb)) { e.preventDefault(); fmSet(fmb.dataset.fmb); return; }
         const wxb = e.target.closest("[data-wx]");
         if (wxb && S.sec.contains(wxb)) { e.preventDefault(); const w = wxb.dataset.wx; if (w === "set") wxDlg(); else if (w === "refresh") { wxb.classList.add("is-busy"); wxLoad(true).then(() => { wxb.classList.remove("is-busy"); wxAfter(); }); } return; }
         const vcb = e.target.closest("[data-vc]");
@@ -1288,11 +1298,8 @@
             if (S.ink) S.ink.layout();
         }
         else if (a === "read") readWriting();
-        else if (a === "fs") { if (S.fsPages) fsPages(false); tlFull(true); }
-        else if (a === "fs-notes") fsNotes(!S.fsNotes);
-        else if (a === "fs-pages") fsPages(true);
-        else if (a === "fs-plan") { fsPages(false); tlFull(true); }
-        else if (a === "fs-close") { S.fsNotes = false; fsPages(false); tlFull(false); }
+        else if (a === "fs") fmSet(S.fm ? "" : fmLast());
+        else if (a === "fs-close") fmSet("");
         else if (a === "pfull") { const n = S.body.querySelector(".cal-pnote"); pnFull(!(n && n.classList.contains("is-full"))); }
     }
     function menu(on) {
@@ -1606,8 +1613,7 @@
         for (let i = 0; i <= 24; i++) hrs += `<div class="cal-tl__hr" style="top:${i * TL_HH}px"><span>${i < 24 ? esc(new Date(2000, 0, 1, i).toLocaleTimeString([], { hour: "numeric" })) : ""}</span>${i < 24 && wh[i] ? `<em class="cal-tl__wx" title="${esc(wxc(wh[i].wc, !wh[i].day).n + ", " + tmp(wh[i].tc) + (wh[i].pp >= 20 ? ", " + wh[i].pp + "% rain" : ""))}">${wxc(wh[i].wc, !wh[i].day).i}${esc(tmp(wh[i].tc))}</em>` : ""}</div>`;
         hrs += wxTlSun(k);
         box.dataset.k = k;
-        box.classList.toggle("is-full", !!S.tlFull);
-        box.innerHTML = `<div class="cal-tl__h"><span class="cal-h">Plan</span><span class="cal-tl__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><span class="cal-tl__sum">${esc(sum)}</span><button type="button" class="cal-tl__pen" data-tl="pen" aria-pressed="${penOn()}" title="Write on the plan with the pen">${I.pen}<span>Write</span></button><button type="button" class="cal-tl__add" data-tl="add" aria-label="Add a study block">+ Block</button><button type="button" class="cal-tl__full" data-tl="full" aria-pressed="${!!S.tlFull}" aria-label="${S.tlFull ? "Close full screen" : "Show the whole day full screen"}" title="${S.tlFull ? "Close full screen (Esc)" : "Full screen"}">${S.tlFull ? TL_SHRINK : TL_EXPAND}</button></div>${S.tlFull ? `<div class="cal-tl__fs" role="group" aria-label="Also in full screen"><button type="button" class="cal-btn2" data-tl-a="pages">Pages</button></div>` : ""}${pc >= 0 ? `<div class="cal-tl__bar" role="img" aria-label="${pc}% of the planned time studied"><i style="width:${pc}%"></i></div>` : ""}<div class="cal-tl__sc"><div class="cal-tl__g" role="group" aria-label="Study plan for the hours of this day" style="height:${24 * TL_HH}px">${hrs}<div class="cal-tl__lane">${l.map((b) => bkHtml(b, cols.get(b.id))).join("")}${pl.map((x) => prHtml(x, cols.get(x.id))).join("")}</div>${isToday ? '<div class="cal-tl__now" aria-hidden="true"></div>' : ""}<svg class="cal-tl__ink" aria-hidden="true"></svg></div></div><p class="cal-muted cal-small cal-tl__penhint">Write on the hours with the pen. The writing stays with this day. ${coarse ? "A finger scrolls the hours." : "The wheel scrolls the hours."}</p>${l.length || pl.length ? "" : `<p class="cal-muted cal-small cal-tl__hint">${coarse ? "Hold a finger on an hour and drag down to plan a block." : "Click an hour, or drag down the hours, to plan a block."}</p>`}`;
+        box.innerHTML = `<div class="cal-tl__h"><span class="cal-h">Plan</span><span class="cal-tl__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><span class="cal-tl__sum">${esc(sum)}</span><button type="button" class="cal-tl__pen" data-tl="pen" aria-pressed="${penOn()}" title="Write on the plan with the pen">${I.pen}<span>Write</span></button><button type="button" class="cal-tl__add" data-tl="add" aria-label="Add a study block">+ Block</button><button type="button" class="cal-tl__full" data-tl="full" aria-label="Show the plan full screen" title="Full screen (F)">${TL_EXPAND}</button></div>${pc >= 0 ? `<div class="cal-tl__bar" role="img" aria-label="${pc}% of the planned time studied"><i style="width:${pc}%"></i></div>` : ""}<div class="cal-tl__sc"><div class="cal-tl__g" role="group" aria-label="Study plan for the hours of this day" style="height:${24 * TL_HH}px">${hrs}<div class="cal-tl__lane">${l.map((b) => bkHtml(b, cols.get(b.id))).join("")}${pl.map((x) => prHtml(x, cols.get(x.id))).join("")}</div>${isToday ? '<div class="cal-tl__now" aria-hidden="true"></div>' : ""}<svg class="cal-tl__ink" aria-hidden="true"></svg></div></div><p class="cal-muted cal-small cal-tl__penhint">Write on the hours with the pen. The writing stays with this day. ${coarse ? "A finger scrolls the hours." : "The wheel scrolls the hours."}</p>${l.length || pl.length ? "" : `<p class="cal-muted cal-small cal-tl__hint">${coarse ? "Hold a finger on an hour and drag down to plan a block." : "Click an hour, or drag down the hours, to plan a block."}</p>`}`;
         const sc2 = box.querySelector(".cal-tl__sc");
         tlNow();
         const first = l.concat(pl).sort((a, b) => a.s - b.s)[0];
@@ -1619,87 +1625,80 @@
         if (window.ResizeObserver) { let w0 = 0; pst.ro = new ResizeObserver((en) => { const w = Math.round(en[0].contentRect.width); if (w && w !== w0) { w0 = w; ppRender(); } }); pst.ro.observe(box.querySelector(".cal-tl__g")); }
         ppRender();
         box.querySelector('[data-tl="pen"]').addEventListener("click", () => { if (!S || !S.ink) return; S.ink.setOn(!S.ink.isOn()); ppPenSync(); });
-        box.querySelector('[data-tl="full"]').addEventListener("click", () => tlFull(!S.tlFull));
-        box.querySelectorAll("[data-tl-a]").forEach((b) => b.addEventListener("click", () => fsPages(true)));
+        box.querySelector('[data-tl="full"]').addEventListener("click", () => fmSet("plan"));
     }
-    // The plan full screen: the same hours and writing over the whole window (the bottom bar and the pen's bar stay), as wide
-    // as the plan was, so writing stays on the hour it was written on. Esc or the button closes it.
     const TL_EXPAND = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
     const TL_SHRINK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
-    function tlFull(on, quiet) {
-        const box = S && S.v === "d" && S.sec.querySelector(".cal-tl");
-        if (!box) return;
-        if (on && !box.classList.contains("is-full")) { const w = Math.round(box.getBoundingClientRect().width); if (w > 200) box.style.setProperty("--tlw", w + "px"); }
-        S.tlFull = !!on;
-        if (!on && !S.fsPages) S.fsNotes = false;
-        tlDraw();
+    // ── The day full screen (S.fm): one bar (the day, back and forth, Today, Plan, Notes and Pages, close) and one part of the
+    // day under it, the rest put away. Plan: the hours (with the notes beside them on a wide screen), Notes: the to-do list
+    // and the notes, Pages: the day's pages to write on. The same boxes as in the day page, so typing, the S Pen, saving and
+    // sync work as they do there. F or the bar's button opens it, 1, 2 and 3 switch, Esc or the bar's close button closes
+    // it, and the Today tab opens today's straight away.
+    const FM = ["plan", "notes", "pages"], FM_N = { plan: "Plan", notes: "Notes", pages: "Pages" };
+    function fmSet(m, quiet) {
+        if (!S || S.v !== "d" || S.fv) return;
+        m = FM.includes(m) ? m : "";
+        if (m === (S.fm || "")) return;
+        // the plan's writing is as wide as the plan, so on a wide screen the full screen plan keeps the width it had
+        const tl = S.sec.querySelector(".cal-tl");
+        if (m === "plan" && !S.fm && tl && window.innerWidth >= 1000) { const w = Math.round(tl.getBoundingClientRect().width); if (w > 200) S.sec.style.setProperty("--tlw", w + "px"); }
+        if (S.dirty.size) saveNow(S);
+        pgMenu(false, true);
+        const was = S.fm || "";
+        S.fm = m;
+        if (!quiet) fsPrefSet(m);
         fsApply();
-        if (!quiet) fsPrefSet(on ? "plan" : S.fsPages ? "pages" : "");
-        // the day's notes open beside the plan on a wide screen, unless they were closed there before
-        if (on && !S.fsNotes && (quiet ? fsPref().n : fsPref().n !== false && window.innerWidth >= 1000)) fsNotes(true, true);
-        const b = box.querySelector('[data-tl="full"]');
-        if (b && !on) b.focus({ preventScroll: true });
+        fmTop();
+        if (S.ink) S.ink.layout();
+        if (!quiet) { const b = m ? S.sec.querySelector(`.cal-fbar [data-fmb="${m}"]`) : S.sec.querySelector(was === "plan" ? '[data-tl="full"]' : ".cal-fsbtn"); if (b && !b.hidden) b.focus({ preventScroll: true }); }
     }
-    // In full screen the day's Notes slide in from the right (beside the plan on a wide screen, over it on a narrow one), and
-    // the day's pages open on their own, the rest of the day put away: the same boxes as in the day page, so typing, the
-    // S Pen, saving and sync work as they do there. Esc closes the notes first, then the pages, then the plan.
-    function fsNotes(on, auto) {
-        if (!S || S.v !== "d") return;
-        S.fsNotes = !!on && !!(S.tlFull || S.fsPages);
-        fsApply();
-        if (!auto) fsPrefSet(null, S.fsNotes);
-        const n = S.body.querySelector(".cal-note"), ta = n && n.querySelector(".cal-tx");
-        if (auto) return; // opened by itself: no keyboard popping up
-        if (S.fsNotes && ta) ta.focus({ preventScroll: true });
-        else { const b = S.sec.querySelector(".cal-nhandle"); if (b) b.focus({ preventScroll: true }); }
+    // the bar at the top of the window, the part under it in view
+    function fmTop() {
+        const bar = S && S.sec.querySelector(".cal-fbar");
+        if (!bar) return;
+        const y = bar.getBoundingClientRect().top + window.scrollY - 61;
+        window.scrollTo({ top: Math.max(0, y), behavior: "instant" });
     }
-    // Full screen is remembered: the day opens the way it was left (from the Today tab too), until it is closed
+    // Full screen is remembered: the day opens the way it was left after a reload, and the Today tab opens the part last used
     const FS_KEY = "cal-fs";
     function fsPref() { try { const o = JSON.parse(localStorage.getItem(FS_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
-    function fsPrefSet(m, n) {
+    function fsPrefSet(m) {
         const o = fsPref();
-        if (m !== null && m !== undefined) o.m = m;
-        if (n !== undefined) o.n = !!n;
-        try { localStorage.setItem(FS_KEY, JSON.stringify({ m: ["plan", "pages"].includes(o.m) ? o.m : "", n: o.n })); } catch (e) { /* private mode */ }
+        if (m) o.last = m;
+        try { localStorage.setItem(FS_KEY, JSON.stringify({ m: FM.includes(m) ? m : "", last: FM.includes(o.last) ? o.last : "plan" })); } catch (e) { /* private mode */ }
     }
+    const fmLast = () => { const o = fsPref(); return FM.includes(o.m) ? o.m : FM.includes(o.last) ? o.last : "plan"; };
     function fsRestore() {
         const w = S && S.fsWant;
         S.fsWant = null;
-        if (!w || S.v !== "d" || S.fv || S.tlFull || S.fsPages) return;
-        if (w.m === "plan") tlFull(true, true);
-        else if (w.m === "pages") { fsPages(true, true); if (w.n) fsNotes(true, true); }
+        if (!w || S.v !== "d" || S.fv || S.fm) return;
+        if (FM.includes(w.m)) fmSet(w.m, true);
     }
-    function fsPages(on, quiet) {
-        if (!S || S.v !== "d") return;
-        if (!!on === !!S.fsPages) return;
-        S.fsPages = !!on;
-        if (!quiet) fsPrefSet(on ? "pages" : "");
-        if (on) { S.tlFull = false; tlDraw(); }
-        else S.fsNotes = false;
-        fsApply();
-        if (on) { const f = S.body.querySelector(".cal-frame--paper"); if (f) window.scrollTo({ top: Math.max(0, f.getBoundingClientRect().top + window.scrollY - 61 - fsBarH() - 8), behavior: "instant" }); }
-        if (S.ink) S.ink.layout();
-    }
-    const fsBarH = () => { const b = S && S.sec.querySelector(".cal-fspg"); return b ? b.getBoundingClientRect().height : 0; };
-    // the classes and the pages' bar as the full screen state says (after a new day is drawn too)
+    // the classes and the full screen's bar as S.fm says (after a new day is drawn too)
     function fsApply() {
         if (!S) return;
-        const d = S.v === "d" && !S.fv;
-        if (!d) { S.tlFull = false; S.fsPages = false; S.fsNotes = false; }
-        const n = S.body.querySelector(".cal-note");
-        if (n) n.classList.toggle("is-panel", !!S.fsNotes);
-        S.sec.classList.toggle("is-fspg", !!S.fsPages);
-        let bar = S.sec.querySelector(".cal-fspg");
-        if (S.fsPages) {
-            if (!bar) { bar = document.createElement("div"); bar.className = "cal-fspg"; bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Full screen"); S.body.before(bar); }
-            bar.innerHTML = `<span class="cal-fspg__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><button type="button" class="cal-btn2" data-a="fs-plan">Plan</button><button type="button" class="cal-btn2" aria-pressed="true" disabled>Pages</button><button type="button" class="cal-tl__full" data-a="fs-close" aria-label="Close full screen (Esc)" title="Close full screen (Esc)">${TL_SHRINK}</button>`;
-        } else if (bar) bar.remove();
-        let hd = S.sec.querySelector(".cal-nhandle");
-        if ((S.tlFull || S.fsPages) && !S.fsNotes) {
-            if (!hd) { hd = document.createElement("button"); hd.type = "button"; hd.className = "cal-nhandle"; hd.dataset.a = "fs-notes"; hd.setAttribute("aria-label", "Open the day's notes"); hd.title = "The day's notes"; hd.textContent = "Notes"; S.sec.append(hd); }
-        } else if (hd) hd.remove();
-        const x = n && n.querySelector(".cal-note__x");
-        if (x) x.hidden = !S.fsNotes;
+        if (S.v !== "d" || S.fv) S.fm = "";
+        const m = S.fm || "";
+        S.sec.classList.toggle("is-focus", !!m);
+        if (m) S.sec.dataset.fm = m; else delete S.sec.dataset.fm;
+        document.documentElement.classList.toggle("cal-focus", !!m);
+        const fb = S.sec.querySelector(".cal-fsbtn");
+        if (fb) fb.setAttribute("aria-pressed", String(!!m));
+        let bar = S.sec.querySelector(".cal-fbar");
+        if (!m) { if (bar) bar.remove(); if (S.fbRo) { S.fbRo.disconnect(); S.fbRo = null; } return; }
+        if (!bar) {
+            bar = document.createElement("div");
+            bar.className = "cal-fbar";
+            bar.setAttribute("role", "toolbar");
+            bar.setAttribute("aria-label", "Full screen day");
+            S.body.before(bar);
+            // the part under the bar fills the rest of the window: the bar's height (one row, or two on a phone) is followed
+            if (window.ResizeObserver) { S.fbRo = new ResizeObserver(() => { if (S && bar.isConnected) S.sec.style.setProperty("--fb-h", Math.round(bar.getBoundingClientRect().height) + "px"); }); S.fbRo.observe(bar); }
+        }
+        const t = today(), n = daysBetween(t, S.d), k = ymd(S.d), np = pagesOf(k).length;
+        const when = n === 0 ? "Today" : n === -1 ? "Yesterday" : n === 1 ? "Tomorrow" : fmt(S.d, { year: "numeric" });
+        bar.innerHTML = `<div class="cal-fbar__nav"><button type="button" class="cal-ib" data-a="prev" aria-label="The day before" title="The day before (Left arrow)">${I.prev}</button><span class="cal-fbar__day" aria-live="polite"><b>${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</b><small${n === 0 ? ' class="is-now"' : ""}>${esc(when)}</small></span><button type="button" class="cal-ib" data-a="next" aria-label="The day after" title="The day after (Right arrow)">${I.next}</button>${n === 0 ? "" : '<button type="button" class="cal-today cal-fbar__today" data-a="today">Today</button>'}</div><div class="cal-seg cal-fbar__seg" role="tablist" aria-label="Show">${FM.map((x, i) => `<button type="button" role="tab" data-fmb="${x}" aria-selected="${x === m}" title="${FM_N[x]} (${i + 1})">${FM_N[x]}${x === "pages" && np > 1 ? `<span class="cal-fbar__n">${np}</span>` : ""}</button>`).join("")}</div><button type="button" class="cal-ib cal-fbar__x" data-a="fs-close" aria-label="Close full screen (Esc)" title="Close full screen (Esc)">${TL_SHRINK}</button>`;
+        S.sec.style.setProperty("--fb-h", Math.round(bar.getBoundingClientRect().height) + "px");
     }
     // the Write button says whether the pen is on, however it was turned on or off
     function ppPenSync() { const b = S && S.sec.querySelector('[data-tl="pen"]'); if (b) b.setAttribute("aria-pressed", String(penOn())); }

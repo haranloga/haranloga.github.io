@@ -1,8 +1,8 @@
-// Full screen on the calendar: the day plan's hours and the notes of the week. The hours fill the window, the pen and the
-// eraser work there as they do in the page, the writing stays with that day and on the same hour, and the notes box is
-// as wide as the page with room to write.
+// Full screen on the calendar: the day's full screen (one bar with the day, Plan, Notes and Pages) and the notes of the
+// week. The hours fill the window, the pen and the eraser work there as they do in the page, the writing stays with that
+// day and on the same hour, the pages' writing stays on its page, and the notes box is as wide as the page.
 const { test, expect } = require("@playwright/test");
-const { watchErrors, unlock } = require("./helpers");
+const { watchErrors, unlock, shots, isTouch } = require("./helpers");
 
 const tick = (x, y, h) => Array.from({ length: 8 }, (_, i) => [x, y + (h * i) / 7]);
 // pen events sent where the pen would touch: down on what is under it, moves and up on the document
@@ -40,24 +40,41 @@ const firstAt = (page) => page.evaluate(() => {
     return [Math.round(b.left - a.left), Math.round(b.top - a.top), Math.round(b.height)];
 });
 
-test("plan full screen: fills the window, the pen and eraser work there, and the writing stays on its hour", async ({ page }) => {
+const focus = (page) => page.locator(".cal.is-focus");
+const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+
+test("plan full screen: fills the window, the pen and eraser work there, and the writing stays on its hour", async ({ page }, testInfo) => {
     const errors = watchErrors(page);
     const day = "2026-11-24";
     const tl = await openDay(page, day);
     const small = await tl.locator(".cal-tl__sc").boundingBox();
     await tl.locator('[data-tl="full"]').click();
-    await expect(tl).toHaveClass(/is-full/);
-    // on a wide screen the day's notes open beside it; closed here, they stay closed next time
-    const np = page.locator(".cal-note.is-panel");
-    if (await np.count()) { await np.locator('[data-a="fs-notes"]').click(); await expect(np).toHaveCount(0); }
+    await expect(page.locator('.cal.is-focus[data-fm="plan"]')).toHaveCount(1);
+    const bar = page.locator(".cal-fbar");
+    await expect(bar).toBeVisible();
+    await expect(bar.locator('[data-fmb="plan"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".cal-bar")).toBeHidden();
+    await page.waitForTimeout(250);
     const vp = page.viewportSize();
+    const bb = await bar.boundingBox();
+    expect(bb.y, "the bar sits under the site's header").toBeLessThan(80);
     const full = await tl.boundingBox();
-    expect(full.y, "under the site's header").toBeLessThan(80);
+    expect(full.y, "the plan right under the bar").toBeLessThan(bb.y + bb.height + 30);
     expect(full.x + full.width, "inside the window").toBeLessThanOrEqual(vp.width + 1);
+    expect(full.y + full.height, "the plan ends inside the window").toBeLessThanOrEqual(vp.height + 1);
     const sc = await tl.locator(".cal-tl__sc").boundingBox();
     expect(sc.height, "the hours are much taller than in the page").toBeGreaterThan(Math.max(small.height + 100, vp.height * 0.45));
-    expect(Math.abs(sc.width - small.width), "as wide as in the page, so writing stays on its hour").toBeLessThan(24);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "nothing runs off the side").toBe(true);
+    if (vp.width >= 1000) expect(Math.abs(sc.width - small.width), "as wide as in the page, so writing stays on its hour").toBeLessThan(24);
+    expect(await fits(page), "nothing runs off the side").toBe(true);
+    // on a wide screen the day's notes sit beside the plan
+    if (vp.width >= 1000) {
+        const nb = await page.locator(".cal-note").boundingBox();
+        expect(nb.x, "beside the plan").toBeGreaterThanOrEqual(sc.x + sc.width - 2);
+        expect(nb.x + nb.width).toBeLessThanOrEqual(vp.width + 1);
+    } else await expect(page.locator(".cal-note")).toBeHidden();
+    // the page and its writing are put away while the plan is full screen
+    await expect(page.locator(".cal-frame--paper")).toBeHidden();
+    await shots(page, testInfo, "day-focus-plan");
     // the pen on, three short lines in the hours, the eraser takes the first
     await tl.locator('[data-tl="pen"]').click();
     await page.keyboard.press("b");
@@ -70,26 +87,29 @@ test("plan full screen: fills the window, the pen and eraser work there, and the
     await page.keyboard.press("Control+z");
     await expect(ink).toHaveCount(3);
     const at = await firstAt(page);
-    // the button closes it: the writing is still there, at the same place in the hours, and saved with this day
+    // the bar's close button closes it: the writing is still there, at the same place in the hours, and saved with this day
     await tl.locator('[data-tl="pen"]').click();
-    await tl.locator('[data-tl="full"]').click();
-    await expect(tl).not.toHaveClass(/is-full/);
+    await bar.locator('[data-a="fs-close"]').click();
+    await expect(focus(page)).toHaveCount(0);
+    await expect(page.locator(".cal-fbar")).toHaveCount(0);
+    await expect(page.locator(".cal-bar")).toBeVisible();
     await expect(ink).toHaveCount(3);
     const at2 = await firstAt(page);
     expect(Math.abs(at2[1] - at[1]), "the same hour").toBeLessThan(4);
-    expect(Math.abs(at2[2] - at[2]), "the same size").toBeLessThan(3);
+    if (vp.width >= 1000) expect(Math.abs(at2[2] - at[2]), "the same size").toBeLessThan(3);
     await expect.poll(() => page.evaluate((k) => window.__calStore.penRead(k).then((d) => (d ? d.s.filter((s) => !s.del).length : -1)), day), { timeout: 8000 }).toBe(3);
     // open again, then turn the screen round: it still fits; Esc closes it
     await tl.locator('[data-tl="full"]').click();
-    await expect(tl).toHaveClass(/is-full/);
+    await expect(focus(page)).toHaveCount(1);
     await page.setViewportSize({ width: vp.height, height: vp.width });
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(400);
     const turned = await tl.boundingBox();
     expect(turned.x + turned.width).toBeLessThanOrEqual(vp.height + 1);
     expect(turned.y + turned.height).toBeLessThanOrEqual(vp.width + 1);
+    expect(await fits(page)).toBe(true);
     await expect(ink).toHaveCount(3);
     await page.keyboard.press("Escape");
-    await expect(tl).not.toHaveClass(/is-full/);
+    await expect(focus(page)).toHaveCount(0);
     await page.setViewportSize(vp);
     expect(errors).toEqual([]);
 });
@@ -160,98 +180,172 @@ test("week notes: as wide as the page, tall enough to write in, full screen, and
     expect(errors).toEqual([]);
 });
 
-// One tap from the calendar's bar into full screen; the day's notes slide in from the side and the day's pages open
-// without leaving full screen; the pen writes on the pages there and the writing stays with the day
+// The calendar's bar opens the full screen in one tap; Plan, Notes and Pages switch in place, and so do the keys 1, 2 and
+// 3; the bar moves between days; the pen writes on the pages there and the writing stays with the day
 const cink = (page, f) => page.evaluate((f) => { const c = [...document.querySelectorAll(".ink-cv:not(.ink-cv--panel)")].find((x) => x.isConnected && x.__ink); return c ? c.__ink[f]() : null; }, f);
-test("full screen in one tap, the notes from the side, the day's pages, Esc back step by step", async ({ page }) => {
+test("full screen in one tap: Plan, Notes and Pages switch in place, days move, Esc closes", async ({ page }, testInfo) => {
     const errors = watchErrors(page);
     const day = "2026-11-25";
-    const tl = await openDay(page, day);
+    await openDay(page, day);
+    await page.evaluate(() => localStorage.removeItem("cal-fs"));
     const vp = page.viewportSize();
     await page.evaluate(() => window.scrollTo(0, 0));
     const fs = page.locator(".cal-bar .cal-fsbtn");
     await expect(fs).toBeVisible();
     await fs.click();
-    await expect(tl).toHaveClass(/is-full/);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "the bar still fits").toBe(true);
-    // the notes: open beside the plan on a wide screen, and on any screen from the tab on the side
-    const note = page.locator(".cal-note.is-panel");
-    if (vp.width >= 1000) await expect(note).toBeVisible();
-    else {
-        await expect(note).toHaveCount(0);
-        await page.locator(".cal-nhandle").click();
-    }
-    await expect(note).toBeVisible();
-    // measured once it has slid in
-    await page.waitForFunction(() => { const n = document.querySelector(".cal-note.is-panel"); return n && !n.getAnimations().some((x) => x.playState === "running"); });
-    const nb = await note.boundingBox();
-    expect(nb.x, "inside the window").toBeGreaterThanOrEqual(-1);
-    expect(nb.x + nb.width).toBeLessThanOrEqual(vp.width + 1);
-    expect(nb.height, "tall enough to write in").toBeGreaterThan(vp.height * 0.4);
-    if (vp.width >= 1000) {
-        const g = await tl.locator(".cal-tl__g").boundingBox();
-        expect(g.x + g.width, "beside the plan on a wide screen").toBeLessThanOrEqual(nb.x + 2);
-    }
-    const ta = note.locator("textarea");
+    await expect(page.locator('.cal.is-focus[data-fm="plan"]')).toHaveCount(1);
+    const bar = page.locator(".cal-fbar");
+    expect(await fits(page), "the bar fits").toBe(true);
+    const bb = await bar.boundingBox();
+    expect(bb.x + bb.width).toBeLessThanOrEqual(vp.width + 1);
+    for (const m of ["plan", "notes", "pages"]) await expect(bar.locator(`[data-fmb="${m}"]`)).toBeVisible();
+    // Notes: the to-do list and the notes, the notes box filling the window
+    await bar.locator('[data-fmb="notes"]').click();
+    await expect(page.locator('.cal.is-focus[data-fm="notes"]')).toHaveCount(1);
+    await expect(page.locator(".cal-tl")).toBeHidden();
+    await expect(page.locator(".cal-todo")).toBeVisible();
+    const ta = page.locator(".cal-note textarea");
+    await expect(ta).toBeVisible();
+    await page.waitForTimeout(200);
+    const tb = await ta.boundingBox();
+    expect(tb.height, "tall enough to write in").toBeGreaterThan(vp.height * 0.3);
+    expect(tb.y + tb.height, "inside the window").toBeLessThanOrEqual(vp.height + 1);
+    expect(tb.x + tb.width).toBeLessThanOrEqual(vp.width + 1);
     await ta.click();
     await page.keyboard.type("Bring the Lyon map");
     await expect(ta).toHaveValue(/Bring the Lyon map/);
-    // Esc closes the notes first, the plan stays full screen
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".cal-note.is-panel")).toHaveCount(0);
-    await expect(tl).toHaveClass(/is-full/);
-    await expect(page.locator(".cal-nhandle")).toBeVisible();
-    // the day's pages full screen: the rest of the day put away, as wide as the page
-    await tl.locator('[data-tl-a="pages"]').click();
-    await expect(page.locator(".cal.is-fspg")).toHaveCount(1);
-    await expect(page.locator(".cal-fspg")).toBeVisible();
-    await expect(page.locator(".cal-tl.is-full")).toHaveCount(0);
-    await expect(page.locator(".cal-bar")).toBeHidden();
+    await shots(page, testInfo, "day-focus-notes");
+    // Pages: the rest of the day put away, as wide as the window
+    await bar.locator('[data-fmb="pages"]').click();
+    await expect(page.locator('.cal.is-focus[data-fm="pages"]')).toHaveCount(1);
+    await expect(page.locator(".cal-note")).toBeHidden();
     await expect(page.locator(".cal-pages")).toBeVisible();
     const sh = await page.locator(".cal-sheet").boundingBox();
     expect(sh.width, "the pages as wide as the window").toBeGreaterThan(vp.width * 0.8 - 40);
+    expect(await fits(page)).toBe(true);
+    await shots(page, testInfo, "day-focus-pages");
     // write on the page with the pen
     const c0 = (await cink(page, "count")) || 0;
     await page.locator(".ink-fab").filter({ visible: true }).first().click();
     await expect.poll(() => cink(page, "on")).toBe(true);
-    const bar = await page.locator(".cal-fspg").boundingBox();
-    const y0 = Math.round(Math.max(bar.y + bar.height + 80, sh.y + 80)), x0 = Math.round(sh.x + sh.width * 0.3);
+    const b2 = await bar.boundingBox();
+    const y0 = Math.round(Math.max(b2.y + b2.height + 80, sh.y + 80)), x0 = Math.round(sh.x + sh.width * 0.3);
     await page.mouse.move(x0, y0);
     await page.mouse.down();
     for (let i = 1; i <= 12; i++) await page.mouse.move(x0 + i * 10, y0 + (i % 3) * 5);
     await page.mouse.up();
     await expect.poll(() => cink(page, "count")).toBe(c0 + 1);
-    // the notes from the pages too
-    await page.locator(".cal-nhandle").click();
-    await expect(page.locator(".cal-note.is-panel")).toBeVisible();
-    await page.locator('.cal-note.is-panel [data-a="fs-notes"]').click();
-    await expect(page.locator(".cal-note.is-panel")).toHaveCount(0);
-    // back to the plan, and Esc out of everything
-    await page.locator('.cal-fspg [data-a="fs-plan"]').click();
-    await expect(page.locator(".cal-tl.is-full")).toHaveCount(1);
-    await expect(page.locator(".cal.is-fspg")).toHaveCount(0);
-    await page.locator('[data-tl="pen"]').click(); // pen off, so keys reach the calendar
+    await page.locator(".ink-fab").filter({ visible: true }).first().click();
     await expect.poll(() => cink(page, "on")).toBe(false);
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".cal-tl.is-full")).toHaveCount(0);
-    await expect(page.locator(".cal-bar")).toBeVisible();
-    await expect(page.locator(".cal-nhandle")).toHaveCount(0);
-    // F opens it again, and it is remembered: the day opens full screen until it is closed
+    // the page's writing is put away while the plan is shown, and back with the pages
+    await bar.locator('[data-fmb="plan"]').click();
+    await expect.poll(() => page.evaluate(() => { const c = [...document.querySelectorAll(".ink-cv")].find((x) => x.isConnected && x.__ink); return c ? getComputedStyle(c).visibility : ""; })).toBe("hidden");
+    await bar.locator('[data-fmb="pages"]').click();
+    await expect.poll(() => page.evaluate(() => { const c = [...document.querySelectorAll(".ink-cv")].find((x) => x.isConnected && x.__ink); return c ? getComputedStyle(c).visibility : ""; })).toBe("visible");
+    // the keys switch too
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
-    await page.keyboard.press("f");
-    await expect(page.locator(".cal-tl.is-full")).toHaveCount(1);
-    await page.waitForTimeout(300);
+    await page.keyboard.press("2");
+    await expect(page.locator('.cal.is-focus[data-fm="notes"]')).toHaveCount(1);
+    await page.keyboard.press("1");
+    await expect(page.locator('.cal.is-focus[data-fm="plan"]')).toHaveCount(1);
+    // the bar moves to the next day and back, staying full screen, and Today comes back to today
+    await bar.locator('[data-a="next"]').click();
+    await page.waitForFunction(() => location.hash === "#cal=d/2026-11-26");
+    await expect(page.locator('.cal.is-focus[data-fm="plan"]')).toHaveCount(1);
+    await expect(bar.locator(".cal-fbar__day b")).toContainText("26");
+    await bar.locator('[data-a="prev"]').click();
+    await page.waitForFunction((k) => location.hash === "#cal=d/" + k, day);
+    await bar.locator(".cal-fbar__today").click();
+    await page.waitForFunction(() => { const n = new Date(); return location.hash === "#cal=d/" + n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0"); });
+    await expect(page.locator(".cal.is-focus")).toHaveCount(1);
+    await expect(bar.locator(".cal-fbar__today")).toHaveCount(0);
     await page.goto("about:blank");
     await page.goto("/locked/#cal=d/" + day);
-    await expect(page.locator(".cal-tl.is-full")).toHaveCount(1, { timeout: 20000 });
-    await expect(page.locator(".cal-note.is-panel"), "closed last time, so closed now").toHaveCount(0);
+    // remembered: the day opens full screen in the part used last, until it is closed
+    await expect(page.locator('.cal.is-focus[data-fm="plan"]')).toHaveCount(1, { timeout: 20000 });
     await page.keyboard.press("Escape");
-    await expect(page.locator(".cal-tl.is-full")).toHaveCount(0);
+    await expect(page.locator(".cal.is-focus")).toHaveCount(0);
+    await expect(page.locator(".cal-bar")).toBeVisible();
+    // F opens it again in the part used last
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press("f");
+    await expect(page.locator('.cal.is-focus[data-fm="plan"]')).toHaveCount(1);
+    await page.keyboard.press("f");
+    await expect(page.locator(".cal.is-focus")).toHaveCount(0);
     // the notes and the writing are kept with that day
     await page.waitForTimeout(1500);
     await page.goto("about:blank");
     await page.goto("/locked/#cal=d/" + day);
     await expect(page.locator(".cal-note textarea")).toHaveValue(/Bring the Lyon map/, { timeout: 20000 });
     await expect.poll(() => cink(page, "count"), { timeout: 15000 }).toBe(c0 + 1);
+    expect(errors).toEqual([]);
+});
+
+// The tab bar's Today opens today full screen in one tap, from a page of the library and from inside the calendar
+test("Today tab: today's full screen in one tap from anywhere", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-book/");
+    await page.evaluate(() => localStorage.setItem("cal-fs", JSON.stringify({ m: "", last: "notes" })));
+    await page.waitForTimeout(800);
+    const tab = page.locator('.app-tabs [data-t="today"]');
+    test.skip(!isTouch(testInfo) || !(await tab.isVisible().catch(() => false)), "the tab bar shows on phones and touch tablets only");
+    await tab.click();
+    const n = new Date(), k = n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0");
+    await page.waitForFunction((x) => location.pathname === "/locked/" && location.hash === "#cal=d/" + x, k, { timeout: 20000 });
+    await expect(page.locator('.cal.is-focus[data-fm="notes"]')).toHaveCount(1, { timeout: 20000 });
+    expect(await fits(page)).toBe(true);
+    // from the month view, the tab opens today full screen again
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press("m");
+    await expect(page.locator(".cal")).toHaveAttribute("data-v", "m");
+    await tab.click();
+    await expect(page.locator(".cal")).toHaveAttribute("data-v", "d");
+    await expect(page.locator(".cal.is-focus")).toHaveCount(1);
+    expect(errors).toEqual([]);
+});
+
+// Writing on a day's page stays on that page when what sits above the page grows or shrinks (a to-do added, the notes
+// grown), and never shows outside the page
+test("page writing stays on its page when what is above it moves", async ({ page }) => {
+    const errors = watchErrors(page);
+    const day = "2026-11-27";
+    await openDay(page, day);
+    await page.evaluate(() => localStorage.removeItem("cal-fs"));
+    const sheet = page.locator(".cal-sheet");
+    await sheet.scrollIntoViewIfNeeded();
+    const c0 = (await cink(page, "count")) || 0;
+    await page.locator(".ink-fab").filter({ visible: true }).first().click();
+    await expect.poll(() => cink(page, "on")).toBe(true);
+    const sh = await sheet.boundingBox();
+    const vp = page.viewportSize();
+    const y0 = Math.round(Math.min(sh.y + 120, vp.height - 120)), x0 = Math.round(sh.x + sh.width * 0.4);
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    for (let i = 1; i <= 16; i++) await page.mouse.move(x0 + i * 8, y0);
+    await page.mouse.up();
+    await expect.poll(() => cink(page, "count")).toBe(c0 + 1);
+    await page.locator(".ink-fab").filter({ visible: true }).first().click();
+    await expect.poll(() => cink(page, "on")).toBe(false);
+    // where the line is drawn on the pen's layer, measured from the top of the page
+    const lineAt = () => page.evaluate(([x0]) => {
+        const c = [...document.querySelectorAll(".ink-cv")].find((x) => x.isConnected && x.__ink), s = document.querySelector(".cal-sheet");
+        if (!c || !s) return null;
+        const r = s.getBoundingClientRect(), k = c.width / c.getBoundingClientRect().width, g = c.getContext("2d");
+        const col = g.getImageData(Math.round((x0 + 40) * k), 0, 1, c.height).data;
+        for (let y = 0; y < c.height; y++) if (col[y * 4 + 3] > 40) return Math.round(y / k - r.top);
+        return -1;
+    }, [x0]);
+    await page.waitForTimeout(200);
+    const before = await lineAt();
+    expect(before, "the line is drawn").toBeGreaterThan(0);
+    // what is above the page grows by 150px: the page moves down without changing size
+    await page.evaluate(() => { document.querySelector(".cal-frame--paper").style.marginTop = "150px"; });
+    await page.waitForTimeout(400);
+    const after = await lineAt();
+    expect(Math.abs(after - before), "the writing moved with its page").toBeLessThan(3);
+    await page.evaluate(() => { document.querySelector(".cal-frame--paper").style.marginTop = ""; });
+    await page.waitForTimeout(400);
+    expect(Math.abs((await lineAt()) - before)).toBeLessThan(3);
     expect(errors).toEqual([]);
 });

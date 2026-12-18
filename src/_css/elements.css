@@ -4274,6 +4274,8 @@ html.fc-open { overflow: hidden; }
 /* Pen ink */
 .ink-cv { position: fixed; left: 0; top: 0; z-index: 80; pointer-events: none; }
 .ink-cv.is-on { pointer-events: auto; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+/* the page it writes on is put away for now (a full screen part of the calendar shown in its place) */
+.ink-cv.is-away, .ink-cv.is-on.is-away, .ink-lv.is-away { visibility: hidden; pointer-events: none; }
 html.ink-on { overscroll-behavior: contain; }
 .ink-cv.ink-cv--panel { z-index: 122; }
 /* The stroke being drawn, the eraser ring and the lasso: a layer of their own above the ink, so a pen move redraws only them */

@@ -1786,6 +1786,7 @@
         el.dataset.s = s.id;
         return el;
     };
+    function ppHasInk(p) { const box = S && S.sec.querySelector(".cal-tl__ink"), tl = box && box.closest(".cal-tl"); if (tl) tl.classList.toggle("has-ink", ppLive(p).length > 0); }
     function ppRender() {
         const p = S && S.pp, svg = S && S.v === "d" && S.sec.querySelector(".cal-tl__ink");
         if (!p || !svg) return;
@@ -1796,8 +1797,8 @@
         ppLive(p).forEach((s) => { if (!hide.has(s.id)) frag.appendChild(ppSvgEl(s, W)); });
         svg.replaceChildren(frag);
         if (p.cur && p.cur.live) svg.appendChild(p.cur.live);
-        const box = svg.closest(".cal-tl");
-        if (box) box.classList.toggle("has-ink", ppLive(p).length > 0);
+        if (p.cur && p.cur.ec) { p.cur.ec.els = new Map(); svg.querySelectorAll("path[data-s]").forEach((el) => p.cur.ec.els.set(el.dataset.s, el)); } // drawn again while erasing
+        ppHasInk(p);
     }
     // where the pen may write: the hours' box on the day page, while nothing is open over it
     function ppHit(e) {
@@ -1826,7 +1827,12 @@
             return true;
         }
         if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 5) return false;
+        // a pen or mouse coming down while a stroke is still open: that stroke ended without the browser saying so (a lost
+        // pen-up used to leave the plan's pen and eraser dead)
+        if (p.cur) ppUp({ pointerId: p.cur.id }, false);
         if (p.cur) return true;
+        // the pen coming down while a finger scrolls the hours: that finger is a palm, and it stops scrolling them
+        if (p.pan) p.pan = null;
         e.preventDefault();
         if (!p.d) { toast("The writing on this day is still opening."); return true; }
         if (p.bad) { toast("The writing on this day couldn't be opened, so nothing new is added to it."); return true; }
@@ -1836,7 +1842,7 @@
             return true;
         }
         const g = hit.g, gr = g.getBoundingClientRect(), W = Math.round(g.clientWidth);
-        if (tool === "erase") { p.cur = { id: e.pointerId, erase: true, g, gone: [] }; ppErase(e.clientX, e.clientY); return true; }
+        if (tool === "erase") { p.cur = { id: e.pointerId, erase: true, g, gone: [], ec: ppEraseList(g), at: null }; ppErase(e.clientX, e.clientY); return true; }
         if (p.d.s.length >= 4000) { toast("This day's plan is full of writing. Erase some to write more."); return true; }
         const t = tool === "hl" ? brush.hl : brush.pen;
         const x = e.clientX - gr.left, y = e.clientY - gr.top;
@@ -1866,32 +1872,66 @@
         const x = Math.max(0, Math.min(c.s.W, cx - gr.left)), y = cy - gr.top;
         const q = c.pts[c.pts.length - 1];
         if (q && Math.hypot(q[0] - x, q[1] - y) < 0.7) return;
-        if (c.pts.length >= PP_MAXPTS) return;
+        // a very long stroke goes on: its older points are thinned to every second one (it used to stop following the pen)
+        if (c.pts.length >= PP_MAXPTS) { const keep = c.pts.slice(-50); c.pts = c.pts.slice(0, -50).filter((_, i) => i % 2 === 0).concat(keep); c.dh = null; }
         c.pts.push([x, y]);
     }
+    // The live stroke's path grows at its end: only the new points are added to it each frame (building the whole path
+    // again on every frame slowed a long stroke down)
     function ppPaint() {
         const c = S && S.pp && S.pp.cur;
         if (!c || c.raf) return;
-        c.raf = requestAnimationFrame(() => { c.raf = 0; if (c.live) c.live.setAttribute("d", ppPath(c.pts)); });
-    }
-    function ppErase(cx, cy) {
-        const p = S.pp, c = p.cur, gr = c.g.getBoundingClientRect(), W = c.g.clientWidth, x = cx - gr.left, y = cy - gr.top;
-        const goneIds = new Set(c.gone.map((s) => s.id));
-        let hit = false;
-        ppLive(p).forEach((s) => {
-            if (goneIds.has(s.id)) return;
-            const pts = ppPts(s, W), reach = 10 + (s.w * (W / s.W)) / 2;
-            for (let i = 0; i < pts.length; i++) {
-                const [ax, ay] = pts[i];
-                if (Math.hypot(ax - x, ay - y) <= reach) { hit = true; break; }
-                if (i) {
-                    const [bx, by] = pts[i - 1], dx = ax - bx, dy = ay - by, l2 = dx * dx + dy * dy;
-                    if (l2 > 0) { const t = Math.max(0, Math.min(1, ((x - bx) * dx + (y - by) * dy) / l2)); if (Math.hypot(bx + t * dx - x, by + t * dy - y) <= reach) { hit = true; break; } }
-                }
-            }
-            if (hit) { c.gone.push(s); goneIds.add(s.id); hit = false; }
+        c.raf = requestAnimationFrame(() => {
+            c.raf = 0;
+            if (!c.live || !c.pts.length) return;
+            const P = c.pts, f = (n) => Math.round(n * 10) / 10;
+            if (!c.dh) { c.dh = `M${f(P[0][0])} ${f(P[0][1])}`; c.dq = 0; }
+            for (let i = c.dq + 1; i < P.length - 1; i++) { c.dh += `Q${f(P[i][0])} ${f(P[i][1])} ${f((P[i][0] + P[i + 1][0]) / 2)} ${f((P[i][1] + P[i + 1][1]) / 2)}`; c.dq = i; }
+            const z = P[P.length - 1];
+            c.live.setAttribute("d", P.length === 1 ? c.dh + "l0.01 0" : c.dh + `L${f(z[0])} ${f(z[1])}`);
         });
-        ppRender();
+    }
+    // The eraser on the plan: the strokes' points are worked out once when it touches down, with a box round each. Each move
+    // tests the line it travelled since the last one (a quick swipe misses nothing), and a stroke it reaches is taken off
+    // the drawing at once; nothing else is drawn again until it lifts
+    function ppEraseList(g) {
+        const p = S.pp, W = g.clientWidth, els = new Map(), list = [];
+        const svg = g.querySelector(".cal-tl__ink");
+        if (svg) svg.querySelectorAll("path[data-s]").forEach((el) => els.set(el.dataset.s, el));
+        ppLive(p).forEach((s) => {
+            const P = ppPts(s, W), r = 10 + (s.w * (W / s.W)) / 2;
+            let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            P.forEach(([x, y]) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; });
+            list.push({ s, P, r, b: [x0 - r, y0 - r, x1 + r, y1 + r] });
+        });
+        return { list, els };
+    }
+    const ppSegD = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0; return Math.hypot(ax + t * dx - px, ay + t * dy - py); };
+    const ppTouch = (P, ax, ay, bx, by, r) => {
+        if (P.length === 1) return ppSegD(P[0][0], P[0][1], ax, ay, bx, by) <= r;
+        for (let i = 1; i < P.length; i++) {
+            const [cx, cy] = P[i - 1], [dx, dy] = P[i];
+            if (ppSegD(cx, cy, ax, ay, bx, by) <= r || ppSegD(dx, dy, ax, ay, bx, by) <= r || ppSegD(ax, ay, cx, cy, dx, dy) <= r || ppSegD(bx, by, cx, cy, dx, dy) <= r) return true;
+            const d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax), d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx), d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+            if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+        }
+        return false;
+    };
+    // cx, cy: where the eraser is now (screen); gr: the hours' box, measured once per move
+    function ppErase(cx, cy, gr) {
+        const c = S.pp.cur;
+        if (!c || !c.ec) return;
+        gr = gr || c.g.getBoundingClientRect();
+        const x = cx - gr.left, y = cy - gr.top, a = c.at || [x, y];
+        c.at = [x, y];
+        const lx = Math.min(a[0], x), hx = Math.max(a[0], x), ly = Math.min(a[1], y), hy = Math.max(a[1], y);
+        c.ec.list = c.ec.list.filter((e) => {
+            if (e.b[2] < lx || e.b[0] > hx || e.b[3] < ly || e.b[1] > hy || !ppTouch(e.P, a[0], a[1], x, y, e.r)) return true;
+            c.gone.push(e.s);
+            const el = c.ec.els.get(e.s.id);
+            if (el) el.remove();
+            return false;
+        });
     }
     function ppMove(e) {
         const p = S && S.pp;
@@ -1910,7 +1950,7 @@
         if (!c || e.pointerId !== c.id) return;
         if (e.cancelable) e.preventDefault();
         const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-        if (c.erase) { (list.length ? list : [e]).forEach((x) => ppErase(x.clientX, x.clientY)); return; }
+        if (c.erase) { const gr = c.g.getBoundingClientRect(); (list.length ? list : [e]).forEach((x) => ppErase(x.clientX, x.clientY, gr)); return; }
         (list.length ? list : [e]).forEach((x) => ppAdd(x.clientX, x.clientY));
         ppPaint();
     }
@@ -1939,7 +1979,7 @@
             if (!c.gone.length) return;
             const ids = new Set(c.gone.map((s) => s.id)), t = Date.now();
             p.d.s = p.d.s.map((s) => (ids.has(s.id) ? { id: s.id, t, del: 1 } : s));
-            ppRender();
+            ppHasInk(p);
             ppUndoPush(p, { t: "del", ss: c.gone });
             ppSave(p, (d) => { d.s = d.s.map((s) => (ids.has(s.id) ? { id: s.id, t, del: 1 } : s)); });
             if (p.redraw) { p.redraw = false; tlDraw(); }
@@ -1954,15 +1994,20 @@
         if (p.last && p.last.g === s.g) b = [Math.min(b[0], p.last.box[0]), Math.min(b[1], p.last.box[1]), Math.max(b[2], p.last.box[2]), Math.max(b[3], p.last.box[3])];
         p.last = { at: Date.now(), g: s.g, a: s.a, W: s.W, h: !!s.h, box: b, k };
         p.d.s.push(s);
-        ppRender();
+        // the live path is swapped for the stroke as it is kept (drawing every stroke of the day again on each pen-up was slow)
+        if (c.live && c.live.isConnected) { c.live.replaceWith(ppSvgEl(s, s.W)); ppHasInk(p); } else ppRender();
         ppUndoPush(p, { t: "add", s });
         ppSave(p, (d) => { d.s = d.s.filter((x) => x.id !== s.id); d.s.push(s); });
         if (p.redraw) { p.redraw = false; tlDraw(); }
     }
     function ppUndoPush(p, a) { a.at = Date.now(); p.undo.push(a); if (p.undo.length > 200) p.undo.shift(); p.redo = []; if (S.ink) S.ink.refresh(); }
     // one write at a time for a day, so two quick strokes never save over each other
+    // Changes that come while a save is still running go together in the next one (quick strokes are one save, not a queue)
     function ppSave(p, fn) {
-        p.chain = p.chain.then(() => St().penUpdate(p.k, (d) => { fn(d); return d; })).then((res) => {
+        (p.q || (p.q = [])).push(fn);
+        if (p.qOn) return;
+        p.qOn = true;
+        p.chain = p.chain.then(() => { p.qOn = false; const fns = p.q.splice(0); return St().penUpdate(p.k, (d) => { fns.forEach((f) => f(d)); return d; }); }).then((res) => {
             if (!res) { toast("The writing on the plan couldn't be saved. Try again."); return; }
             if (S && S.pp === p && !p.cur) { const mine = new Map(p.d.s.map((x) => [x.id, x])); res.s.forEach((x) => { if (!mine.has(x.id)) mine.set(x.id, x); }); p.d = { v: 1, s: Array.from(mine.values()) }; }
         }).catch(() => toast("The writing on the plan couldn't be saved. Try again."));

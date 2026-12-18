@@ -1996,16 +1996,29 @@
                 const toSvg = (x, y) => { const m = svg.getScreenCTM(); if (!m) return null; const p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(m.inverse()); };
                 const scale = () => { const m = svg.getScreenCTM(); return m ? Math.hypot(m.a, m.b) || 1 : 1; };
                 const sideErase = (e) => (e.buttons & 32) || e.button === 5 || (e.pointerType === "pen" && (e.buttons & 2));
+                // a stroke's lines and box, worked out once per stroke (a stroke changed is a new object, so this stays right)
+                const memo = new WeakMap();
+                const memoOf = (s) => { let m = memo.get(s); if (!m) memo.set(s, (m = { l: new Map(), b: null })); return m; };
+                const boxOf = (s) => { if (s.k === "text") return inkBox(s); const m = memoOf(s); return m.b || (m.b = inkBox(s)); }; // a note's box changes as it opens
+                const linesOf = (s, step) => { const m = memoOf(s), k = Math.round(step * 100); let l = m.l.get(k); if (!l) { l = inkLines(s, step); m.l.set(k, l); } return l; };
                 const near = (s, pt, r) => {
-                    const b = inkBox(s);
+                    const b = boxOf(s);
                     if (pt.x < b[0] - r || pt.x > b[2] + r || pt.y < b[1] - r || pt.y > b[3] + r) return false;
                     if (s.k === "text") return true;
                     const rr = r + s.w / 2;
-                    return inkLines(s, Math.max(1, r / 2)).some((l) => l.some((q) => Math.hypot(q[0] - pt.x, q[1] - pt.y) <= rr));
+                    return linesOf(s, Math.max(1, r / 2)).some((l) => l.some((q) => Math.hypot(q[0] - pt.x, q[1] - pt.y) <= rr));
                 };
                 // Whole strokes go, or (Part) only what the rubber passes over: the rest of the stroke stays as new pieces
+                // A quick swipe moves the rubber far between two pen events: the points in between are rubbed too, so nothing
+                // it passed over is missed. The drawing is shown again once per frame, not once per pen event
                 const eraseAt = (pt) => {
-                    const r = 11 / scale(), t = Date.now();
+                    const r = 11 / scale(), a = cur.at || pt, d = Math.hypot(pt.x - a.x, pt.y - a.y), n = Math.min(200, Math.ceil(d / (r * 0.6)));
+                    cur.at = pt;
+                    for (let i = 1; i < n; i++) eraseOne({ x: a.x + ((pt.x - a.x) * i) / n, y: a.y + ((pt.y - a.y) * i) / n }, r);
+                    eraseOne(pt, r);
+                };
+                const eraseOne = (pt, r) => {
+                    const t = Date.now();
                     if (cur.ring) { cur.ring.setAttribute("cx", pt.x); cur.ring.setAttribute("cy", pt.y); cur.ring.setAttribute("r", r); }
                     let hit = false;
                     const gone = (s) => { const i = all.indexOf(s); if (i < 0) return; if (cur.start.has(s.id)) cur.orig.set(s.id, inkCopy(s)); all[i] = { id: s.id, t, del: 1 }; hit = true; };
@@ -2014,7 +2027,7 @@
                         if (cur.whole || s.k === "text") { gone(s); return; }
                         const rr = r + s.w / 2, pieces = [];
                         let cut = false;
-                        inkLines(s, Math.max(0.6, r / 4)).forEach((l) => {
+                        linesOf(s, Math.max(0.6, r / 4)).forEach((l) => {
                             let run = [];
                             l.forEach((q) => { if (Math.hypot(q[0] - pt.x, q[1] - pt.y) <= rr) { cut = true; if (run.length > 1) pieces.push(run); run = []; } else run.push(q); });
                             if (run.length > 1) pieces.push(run);
@@ -2023,7 +2036,7 @@
                         gone(s);
                         pieces.forEach((pc) => { const n2 = { id: inkUid(), t, c: s.c, w: s.w, p: inkFmt(pc) }; if (s.k === "hl") n2.k = "hl"; all.push(n2); });
                     });
-                    if (hit) paintAll();
+                    if (hit && !cur.raf) { const c = cur; c.raf = requestAnimationFrame(() => { c.raf = 0; paintAll(); }); }
                 };
                 // The newest item under the point: notes and labels anywhere in their box, strokes near their line
                 const hitOf = (pt) => { const l = live(); for (let i = l.length - 1; i >= 0; i--) if (near(l[i], pt, 9 / scale())) return l[i]; return null; };
@@ -2136,6 +2149,7 @@
                     cur = null;
                     busy = Math.max(0, busy - 1);
                     if (c.erase) {
+                        if (c.raf) { cancelAnimationFrame(c.raf); c.raf = 0; }
                         c.ring.remove();
                         const dels = [...c.orig.keys()], adds = live().filter((s) => !c.start.has(s.id)).map(inkCopy);
                         if (dels.length || adds.length) { record(adds, [...c.orig.values()]); commit(adds, dels); } else paintAll();

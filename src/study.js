@@ -1118,8 +1118,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         nav.setAttribute("aria-label", "Library tabs");
         const qb = /^\/locked\/questions\//.test(location.pathname);
         const cardsBtn = `<button type="button" class="app-tabs__b" data-t="cards" aria-haspopup="dialog">${I.cards}<span>Cards</span>${due ? `<b class="app-tabs__n" aria-label="${due} due">${due > 99 ? "99+" : due}</b>` : ""}</button>`;
-        const tn = new Date(), tk = tn.getFullYear() + "-" + String(tn.getMonth() + 1).padStart(2, "0") + "-" + String(tn.getDate()).padStart(2, "0");
-        nav.innerHTML = `<a class="app-tabs__b" href="/locked/#cal=d/${tk}" data-t="today" data-cal-link>${I.today}<span>Today</span></a><a class="app-tabs__b${home ? " is-here" : " pr-tab"}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><a class="app-tabs__b${qb ? " is-here" : /^\/locked\/speaking\//.test(location.pathname) ? "" : " pr-tab"}" href="/locked/questions/" aria-label="Questions"${qb ? ' aria-current="page"' : ""}>${I.qs}<span data-s="Q bank">Questions</span></a><a class="app-tabs__b app-tabs__cal" href="/locked/#cal">${I.cal}<span>Calendar</span></a><a class="app-tabs__b app-tabs__fold" href="/locked/#cal=f" data-t="folders" data-cal-link>${I.folders}<span>Folders</span></a>${cardsBtn}<button type="button" class="app-tabs__b" data-t="recent" aria-haspopup="dialog">${I.recent}<span>Recent</span></button><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>`;
+        nav.innerHTML = `<a class="app-tabs__b" href="/locked/#cal=t" data-t="today" data-cal-link>${I.today}<span>Today</span></a><a class="app-tabs__b${home ? " is-here" : " pr-tab"}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><a class="app-tabs__b${qb ? " is-here" : /^\/locked\/speaking\//.test(location.pathname) ? "" : " pr-tab"}" href="/locked/questions/" aria-label="Questions"${qb ? ' aria-current="page"' : ""}>${I.qs}<span data-s="Q bank">Questions</span></a><a class="app-tabs__b app-tabs__cal" href="/locked/#cal">${I.cal}<span>Calendar</span></a><a class="app-tabs__b app-tabs__fold" href="/locked/#cal=f" data-t="folders" data-cal-link>${I.folders}<span>Folders</span></a>${cardsBtn}<button type="button" class="app-tabs__b" data-t="recent" aria-haspopup="dialog">${I.recent}<span>Recent</span></button><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>`;
         nav.addEventListener("click", (e) => {
             const b = e.target.closest("[data-t]");
             if (!b) return;
@@ -7354,13 +7353,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     document.addEventListener("click", (e) => {
         const a = e.target.closest && e.target.closest("a.cal-btn, a.app-tabs__cal, a[data-cal-link]");
         if (!a || !/^\/locked\//.test(location.pathname)) return;
-        // The tab bar's Today: today's page of the calendar (the date is taken at the tap, so a tab left open overnight
-        // still opens the right day)
-        if (a.dataset.t === "today") {
-            const n = new Date(), k = n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0");
-            a.setAttribute("href", "/locked/#cal=d/" + k);
-            if (document.querySelector(".cal") && window.__calOpen && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__calOpen("cal=d/" + k); return; }
-        }
+        // The tab bar's Today: today's page of the calendar, full screen, in one tap from any page (the date is taken when it
+        // opens, so a tab left open overnight still opens the right day)
+        if (a.dataset.t === "today" && document.querySelector(".cal") && window.__calOpen && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__calOpen("cal=t"); return; }
         // The tab bar's Folders: every folder of the calendar, pinned ones first (one more step in the tab's history, so
         // Back returns to the calendar view it was opened from)
         if (a.dataset.t === "folders" && document.querySelector(".cal") && window.__calFolders && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__calFolders(); return; }
@@ -8220,12 +8215,24 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             }
             return toClientY(b.y1) + s.w > view.top - 10 && toClientY(b.y0) - s.w < view.top + view.height + 10;
         };
+        // The box is not on the page (a part put away, as the calendar's day page does in its full screen plan or notes): its
+        // writing is hidden and the layer takes no touches, so the pen and fingers reach what is shown instead
+        let isAway = false;
+        const awaySet = (v) => { if (v === isAway) return; isAway = v; cv.classList.toggle("is-away", v); lv.classList.toggle("is-away", v); };
+        // A sheet of fixed shape (the calendar's, opt.unit): its writing stays on the sheet, never over what is beside it
+        const clipBox = (g) => { if (!unitW) return; const r = box.getBoundingClientRect(); g.beginPath(); g.rect(r.left, r.top, r.width, r.height); g.clip(); };
         function paint() {
             raf = 0;
             if (!box.isConnected) return cleanup();
             view = vRect();
+            // The box moved without changing its size (the parts above it grew or shrank, or were shown or hidden): its
+            // writing moves with it. Its size changing is caught by the ResizeObserver
+            if (!dirty && !scr) { const r = box.getBoundingClientRect(); if (Math.abs(r.left - boxR.left) > 0.5 || Math.abs(toPageY(r.top) - heads[0].top) > 0.5) dirty = true; }
             if (dirty) measure();
             ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.restore();
+            awaySet(!scr && !shown(box));
+            if (isAway) { if (cur) paintLive(); return; }
+            ctx.save(); clipBox(ctx);
             strokes.forEach((s) => {
                 if (!visible(s)) return;
                 const mv = cur && cur.move && sel.has(s.id);
@@ -8233,6 +8240,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 drawStroke(s);
                 if (mv) ctx.restore();
             });
+            ctx.restore();
             if (sel.size) { const bb = selBox(); if (bb) { const mx = cur && cur.move ? cur.dx : 0, my = cur && cur.move ? cur.dy : 0; ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "rgba(120,160,255,.95)"; ctx.lineWidth = 1.5; ctx.strokeRect(bb[0] + mx, bb[1] + my, bb[2] - bb[0], bb[3] - bb[1]); ctx.restore(); } }
             placeNotes();
             if (cur) paintLive(); // the page moved under a stroke being drawn: the live layer follows in the same frame
@@ -8248,7 +8256,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             if (!c) return;
             if (dirty) measure();
             const g = lctx;
-            if (c.s && c.s.pts.length) { drawStroke(c.pred && !c.snapped ? Object.assign({}, c.s, { pts: c.s.pts.concat(c.pred) }) : c.s, g); lDrew = true; }
+            if (c.s && c.s.pts.length && !isAway) { g.save(); clipBox(g); drawStroke(c.pred && !c.snapped ? Object.assign({}, c.s, { pts: c.s.pts.concat(c.pred) }) : c.s, g); g.restore(); lDrew = true; }
             if (c.lasso && c.lasso.length > 1) { g.save(); g.setLineDash([5, 4]); g.strokeStyle = "rgba(120,160,255,.95)"; g.fillStyle = "rgba(120,160,255,.10)"; g.lineWidth = 1.5; g.beginPath(); c.lasso.forEach((q, k) => (k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); g.fill(); g.stroke(); g.restore(); lDrew = true; }
             if (c.level) { const [a, b, x, y] = c.level; g.save(); g.setLineDash([6, 4]); g.strokeStyle = "rgba(120,160,255,.95)"; g.fillStyle = "rgba(120,160,255,.10)"; g.lineWidth = 1.5; g.fillRect(Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)); g.strokeRect(Math.min(a, x), Math.min(b, y), Math.abs(x - a), Math.abs(y - b)); g.restore(); lDrew = true; }
             if (c.erase && c.at) { g.save(); g.strokeStyle = "rgba(128,128,128,.9)"; g.lineWidth = 1.5; g.beginPath(); g.arc(c.at[0], c.at[1], ERASE_R, 0, 7); g.stroke(); g.restore(); lDrew = true; }
@@ -8634,6 +8642,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 return;
             }
             if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 5) return;
+            // a sheet of fixed shape takes writing only on itself (writing that began beside it was drawn over the notes);
+            // Select and the snip may start beside it, to circle what is near its edge
+            if (unitW && !sel.size && !leveling && !/^(lasso|snip)$/.test(toolNow(e))) { const r = box.getBoundingClientRect(); if (!r.width || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { e.preventDefault(); return; } }
             e.preventDefault();
             stopFling();
             if (e.pointerType === "pen") penAt = Date.now();
@@ -9031,6 +9042,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         document.addEventListener("visibilitychange", onLeave);
         let ro = null;
         if (window.ResizeObserver) { ro = new ResizeObserver(layout); ro.observe(box); if (scr) ro.observe(scr); }
+        // the page around the box changing height (a part above it drawn again, shown or hidden) moves the box: paint() sees it
+        let roB = null;
+        if (window.ResizeObserver && !scr) { roB = new ResizeObserver(() => { if (strokes.length || notes.length || on) schedule(); }); roB.observe(document.body); }
         box.addEventListener("load", layout, true); // images finishing change the layout
         box.addEventListener("toggle", layout, true); // so does opening a <details>
         // Anything else that moves the words without changing the page's size: a note drawn again, a part shown or hidden
@@ -9063,6 +9077,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             window.removeEventListener("storage", onStore);
             document.removeEventListener("hl-note-moved", onNoteMoved);
             if (ro) ro.disconnect();
+            if (roB) roB.disconnect();
             if (mo) mo.disconnect();
             clearTimeout(moT);
             cv.classList.remove("is-on");

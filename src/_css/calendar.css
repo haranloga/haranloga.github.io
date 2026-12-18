@@ -369,7 +369,14 @@ html:has(.cal-pgmenu:not([hidden])) .ink-fab { visibility: hidden; }
 .cal-agef .cal-segs, .cal-ndf .cal-segs { justify-content: flex-end; }
 
 /* The notes of a year, month or week, under its sheet */
-.cal-pnote { max-width: 900px; margin: 1rem auto 0; }
+.cal-pnote { width: 100%; max-width: 900px; margin: 1rem auto 0; }
+.cal-pnote .cal-tx { min-height: 12rem; }
+.cal-pfull svg { width: 14px; height: 14px; }
+/* The notes full screen: over the page and the calendar's bar, under the site's header, the pen's bar and the bottom bar */
+.cal-pnote.is-full { position: fixed; z-index: 88; inset: 61px 0 var(--tabs-h, 0px); display: flex; flex-direction: column; gap: 0.5rem; width: auto; max-width: none; margin: 0; padding: 0.8rem max(0.8rem, calc((100vw - 1100px) / 2)); background: var(--bg); }
+.cal-pnote.is-full .cal-txw { flex: 1 1 auto; min-height: 0; }
+.cal-pnote.is-full .cal-tx { height: 100%; min-height: 0; resize: none; }
+body:has(.cal-pnote.is-full) { overflow: hidden; }
 
 /* Folders and their pages (calendar.js "Folders"): shared by the whole calendar, shown in place of the year, month, week or
    day. Every folder as cards, one folder as a list of pages, one page with its title, folder, typed text and paper. */
@@ -580,6 +587,17 @@ html.ink-on .cal-tl__sc, html.ink-on .cal-tl__g, html.ink-on .cal-tl__b { touch-
 html.ink-on .cal-tl__sc { border-color: color-mix(in oklab, var(--accent) 55%, var(--border)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent); }
 @media (max-width: 420px) { .cal-tl__pen span { display: none; } .cal-tl__pen { padding: 0 0.55rem; } }
 @media (max-width: 999px) { .cal-tl__sc { height: 340px; } }
+.cal-tl__day { display: none; flex: none; font-size: var(--fs-sm); font-weight: 700; }
+.cal-tl__full { flex: none; display: inline-grid; place-items: center; width: 32px; min-height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg); color: var(--fg-muted); cursor: pointer; }
+.cal-tl__full:hover, .cal-tl__full[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+/* The plan full screen: over the page and the calendar's bar (and above the pen's layer, like the plan itself), under the
+   site's header, the pen's bar and the bottom bar */
+.cal-tl.is-full { position: fixed; z-index: 88; inset: 61px 0 var(--tabs-h, 0px); display: flex; flex-direction: column; gap: 0.5rem; width: auto; max-width: none; margin: 0; padding: 0.6rem max(0.6rem, calc((100vw - var(--tlw, 100vw)) / 2)) 0.6rem; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; }
+.cal-tl.is-full .cal-tl__day { display: block; }
+.cal-tl.is-full .cal-tl__sc { flex: 1 1 auto; height: auto; min-height: 0; padding-bottom: 4.5rem; }
+.cal-tl.is-full .cal-tl__hint, .cal-tl.is-full .cal-tl__penhint { display: none; }
+body:has(.cal-tl.is-full) { overflow: hidden; }
+.cal-side:has(.cal-tl.is-full) { z-index: 88; }
 @media (hover: none) and (pointer: coarse) { .cal-tl__rz { height: 14px; } .cal-tl__b { cursor: default; } }
 @media (prefers-reduced-motion: reduce) { .cal-tl__b { transition: none; } }
 /* Practice sessions logged by the study pages: a dashed outline and its own colour per kind, tapped to see what it was */

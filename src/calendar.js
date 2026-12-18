@@ -260,7 +260,7 @@
         const changed = !!ofv || v !== S.v || keyOf(v, d) !== keyOf(S.v, S.d);
         const ov = S.v, ok = keyOf(S.v, S.d), od = S.d;
         if (changed) saveNow(S);
-        if (v !== S.v || ofv) S.toTop = true; // another view opens at its top (the day's weather card and tags), not where the last one was scrolled to
+        if (v !== S.v || ofv) { S.toTop = true; S.tlFull = false; } // another view opens at its top (the day's weather card and tags), not where the last one was scrolled to
         S.follow = false; // you moved: midnight no longer moves the view for you
         S.v = v; S.d = d; S.fv = null;
         if (v !== "r") lsSet("cal-view", v); // #cal alone opens the last calendar view, never the review
@@ -526,6 +526,8 @@
     function onKey(e) {
         if (!S || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === "Escape" && pgMenu(false)) { e.preventDefault(); return; }
+        if (e.key === "Escape" && S.tlFull && S.v === "d" && !document.querySelector(".cal-dlg")) { e.preventDefault(); tlFull(false); return; }
+        if (e.key === "Escape" && S.body.querySelector(".cal-pnote.is-full") && !document.querySelector(".cal-dlg")) { e.preventDefault(); pnFull(false); return; }
         const a = document.activeElement, typing = !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
         const busy = penOn() || document.querySelector(".kb-help, .pal, .fc, .cal-dlg, .ai-card:not([hidden])");
         // in Folders, Esc closes an open form (even while typing in it), then goes up a level
@@ -1108,7 +1110,19 @@
     function pnoteHtml() {
         const pk = perKey(), r = perRec(pk), v = S.v, d = S.d;
         const what = v === "y" ? String(d.getFullYear()) : v === "m" ? MONTH[d.getMonth()] + " " + d.getFullYear() : "the week of " + fmt(monday(d), { day: "numeric", month: "short" });
-        return `<div class="cal-blk cal-note cal-pnote"><label class="cal-h" for="cal-tx">Notes for ${esc(what)}</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx cal-ptx" data-pk="${esc(pk)}" rows="3" placeholder="Goals, plans or anything for ${esc(what)}. Type, or write with the S Pen in this box. You can also draw on the ${v === "y" ? "year" : v === "m" ? "month" : "week"} above with the Pen." spellcheck="true"${S.perBad ? " readonly" : ""}>${esc(r.tx || "")}</textarea></div>${hxBarHtml(false)}<div class="cal-note__row"><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status">${S.perBad ? "Saved under another password: read only" : ""}</span></div></div>`;
+        return `<div class="cal-blk cal-note cal-pnote"><label class="cal-h" for="cal-tx">Notes for ${esc(what)}</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx cal-ptx" data-pk="${esc(pk)}" rows="3" placeholder="Goals, plans or anything for ${esc(what)}. Type, or write with the S Pen in this box. You can also draw on the ${v === "y" ? "year" : v === "m" ? "month" : "week"} above with the Pen." spellcheck="true"${S.perBad ? " readonly" : ""}>${esc(r.tx || "")}</textarea></div>${hxBarHtml(false)}<div class="cal-note__row"><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><button type="button" class="cal-btn2 cal-pfull" data-a="pfull" aria-pressed="false">${TL_EXPAND}<span>Full screen</span></button><span class="cal-saved" role="status">${S.perBad ? "Saved under another password: read only" : ""}</span></div></div>`;
+    }
+    // The notes of the week, month or year full screen (Esc or the button closes it): the same box, so typing, the S Pen's
+    // writing, highlights and saving work as they do in the page
+    function pnFull(on) {
+        const n = S && S.body.querySelector(".cal-pnote");
+        if (!n) return;
+        n.classList.toggle("is-full", !!on);
+        const b = n.querySelector('[data-a="pfull"]');
+        if (b) { b.setAttribute("aria-pressed", String(!!on)); b.innerHTML = (on ? TL_SHRINK : TL_EXPAND) + `<span>${on ? "Close full screen" : "Full screen"}</span>`; }
+        const ta = n.querySelector(".cal-tx");
+        if (ta && on) ta.focus({ preventScroll: true });
+        else if (b) b.focus({ preventScroll: true });
     }
     function dayHtml() {
         const d = S.d, k = ymd(d), r = rec(k), bg = r.bg || "lines", hg = r.hg || 2;
@@ -1256,6 +1270,7 @@
             if (S.ink) S.ink.layout();
         }
         else if (a === "read") readWriting();
+        else if (a === "pfull") { const n = S.body.querySelector(".cal-pnote"); pnFull(!(n && n.classList.contains("is-full"))); }
     }
     function menu(on) {
         if (!S) return;
@@ -1568,7 +1583,8 @@
         for (let i = 0; i <= 24; i++) hrs += `<div class="cal-tl__hr" style="top:${i * TL_HH}px"><span>${i < 24 ? esc(new Date(2000, 0, 1, i).toLocaleTimeString([], { hour: "numeric" })) : ""}</span>${i < 24 && wh[i] ? `<em class="cal-tl__wx" title="${esc(wxc(wh[i].wc, !wh[i].day).n + ", " + tmp(wh[i].tc) + (wh[i].pp >= 20 ? ", " + wh[i].pp + "% rain" : ""))}">${wxc(wh[i].wc, !wh[i].day).i}${esc(tmp(wh[i].tc))}</em>` : ""}</div>`;
         hrs += wxTlSun(k);
         box.dataset.k = k;
-        box.innerHTML = `<div class="cal-tl__h"><span class="cal-h">Plan</span><span class="cal-tl__sum">${esc(sum)}</span><button type="button" class="cal-tl__pen" data-tl="pen" aria-pressed="${penOn()}" title="Write on the plan with the pen">${I.pen}<span>Write</span></button><button type="button" class="cal-tl__add" data-tl="add" aria-label="Add a study block">+ Block</button></div>${pc >= 0 ? `<div class="cal-tl__bar" role="img" aria-label="${pc}% of the planned time studied"><i style="width:${pc}%"></i></div>` : ""}<div class="cal-tl__sc"><div class="cal-tl__g" role="group" aria-label="Study plan for the hours of this day" style="height:${24 * TL_HH}px">${hrs}<div class="cal-tl__lane">${l.map((b) => bkHtml(b, cols.get(b.id))).join("")}${pl.map((x) => prHtml(x, cols.get(x.id))).join("")}</div>${isToday ? '<div class="cal-tl__now" aria-hidden="true"></div>' : ""}<svg class="cal-tl__ink" aria-hidden="true"></svg></div></div><p class="cal-muted cal-small cal-tl__penhint">Write on the hours with the pen. The writing stays with this day. ${coarse ? "A finger scrolls the hours." : "The wheel scrolls the hours."}</p>${l.length || pl.length ? "" : `<p class="cal-muted cal-small cal-tl__hint">${coarse ? "Hold a finger on an hour and drag down to plan a block." : "Click an hour, or drag down the hours, to plan a block."}</p>`}`;
+        box.classList.toggle("is-full", !!S.tlFull);
+        box.innerHTML = `<div class="cal-tl__h"><span class="cal-h">Plan</span><span class="cal-tl__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><span class="cal-tl__sum">${esc(sum)}</span><button type="button" class="cal-tl__pen" data-tl="pen" aria-pressed="${penOn()}" title="Write on the plan with the pen">${I.pen}<span>Write</span></button><button type="button" class="cal-tl__add" data-tl="add" aria-label="Add a study block">+ Block</button><button type="button" class="cal-tl__full" data-tl="full" aria-pressed="${!!S.tlFull}" aria-label="${S.tlFull ? "Close full screen" : "Show the whole day full screen"}" title="${S.tlFull ? "Close full screen (Esc)" : "Full screen"}">${S.tlFull ? TL_SHRINK : TL_EXPAND}</button></div>${pc >= 0 ? `<div class="cal-tl__bar" role="img" aria-label="${pc}% of the planned time studied"><i style="width:${pc}%"></i></div>` : ""}<div class="cal-tl__sc"><div class="cal-tl__g" role="group" aria-label="Study plan for the hours of this day" style="height:${24 * TL_HH}px">${hrs}<div class="cal-tl__lane">${l.map((b) => bkHtml(b, cols.get(b.id))).join("")}${pl.map((x) => prHtml(x, cols.get(x.id))).join("")}</div>${isToday ? '<div class="cal-tl__now" aria-hidden="true"></div>' : ""}<svg class="cal-tl__ink" aria-hidden="true"></svg></div></div><p class="cal-muted cal-small cal-tl__penhint">Write on the hours with the pen. The writing stays with this day. ${coarse ? "A finger scrolls the hours." : "The wheel scrolls the hours."}</p>${l.length || pl.length ? "" : `<p class="cal-muted cal-small cal-tl__hint">${coarse ? "Hold a finger on an hour and drag down to plan a block." : "Click an hour, or drag down the hours, to plan a block."}</p>`}`;
         const sc2 = box.querySelector(".cal-tl__sc");
         tlNow();
         const first = l.concat(pl).sort((a, b) => a.s - b.s)[0];
@@ -1580,6 +1596,20 @@
         if (window.ResizeObserver) { let w0 = 0; pst.ro = new ResizeObserver((en) => { const w = Math.round(en[0].contentRect.width); if (w && w !== w0) { w0 = w; ppRender(); } }); pst.ro.observe(box.querySelector(".cal-tl__g")); }
         ppRender();
         box.querySelector('[data-tl="pen"]').addEventListener("click", () => { if (!S || !S.ink) return; S.ink.setOn(!S.ink.isOn()); ppPenSync(); });
+        box.querySelector('[data-tl="full"]').addEventListener("click", () => tlFull(!S.tlFull));
+    }
+    // The plan full screen: the same hours and writing over the whole window (the bottom bar and the pen's bar stay), as wide
+    // as the plan was, so writing stays on the hour it was written on. Esc or the button closes it.
+    const TL_EXPAND = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+    const TL_SHRINK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
+    function tlFull(on) {
+        const box = S && S.v === "d" && S.sec.querySelector(".cal-tl");
+        if (!box) return;
+        if (on && !box.classList.contains("is-full")) { const w = Math.round(box.getBoundingClientRect().width); if (w > 200) box.style.setProperty("--tlw", w + "px"); }
+        S.tlFull = !!on;
+        tlDraw();
+        const b = box.querySelector('[data-tl="full"]');
+        if (b && !on) b.focus({ preventScroll: true });
     }
     // the Write button says whether the pen is on, however it was turned on or off
     function ppPenSync() { const b = S && S.sec.querySelector('[data-tl="pen"]'); if (b) b.setAttribute("aria-pressed", String(penOn())); }

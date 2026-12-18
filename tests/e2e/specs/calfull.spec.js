@@ -151,6 +151,8 @@ test("full screen in one tap, the notes from the side, the day's pages, Esc back
     await tl.locator('[data-tl-a="notes"]').click();
     const note = page.locator(".cal-note.is-panel");
     await expect(note).toBeVisible();
+    // measured once it has slid in
+    await page.waitForFunction(() => { const n = document.querySelector(".cal-note.is-panel"); return n && !n.getAnimations().some((x) => x.playState === "running"); });
     const nb = await note.boundingBox();
     expect(nb.x, "inside the window").toBeGreaterThanOrEqual(-1);
     expect(nb.x + nb.width).toBeLessThanOrEqual(vp.width + 1);

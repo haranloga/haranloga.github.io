@@ -93,7 +93,7 @@ test("lost pages, names, notes and folder pages come back from this device's cop
     expect(Object.values(again).every((v) => v === 0)).toBe(true);
     // the day page shows them, by name
     await open(page, "#cal=d/" + day);
-    const tabs = page.locator(".cal-pages .cal-pg:not(.cal-pg--add)");
+    const tabs = page.locator(".cal-pgtabs [role=tab]");
     await expect(tabs).toHaveText(["Study plan", "Plan 2 renamed", "Plan 3", "Recovered page 4"]);
     expect(errors).toEqual([]);
 });

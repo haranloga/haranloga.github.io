@@ -61,9 +61,27 @@ test("bottom bar: Folders opens every folder in one tap and is marked while they
         expect(r.length, where).toBe(8);
         r.forEach((x) => { expect(x.l, x.t + " " + where).toBeGreaterThanOrEqual(-1); expect(x.r, x.t + " " + where).toBeLessThanOrEqual(W + 1); expect(x.top, x.t + " " + where).toBeGreaterThanOrEqual(-1); expect(x.b, x.t + " " + where).toBeLessThanOrEqual(H + 1); });
         console.log("TABS " + testInfo.project.name + " " + where + " cut: " + (r.filter((x) => x.cut).map((x) => x.t).join(", ") || "none"));
+        expect(r.filter((x) => x.cut).map((x) => x.t), "labels cut short " + where).toEqual([]);
+        // On the bottom bar, labels side by side keep a gap between them (they read as separate words)
+        if (where.startsWith("bottom")) {
+            const lb = await page.evaluate(() => [...document.querySelectorAll(".app-tabs .app-tabs__b span")].map((s) => { const r = s.getBoundingClientRect(); return { t: (s.dataset.s && getComputedStyle(s).fontSize === "0px" ? s.dataset.s : s.textContent), l: r.left, r: r.right }; }));
+            for (let i = 1; i < lb.length; i++) expect(lb[i].l - lb[i - 1].r, lb[i - 1].t + " and " + lb[i].t + " " + where).toBeGreaterThanOrEqual(3);
+            console.log("TABS " + testInfo.project.name + " " + where + " labels: " + lb.map((x) => x.t).join(" | "));
+        }
         await expectFits(page);
     };
     await fits("bottom");
+    // The narrowest phones in use (360 px wide)
+    if (page.viewportSize().width < 600) {
+        const was = page.viewportSize();
+        await page.setViewportSize({ width: 360, height: 780 });
+        await page.waitForTimeout(300);
+        await fits("bottom 360");
+        await page.setViewportSize(was);
+        await page.waitForTimeout(300);
+    }
+    // the Questions tab keeps its full name for screen readers, whatever its label shows
+    await expect(page.locator('.app-tabs a[href="/locked/questions/"]')).toHaveAttribute("aria-label", "Questions");
     // From a book page: one tap opens every folder
     await fold.click();
     await expect(page).toHaveURL(/\/locked\/#cal=f$/, { timeout: 20000 });
@@ -94,6 +112,26 @@ test("bottom bar: Folders opens every folder in one tap and is marked while they
     await page.waitForFunction(() => location.hash === "#cal=f");
     await page.evaluate(() => window.__appTabs());
     await expect(page.locator(".app-tabs .app-tabs__fold")).toHaveAttribute("aria-current", "page");
+    // A page inside a folder: Folders stays marked, and the tab goes back up to every folder
+    await page.locator('.cal-fv__acts [data-fv="newp"]').click();
+    await page.locator('[data-fvf="newp"] input[name="newp"]').fill("Lyon notes " + (Date.now() % 100000));
+    await page.locator('[data-fvf="newp"] button[type="submit"]').click();
+    await page.waitForFunction(() => /^#cal=n\//.test(location.hash));
+    await expect(page.locator(".app-tabs .app-tabs__fold")).toHaveAttribute("aria-current", "page");
+    await page.locator(".app-tabs .app-tabs__fold").click();
+    await page.waitForFunction(() => location.hash === "#cal=f");
+    // Today and Calendar from the folders go back to a calendar view, and Calendar is marked
+    await page.locator(".app-tabs [data-t=\"today\"]").click();
+    await page.waitForFunction(() => /^#cal=d\//.test(location.hash));
+    await expect(page.locator(".app-tabs .app-tabs__cal")).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".app-tabs .app-tabs__fold")).not.toHaveAttribute("aria-current", "page");
+    await page.locator(".app-tabs .app-tabs__fold").click();
+    await page.waitForFunction(() => location.hash === "#cal=f");
+    await page.locator(".app-tabs .app-tabs__cal").click();
+    await page.waitForFunction(() => /^#cal=[dwmy]\//.test(location.hash));
+    await expect(page.locator(".app-tabs .app-tabs__cal")).toHaveAttribute("aria-current", "page");
+    await page.locator(".app-tabs .app-tabs__fold").click();
+    await page.waitForFunction(() => location.hash === "#cal=f");
     // On the side rail, all eight tabs fit from top to bottom
     await page.evaluate(() => window.__tabsPos.set("r"));
     await page.waitForTimeout(400);

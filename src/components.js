@@ -624,15 +624,99 @@ function playgrounds(scope) {
     document.head.appendChild(s);
 }
 
-function enhanceProse(scope) {
-    playgrounds(scope);
-    // Maths in pages unlocked after load (notebooks and books with math: true)
-    if (scope !== document && scope.querySelector(".katex") && !document.querySelector('link[href="/katex.css"]')) {
+// Maths in the browser. Pages built with "math: true" arrive already typeset and only need /katex.css. Maths written
+// after the build (AI notes and answers, "$...$" in a figure) is a <span class="md-math" data-tex="..."> showing its
+// LaTeX as text; window.__math.typeset() loads /katex.js once and swaps each one for a formula. KaTeX builds the
+// formula with DOM calls (no innerHTML) and runs with trust off, so a formula cannot add links, styles or scripts.
+// Offline or on an error the LaTeX stays as text, so nothing is lost.
+const math = (() => {
+    let p = null;
+    const css = () => {
+        if (document.querySelector('link[href="/katex.css"]')) return;
         const link = document.createElement("link");
         link.rel = "stylesheet";
         link.href = "/katex.css";
         document.head.appendChild(link);
-    }
+    };
+    const load = () => {
+        if (window.katex) return Promise.resolve(window.katex);
+        if (p) return p;
+        css();
+        const sc = document.querySelector('script[src*="/components.js"]');
+        const v = sc ? (sc.getAttribute("src").match(/[?&]v=([\w]+)/) || [])[1] : "";
+        p = new Promise((res, rej) => {
+            const s = document.createElement("script");
+            s.src = "/katex.js" + (v ? "?v=" + v : "");
+            s.onload = () => (window.katex ? res(window.katex) : rej(new Error("KaTeX did not load")));
+            s.onerror = () => { p = null; rej(new Error("KaTeX did not load")); }; // offline: try again next time
+            document.head.appendChild(s);
+        });
+        return p;
+    };
+    const one = (k, el) => {
+        const tex = el.dataset.tex || "";
+        el.dataset.done = "1";
+        if (!tex.trim() || tex.length > 2000) return;
+        try {
+            const box = document.createElement("span");
+            k.render(tex, box, { displayMode: el.dataset.d === "1", throwOnError: true, trust: false, strict: "ignore", maxSize: 20, maxExpand: 300, output: "htmlAndMathml" });
+            el.replaceChildren(...box.childNodes);
+            el.classList.add("md-math--ok");
+            el.setAttribute("title", tex.length > 200 ? tex.slice(0, 200) + "..." : tex);
+        } catch (e) {
+            el.classList.add("md-math--raw"); // not valid LaTeX: keep it as written
+        }
+    };
+    const typeset = (root) => {
+        const r = root || document, sel = ".md-math[data-tex]:not([data-done])";
+        const list = (r.matches && r.matches(sel) ? [r] : []).concat([...r.querySelectorAll(sel)]);
+        if (!list.length) return Promise.resolve(0);
+        return load().then((k) => { list.forEach((el) => one(k, el)); return list.length; }, () => 0);
+    };
+    // A span for one formula (its LaTeX shows as text until it is typeset)
+    const span = (tex, display) => {
+        const el = document.createElement("span");
+        el.className = "md-math" + (display ? " md-math--d" : "");
+        el.dataset.tex = tex;
+        if (display) el.dataset.d = "1";
+        el.textContent = display ? "$$" + tex + "$$" : "$" + tex + "$";
+        return el;
+    };
+    // The text of a piece of a page with each formula as its LaTeX ($...$), not the letters KaTeX draws it with
+    const texOf = (k) => {
+        const m = k.closest(".md-math[data-tex]");
+        if (m) return m.dataset.d ? "$$" + m.dataset.tex + "$$" : "$" + m.dataset.tex + "$";
+        const a = k.querySelector('annotation[encoding="application/x-tex"]');
+        const t = a ? a.textContent.trim() : "";
+        return t ? (k.classList.contains("katex-display") || k.closest(".katex-display") ? "$$" + t + "$$" : "$" + t + "$") : "";
+    };
+    const outer = (n) => {
+        const e = n && (n.nodeType === 1 ? n : n.parentElement);
+        return e && (e.closest(".md-math[data-tex]") || e.closest(".katex-display") || e.closest(".katex"));
+    };
+    // A selection as text: a formula picked even in part counts whole and comes out as its LaTeX
+    const selText = (sel) => {
+        if (!sel || sel.isCollapsed || !sel.rangeCount) return "";
+        const r = sel.getRangeAt(0).cloneRange();
+        const root = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
+        const a = outer(r.startContainer), b = outer(r.endContainer);
+        if (!a && !b && !(root && (root.querySelector(".katex, .md-math") || outer(root)))) return sel.toString();
+        if (a) r.setStartBefore(a);
+        if (b) r.setEndAfter(b);
+        const d = document.createElement("div");
+        d.append(r.cloneContents());
+        [...d.querySelectorAll(".md-math[data-tex], .katex-display, .katex")].forEach((k) => { if (d.contains(k) && !k.parentElement.closest(".md-math[data-tex], .katex-display, .katex")) k.replaceWith(document.createTextNode(texOf(k))); });
+        d.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, div, pre, blockquote, tr, br").forEach((x) => x.after(document.createTextNode("\n")));
+        return d.textContent.replace(/\n{3,}/g, "\n\n");
+    };
+    return { load, css, typeset, span, selText, texOf };
+})();
+window.__math = math;
+
+function enhanceProse(scope) {
+    playgrounds(scope);
+    // Maths in pages unlocked after load (notebooks and books with math: true)
+    if (scope !== document && scope.querySelector(".katex")) math.css();
     codeColor.colorBlocks(scope);
     if (/^\/locked\//.test(location.pathname)) glossary.mark(scope);
     // Copy buttons on code blocks

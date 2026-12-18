@@ -3065,10 +3065,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const mdCells = (l) => { let t = l.trim(); if (t.startsWith("|")) t = t.slice(1); if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1); return t.replace(/\\\|/g, "\u0002").split("|").map((c) => c.trim().replace(/\u0002/g, "|")); }; // a \| inside a cell stays a bar
     // Blocks: {code, lang} | {table: [[cell]], head: bool} | {k: "h"|"li"|"p"|"q", text, mark, depth, pre}
     // pre is the line's own marker ("1. ", "- ", "## ", "> "), kept so a pasted note stays the same Markdown
+    // A displayed formula written over several lines ($ or \[ on a line of its own, then its LaTeX, then $ or \]) as one line
+    const mathLines = (t) => t.replace(/^[ \t]*(\$\$|\\\[)[ \t]*\n([\s\S]*?)\n[ \t]*(\$\$|\\\])[ \t]*$/gm, (m, o, tex, c) => ((o === "$$") === (c === "$$") && tex.trim() ? "$$" + tex.replace(/\s*\n\s*/g, " ").trim() + "$$" : m));
     function mdBlocks(t) {
         const out = [], segs = String(t || "").split(/```([^\n]*)\n([\s\S]*?)(?:```|$)/g);
         for (let k = 0; k < segs.length; k += 3) {
-            const lines = segs[k].split("\n");
+            const lines = mathLines(segs[k]).split("\n");
             for (let i = 0; i < lines.length; i++) {
                 const raw = lines[i], l = raw.trim();
                 if (!l || MD_HR.test(l)) continue;
@@ -3110,6 +3112,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 continue;
             }
             if (!l || MD_HR.test(l)) { out.push({ k: "gap", raw, fixed: 1 }); continue; }
+            if (l === "$$" || l === "\\[") {
+                const close = l === "$$" ? "$$" : "\\]";
+                let j = i + 1;
+                while (j < lines.length && lines[j].trim() !== close) j++;
+                if (j < lines.length) { out.push({ k: "p", raw: lines.slice(i, j + 1).join("\n") }); i = j; continue; }
+            }
             if (l.includes("|") && i + 1 < lines.length && MD_TSEP.test(lines[i + 1]) && lines[i + 1].includes("-")) {
                 const grp = ++g;
                 out.push({ k: "th", raw, grp }, { k: "sep", raw: lines[i + 1], grp, fixed: 1 });
@@ -3155,8 +3163,25 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         });
         return out.join("\n").replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, "\n\n").trim();
     }
-    // Inline: **bold**, __bold__, *italic*, _italic_, ~~struck~~, `code`, [words](link). Unmatched ** or __ are dropped, not shown
-    const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    // Inline: **bold**, __bold__, *italic*, _italic_, ~~struck~~, `code`, [words](link). Unmatched ** or __ are dropped, not shown.
+    // Maths: $...$ and \(...\) inline, $...$ and \[...\] displayed (KaTeX, see window.__math in components.js). A $ only opens
+    // maths when a non-space follows it and closes before a non-space that is not a digit, so "$5 and $10" stays text; \$ is a dollar.
+    // Code comes first, so maths in `code` stays code.
+    const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\\\$|\$\$([^$]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?![\s$])([^$\n]+?)(?<!\s)\$(?!\d)|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    // Formulas made by mdInline are typeset once they are on the page (a preview made only to read its text never loads KaTeX)
+    let mathQ = [], mathT = 0;
+    const mathLater = (el) => {
+        mathQ.push({ el, tries: 0 });
+        if (mathT) return;
+        const flush = () => {
+            mathT = 0;
+            const on = mathQ.filter((x) => x.el.isConnected);
+            mathQ = mathQ.filter((x) => !x.el.isConnected && ++x.tries < 3);
+            if (on.length && window.__math) on.forEach((x) => window.__math.typeset(x.el));
+            if (mathQ.length) mathT = setTimeout(flush, 400);
+        };
+        mathT = setTimeout(flush, 0);
+    };
     function mdInline(el, t) {
         const text = String(t || "");
         let at = 0, m;
@@ -3164,14 +3189,20 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         MD_INL.lastIndex = 0;
         while ((m = MD_INL.exec(text))) {
             const wordy = (c) => /[A-Za-z0-9]/.test(c || "");
-            if ((m[4] != null || m[6] != null) && (wordy(text[m.index - 1]) || wordy(text[m.index + m[0].length]))) { MD_INL.lastIndex = m.index + 1; continue; } // snake_case is not italic
+            if ((m[8] != null || m[10] != null) && (wordy(text[m.index - 1]) || wordy(text[m.index + m[0].length]))) { MD_INL.lastIndex = m.index + 1; continue; } // snake_case is not italic
             plain(text.slice(at, m.index));
             let node;
+            const tex = m[3] != null ? m[3] : m[4] != null ? m[4] : m[5] != null ? m[5] : m[6];
             if (m[2] != null) { node = document.createElement("code"); node.textContent = m[2].trim() || m[2]; }
-            else if (m[3] != null || m[4] != null) { node = document.createElement("strong"); mdInline(node, m[3] != null ? m[3] : m[4]); }
-            else if (m[5] != null || m[6] != null) { node = document.createElement("em"); mdInline(node, m[5] != null ? m[5] : m[6]); }
-            else if (m[7] != null) { node = document.createElement("s"); mdInline(node, m[7]); }
-            else { node = document.createElement("span"); mdInline(node, m[8]); }
+            else if (m[0] === "\\$") node = document.createTextNode("$");
+            else if (tex != null) {
+                if (!tex.trim() || !window.__math) node = document.createTextNode(m[0]);
+                else { node = window.__math.span(tex.trim(), m[3] != null || m[4] != null); mathLater(node); }
+            }
+            else if (m[7] != null || m[8] != null) { node = document.createElement("strong"); mdInline(node, m[7] != null ? m[7] : m[8]); }
+            else if (m[9] != null || m[10] != null) { node = document.createElement("em"); mdInline(node, m[9] != null ? m[9] : m[10]); }
+            else if (m[11] != null) { node = document.createElement("s"); mdInline(node, m[11]); }
+            else { node = document.createElement("span"); mdInline(node, m[12]); }
             el.appendChild(node);
             at = m.index + m[0].length;
             MD_INL.lastIndex = at;
@@ -6107,7 +6138,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             const k = msg.dataset.k, text = msg.dataset.text || "";
             if (!text) return;
             const sel = window.getSelection && window.getSelection(), body = msg.querySelector(".ce-msg__b");
-            const selText = sel && !sel.isCollapsed && body.contains(sel.anchorNode) && body.contains(sel.focusNode) ? sel.toString().trim() : "";
+            const selText = sel && !sel.isCollapsed && body.contains(sel.anchorNode) && body.contains(sel.focusNode) ? (window.__math ? window.__math.selText(sel) : sel.toString()).trim() : "";
             log.querySelectorAll(".ce-msg.is-picking").forEach((m) => pickClose(m));
             msg.classList.add("is-picking");
             body.textContent = "";
@@ -9662,7 +9693,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             // Anything on the page can be asked about, even what cannot be highlighted: code, tables, maps, questions, flashcards
             const elOf = (n) => (n && n.nodeType === 1 ? n : n && n.parentElement);
             const askOnly = () => {
-                const root = elOf(r.commonAncestorContainer), txt = sel.toString().trim();
+                const root = elOf(r.commonAncestorContainer), txt = (window.__math ? window.__math.selText(sel) : sel.toString()).trim();
                 aiBtn.textContent = "Ask AI";
                 // Words picked in an answer of the open chat: a follow-up about them, in the same chat
                 if (root && txt && asking && !ai.hidden && root.closest(".ai-card .ai-ans, .ai-card .ai-q")) {
@@ -9700,7 +9731,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             aiBtn.textContent = "Ask AI";
             const q = tn.text.slice(s, e);
             if (!q.trim() || q.length > 3000) return hideTool();
-            pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn, rect: rectOf(r), shown: sel.toString(), at: r.startContainer };
+            pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn, rect: rectOf(r), shown: (window.__math ? window.__math.selText(sel) : sel.toString()), at: r.startContainer };
             tool.hidden = false;
             placeTool(r);
         };
@@ -9932,7 +9963,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const aiSents = (l) => {
             const parts = l.replace(/([.!?])\s+/g, "$1\u0001").split("\u0001"), out = [];
             // a mark is still open when, after taking out every complete `code`, **bold** and *italic*, a backtick, ** or an opening * is left
-            const open = (s) => /`|\*\*|(^|\s)\*\S/.test(s.replace(/`[^`]*`/g, "").replace(/\*\*\S(?:.*?\S)?\*\*/g, "").replace(/\*[^\s*](?:[^*]*?[^\s*])?\*/g, ""));
+            const open = (s) => { const t = s.replace(/`[^`]*`/g, "").replace(/\\\$/g, ""); return /`|\*\*|(^|\s)\*\S/.test(t.replace(/\*\*\S(?:.*?\S)?\*\*/g, "").replace(/\*[^\s*](?:[^*]*?[^\s*])?\*/g, "")) || (t.match(/\$/g) || []).length % 2 === 1 || (t.match(/\\\(/g) || []).length > (t.match(/\\\)/g) || []).length || (t.match(/\\\[/g) || []).length > (t.match(/\\\]/g) || []).length; };
             parts.forEach((p) => { if (out.length && open(out[out.length - 1])) out[out.length - 1] += " " + p; else out.push(p); });
             return out;
         };
@@ -10479,10 +10510,10 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const prompt = me.dg && (cq === me.dg.q || part) ? `You are helping someone study.${seeing}${cxt}${dgd}\n\n`
                 + (part ? `They picked one part of the diagram to ask about:\n\"\"\"\n${part}\n\"\"\"\nTalk about that part, in the setting of the whole diagram and the interview question.\n\n` : "")
                 + (hist.length ? `Our conversation about the diagram so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
-                + `\nGround the answer in the selected text and their page, and add only standard, well established knowledge. Answer directly and with confidence. Only when something truly cannot be known from what you have, say so in one short line instead of guessing; never make up names, numbers, APIs or sources.\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Write steps as numbered lines like "1. ...". You may use **bold** for a key term and short bullet lists. No headings, no tables, and do not use dashes as punctuation.`
+                + `\nGround the answer in the selected text and their page, and add only standard, well established knowledge. Answer directly and with confidence. Only when something truly cannot be known from what you have, say so in one short line instead of guessing; never make up names, numbers, APIs or sources.\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Write steps as numbered lines like "1. ...". You may use **bold** for a key term and short bullet lists. Write any maths in LaTeX: $...$ inside a sentence, $$...$$ on a line of its own for a bigger formula. No headings, no tables, and do not use dashes as punctuation.`
                 : `You are helping someone study.${seeing}${cxt}${dgd}${me.el && me.el.closest && me.el.closest("pre, code") ? " The selection is from a code block." : ""}${fromNote ? " The selected text is from an AI note they saved earlier." : ""} Selected text:\n"""\n${cq}\n"""\n${pcx}\n`
                 + (hist.length ? `Our conversation about it so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
-                + `\nGround the answer in the selected text and their page, and add only standard, well established knowledge. Answer directly and with confidence. Only when something truly cannot be known from what you have, say so in one short line instead of guessing; never make up names, numbers, APIs or sources.\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. You may use **bold** for a key term, short bullet lists and a small table when they help. No headings, and do not use dashes as punctuation.`;
+                + `\nGround the answer in the selected text and their page, and add only standard, well established knowledge. Answer directly and with confidence. Only when something truly cannot be known from what you have, say so in one short line instead of guessing; never make up names, numbers, APIs or sources.\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. You may use **bold** for a key term, short bullet lists and a small table when they help. Write any maths in LaTeX: $...$ inside a sentence, $$...$$ on a line of its own for a bigger formula. No headings, and do not use dashes as punctuation.`;
             const r = await window.__aiStream(prompt, { signal: run.ctl.signal, onPart: (t, by) => { run.text = t; run.by = by; if (here()) liveSoon(); }, onStatus: (s) => { run.wait = s; if (here()) liveSoon(); } });
             delete aiRuns[cv];
             let msg = "", am = null;
@@ -12838,6 +12869,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         assets.push("/glossary.json" + (gv ? "?v=" + gv : "")); // the same address glossary.load asks for
         assets.push("/playground.js" + (gv ? "?v=" + gv : "")); // interactive figures in notes, the address enhanceProse loads
         assets.push("/katex.css"); // maths in notebooks and books with math: true
+        assets.push("/katex.js" + (gv ? "?v=" + gv : "")); // maths in AI notes and figures, typeset in the browser (window.__math)
         if (location.pathname === "/locked/" || key === "library") assets.push("/calendar.js" + (gv ? "?v=" + gv : "")); // the calendar, opened inside the library
         // The whole library: the question bank, the Speaking Lab and the code editor work offline too
         if (key === "library") ["/qbank.js", "/speaking.js", "/vendor/meganotes/speaking-lab.js", "/vendor/meganotes/lang-lab.js"].forEach((a) => assets.push(a + (gv ? "?v=" + gv : "")));
@@ -13457,6 +13489,7 @@ ${badgeLine}
             q.querySelectorAll("mark.hl").forEach((m) => m.replaceWith(...m.childNodes));
             const qh = q.querySelector("code") ? q.innerHTML : q.innerHTML.replace(/`([^`<>]+)`/g, "<code>$1</code>");
             put({ id: cardId(qt), k: "q", q: qh, a: a.innerHTML }, headOf(el));
+            if (window.__math && /class="katex/.test(qh + a.innerHTML)) window.__math.css(); // a card with a formula
         });
         // 2. Commands and code blocks
         root.querySelectorAll("pre > code").forEach((code) => {
@@ -15384,7 +15417,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // focus line: a tap (or click) anywhere in a paragraph, code block, list item or table lights it. A slow tap counts
         // too; a drag (a scroll) or a selection does not. The tap still does what it does there (a glossary word, a note).
         if (S.focus && S.ftap && held < 700 && moved < 16 && !t.tg.closest(PICK_SKIP)) {
-            const sel = window.getSelection && window.getSelection(), picked = sel && !sel.isCollapsed ? sel.toString().trim() : "";
+            const sel = window.getSelection && window.getSelection(), picked = sel && !sel.isCollapsed ? (window.__math ? window.__math.selText(sel) : sel.toString()).trim() : "";
             if (picked.length < 2) { // not while words are being selected
                 const b = t.tg.closest(".rd-blk");
                 if (b && col && col.contains(b) && pick(b)) return;

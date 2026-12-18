@@ -273,6 +273,8 @@
 .pg__plot .pg-mv{stroke:var(--pgc);stroke-width:2.4;fill:none;stroke-dasharray:6 5;transition:d .6s ease}
 .pg__plot .pg-head{fill:var(--pgc);transition:d .6s ease}
 .pg-c-accent{--pgc:var(--accent)}.pg-c-blue{--pgc:#2563eb}.pg-c-green{--pgc:#16a34a}.pg-c-orange{--pgc:#ea580c}.pg-c-purple{--pgc:#9333ea}.pg-c-red{--pgc:#dc2626}.pg-c-gray{--pgc:#6b7280}.pg-c-teal{--pgc:#0d9488}
+/* dark theme: the same hues, lighter, so text and lines stay readable on the dark page */
+[data-theme="dark"] .pg-c-blue{--pgc:#60a5fa}[data-theme="dark"] .pg-c-green{--pgc:#4ade80}[data-theme="dark"] .pg-c-orange{--pgc:#fb923c}[data-theme="dark"] .pg-c-purple{--pgc:#c084fc}[data-theme="dark"] .pg-c-red{--pgc:#f87171}[data-theme="dark"] .pg-c-gray{--pgc:#a1a1aa}[data-theme="dark"] .pg-c-teal{--pgc:#2dd4bf}
 .pg__tbl{border-collapse:separate;border-spacing:3px;font-size:.84rem;width:auto;margin:0 auto}
 .pg__tbl th,.pg__tbl td{border:0;padding:.38rem .6rem;text-align:center;border-radius:7px;white-space:nowrap}
 .pg__tbl thead th{font-weight:650;color:var(--fg-muted);font-size:.76rem;background:transparent}
@@ -300,23 +302,68 @@
 .pg__card-v.pg-pend{color:var(--fg-muted);opacity:.5}
 .pg__plot .pg-arc{fill:none;stroke:var(--fg-muted);stroke-width:1.3}
 .pg__plot .pg-arct{fill:var(--fg-muted);font-size:11px;font-weight:600}
+.pg__plot .pg-lead{stroke:var(--fg-muted);stroke-width:1;opacity:.7}
+.pg__plot .pg-guide{stroke:var(--pgc);stroke-width:1.2;stroke-dasharray:3 3;opacity:.55;fill:none}
+.pg-compact .pg__tbl{font-size:.74rem;border-spacing:2px}
+.pg-compact .pg__tbl th,.pg-compact .pg__tbl td{padding:.3rem .38rem}
+.pg__scroll.pg-more{background:linear-gradient(90deg,transparent 85%,${mix(10, "transparent")}) right/3rem 100% no-repeat}
+.pg__tbl td.pg-t-on{background:${mix(30, "var(--bg-elev)")};color:var(--fg);font-family:var(--font-sans)}
+.pg__tbl td.pg-t-good{background:color-mix(in srgb,#16a34a 22%,var(--bg-elev));font-family:var(--font-sans)}
+.pg__tbl td.pg-t-warn{background:transparent;color:var(--danger,#dc2626);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--danger,#dc2626) 60%,transparent);font-family:var(--font-sans);font-weight:650}
+.pg__tbl td.pg-t-off{background:transparent;color:var(--fg-muted);box-shadow:inset 0 0 0 1px var(--border);font-family:var(--font-sans)}
+.pg__tbl td.pg-t-muted{background:transparent;color:var(--fg-muted);font-family:var(--font-sans)}
+.pg__flow{display:flex;align-items:stretch;justify-content:center;gap:.4rem;flex-wrap:wrap}
+.pg__flow-i{flex:1 1 7rem;max-width:15rem;text-align:center;padding:.35rem .4rem}
+.pg__flow-i p{margin:0}
+.pg__flow-l{font-size:.74rem;color:var(--fg-muted);font-weight:600}
+.pg__flow-v{font-weight:700;font-size:1rem;color:var(--pgc,var(--fg));margin-top:.15rem!important}
+.pg__flow-ar{align-self:center;color:var(--fg-muted);font-size:1.2rem}
+.pg__v--flow{background:transparent;border-style:dashed}
+.pg__card--text{text-align:left}
+.pg__card-b{font-size:.84rem;line-height:1.5;margin-top:.35rem!important;color:var(--fg)}
+.pg__card-b:empty,.pg__card-s:empty,.pg__card-w:empty,.pg__card-v:empty{display:none}
+.pg .md-math--ok{color:inherit}
+.pg__tbl td.pg-long,.pg__tbl th.pg-long{white-space:normal;text-align:left;min-width:8.5rem;max-width:22rem;font-family:var(--font-sans);line-height:1.4}
+.pg__tbl td[class*="pg-t-"]{border-radius:999px;font-size:.78rem;font-weight:650;white-space:nowrap}
+.pg__tbl td.pg-word{font-family:var(--font-sans)}
+.pg [hidden]{display:none!important}
 .pg__err{color:var(--danger);font-size:.84rem;margin:.5rem 0 0}
-@media (max-width:520px){.pg{padding:.9rem .8rem 1rem}.pg__ctl{padding:.6rem}.pg__seg button{padding:.4rem .65rem}}
+@media (max-width:520px){.pg{padding:.9rem .8rem 1rem}.pg__ctl{padding:.6rem}.pg__seg button{padding:.4rem .65rem}.pg__flow-ar{transform:rotate(90deg);flex-basis:100%;text-align:center}.pg__flow-i{max-width:none}}
 @media (prefers-reduced-motion:reduce){.pg *{transition:none!important}}`;
         document.head.appendChild(s);
     }
 
-    // **bold** and {expr} in a line of text, built with text nodes only
+    // **bold**, $maths$ and {expr} in a line of text, built with text nodes only (maths is typeset by window.__math)
     function richText(box, tpl, env) {
-        const t = String(tpl).replace(/\{([^{}]*)\}/g, (m, src) => {
-            try { return show(evaluate(parse(src), env)); } catch (e) { return "⚠"; }
+        // {expr} is worked out (quotes and nested braces respected); inside $maths$ braces belong to LaTeX. A value may itself
+        // contain $maths$, which is then typeset like the rest
+        const src0 = String(tpl);
+        let t = "";
+        for (let i = 0; i < src0.length;) {
+            const c = src0[i];
+            if (c === "$") { const j = src0.indexOf("$", i + 1); if (j > i + 1 && !src0.slice(i, j).includes("\n")) { t += src0.slice(i, j + 1); i = j + 1; continue; } }
+            if (c === "{") {
+                let d = 0, q = null, j = i;
+                for (; j < src0.length; j++) { const ch = src0[j]; if (q) { if (ch === q) q = null; continue; } if (ch === "'" || ch === "\"") q = ch; else if (ch === "{") d++; else if (ch === "}" && !--d) break; }
+                if (j < src0.length) { try { t += show(evaluate(parse(src0.slice(i + 1, j)), env)); } catch (e) { t += "⚠"; } i = j + 1; continue; }
+            }
+            t += c;
+            i++;
+        }
+        const put = (host, s) => s.split(/(\$[^$\n]+?\$)/).forEach((x) => {
+            if (!x) return;
+            if (/^\$[^$\s][^$]*\$/.test(x) && window.__math) host.append(window.__math.span(x.slice(1, -1), false));
+            else host.append(document.createTextNode(x));
         });
         t.split(/(\*\*[^*]+\*\*)/).forEach((s) => {
             if (!s) return;
-            if (/^\*\*[^*]+\*\*$/.test(s)) box.append(el("b", "", s.slice(2, -2)));
-            else box.append(document.createTextNode(s));
+            if (/^\*\*[^*]+\*\*$/.test(s)) { const b = el("b"); put(b, s.slice(2, -2)); box.append(b); }
+            else put(box, s);
         });
+        if (window.__math && box.querySelector(".md-math")) window.__math.typeset(box);
     }
+    // A label that may hold $maths$ (table heads, row names, flow steps)
+    function label(node, s) { node.replaceChildren(); richText(node, s == null ? "" : String(s), new Map()); }
 
     // A path with CSS d (animates in Chromium) and the attribute (every browser)
     function setD(p, d) { p.setAttribute("d", d); p.style.d = `path("${d}")`; }
@@ -329,7 +376,7 @@
             let bad = 0;
             if (r.x0 < box.x0 || r.x1 > box.x1 || r.y0 < box.y0 || r.y1 > box.y1) bad += 10;
             for (const t of taken) if (r.x0 < t.x1 && r.x1 > t.x0 && r.y0 < t.y1 && r.y1 > t.y0) bad += t.dot ? 3 : 5;
-            if (bad < bestBad) { best = { c, r }; bestBad = bad; }
+            if (bad < bestBad) { best = { c, r, bad }; bestBad = bad; }
             if (!bad) break;
         }
         return best;
@@ -437,24 +484,44 @@
             g.setAttribute("class", "pg-pt pg-c-" + colorOf(p.color) + (ghost ? " pg-ghost" : ""));
             g.style.display = at ? "" : "none";
             if (!at) continue;
-            g.firstChild.setAttribute("r", p.size || (ghost ? 6 : 7.5));
+            g.querySelector(".pg-dot").setAttribute("r", p.size || (ghost ? 6 : 7.5));
             const px = X(num(at[0])), py = Y(num(at[1]));
             g.style.transform = `translate(${px}px,${py}px)`;
-            const lab = p.label ? show(evaluate(parse(p.label), env)) : "";
-            const t = g.lastChild;
-            t.textContent = lab;
-            if (lab) {
-                const w = lab.length * 6.7 + 4;
-                const c = [];
-                if (p.dx != null || p.dy != null) c.push({ x: px + (p.dx || 0), y: py + (p.dy || 0), a: p.anchor || "start" });
-                c.push({ x: px + 11, y: py - 9, a: "start" }, { x: px - 11, y: py - 9, a: "end" }, { x: px + 11, y: py + 17, a: "start" }, { x: px - 11, y: py + 17, a: "end" }, { x: px, y: py - 14, a: "middle" }, { x: px, y: py + 23, a: "middle" });
-                const best = place(c, w, area, taken);
-                taken.push(best.r);
-                t.setAttribute("x", best.c.x - px);
-                t.setAttribute("y", best.c.y - py);
-                t.setAttribute("text-anchor", best.c.a);
-                desc.push(lab + " at " + show(at, 2));
-            }
+            // dashed guides from the point to both axes, so its coordinates can be read off
+            let gd = g.querySelector(".pg-guide");
+            if (p.guides && !gd) { gd = sv("path", { class: "pg-guide" }); g.prepend(gd); }
+            if (gd) { gd.style.display = p.guides ? "" : "none"; if (p.guides) gd.setAttribute("d", `M0,0 H${X(lo) - px} M0,0 V${Y(lo) - py}`); }
+            const full = p.label ? show(evaluate(parse(p.label), env)) : "";
+            const t = g.querySelector(".pg-lbl");
+            if (full) {
+                // spots around the dot, near ones first; a label that still collides drops its [numbers] or (note), then hides
+                const spots = (w, d) => {
+                    const c = [];
+                    if (p.dx != null || p.dy != null) c.push({ x: px + (p.dx || 0), y: py + (p.dy || 0), a: p.anchor || "start" });
+                    c.push({ x: px + 11, y: py - 9, a: "start" }, { x: px - 11, y: py - 9, a: "end" }, { x: px + 11, y: py + 17, a: "start" }, { x: px - 11, y: py + 17, a: "end" }, { x: px, y: py - 14, a: "middle" }, { x: px, y: py + 23, a: "middle" },
+                        { x: px + 13, y: py + 4, a: "start" }, { x: px - 13, y: py + 4, a: "end" }, { x: px, y: py - 28, a: "middle" }, { x: px - 11, y: py - 24, a: "end" }, { x: px + 11, y: py - 24, a: "start" }, { x: px, y: py + 37, a: "middle" });
+                    // further out, joined to the dot by a thin leader line
+                    for (const dy of [-40, -56, -72, 44, 60]) c.push({ x: px - 14, y: py + dy, a: "end", far: 1 }, { x: px + 14, y: py + dy, a: "start", far: 1 }, { x: px, y: py + dy, a: "middle", far: 1 });
+                    for (const dx of [40, 70]) c.push({ x: px - dx, y: py + 4, a: "end", far: 1 }, { x: px + dx, y: py + 4, a: "start", far: 1 });
+                    return place(c, w, area, taken);
+                };
+                const short = full.replace(/\s*[[(][^\])]*[\])]\s*$/, "").trim();
+                let lab = full, best = spots(full.length * 6.7 + 4);
+                if (best.bad && short && short !== full) { const b2 = spots(short.length * 6.7 + 4); if (b2.bad < best.bad) { lab = short; best = b2; } }
+                const hide = best.bad >= 5 && ghost; // a faded point's label gives way
+                t.textContent = hide ? "" : lab;
+                let ld = g.querySelector(".pg-lead");
+                if (!ld) { ld = sv("line", { class: "pg-lead" }); g.insertBefore(ld, t); }
+                ld.style.display = !hide && best.c.far ? "" : "none";
+                if (!hide && best.c.far) { const lx = best.c.a === "end" ? best.r.x1 - px + 2 : best.c.a === "start" ? best.r.x0 - px - 2 : best.c.x - px, ly = Math.max(best.r.y0, Math.min(best.r.y1, py)) - py - (best.c.a === "middle" ? (best.c.y < py ? -2 : 12) : 4); const len = Math.hypot(lx, ly) || 1; ld.setAttribute("x1", (lx / len) * 9); ld.setAttribute("y1", (ly / len) * 9); ld.setAttribute("x2", lx); ld.setAttribute("y2", ly); }
+                if (!hide) {
+                    taken.push(best.r);
+                    t.setAttribute("x", best.c.x - px);
+                    t.setAttribute("y", best.c.y - py);
+                    t.setAttribute("text-anchor", best.c.a);
+                }
+                desc.push(full + " at " + show(at, 2));
+            } else t.textContent = "";
         }
         svg.setAttribute("aria-label", (v.title ? v.title + ": " : "") + desc.join("; "));
     }
@@ -498,11 +565,12 @@
         const tbl = grid(box, true, M.length, nc);
         const hr = tbl.tHead.rows[0];
         hr.cells[0].replaceChildren(el("span", "pg__corner", v.corner || ""));
-        for (let j = 0; j < nc; j++) { hr.cells[j + 1].textContent = cols[j] != null ? cols[j] : String(j); hr.cells[j + 1].className = j === hc ? "pg-hc" : ""; }
+        for (let j = 0; j < nc; j++) { const t = cols[j] != null ? cols[j] : String(j); if (hr.cells[j + 1].dataset.t !== t) { label(hr.cells[j + 1], t); hr.cells[j + 1].dataset.t = t; } hr.cells[j + 1].className = j === hc ? "pg-hc" : ""; }
         M.forEach((r, i) => {
             const tr = tbl.tBodies[0].rows[i];
             tr.className = i === hl ? "pg-hl" : "";
-            tr.cells[0].textContent = rows[i] != null ? rows[i] : String(i);
+            const rt = rows[i] != null ? rows[i] : String(i);
+            if (tr.cells[0].dataset.t !== rt) { label(tr.cells[0], rt); tr.cells[0].dataset.t = rt; }
             (isArr(r) ? r : [r]).forEach((x, j) => {
                 const td = tr.cells[j + 1];
                 const off = masked && mat(masked) && !masked[i][j];
@@ -518,7 +586,9 @@
         const tbl = grid(box, !!v.head, rs.length, nc);
         const hl = v.highlight != null ? evaluate(parse(v.highlight), env) : -1;
         const hc = v.highlightCol != null ? evaluate(parse(v.highlightCol), env) : -1;
-        if (v.head) { const hr = tbl.tHead.rows[0]; for (let j = 0; j <= nc; j++) { hr.cells[j].textContent = v.head[j] || ""; hr.cells[j].className = j === hc ? "pg-hc" : ""; } }
+        if (v.head) { const hr = tbl.tHead.rows[0]; for (let j = 0; j <= nc; j++) { const t = v.head[j] || ""; if (hr.cells[j].dataset.t !== t) { label(hr.cells[j], t); hr.cells[j].dataset.t = t; } hr.cells[j].className = j === hc ? "pg-hc" : ""; } }
+        // tones: an expression giving one word per cell (on, off, warn, muted, good), for tables of words rather than numbers
+        const tones = v.tones ? evaluate(parse(v.tones), env) : null;
         rs.forEach((r, i) => {
             const tr = tbl.tBodies[0].rows[i];
             tr.className = i === hl ? "pg-hl" : "";
@@ -527,7 +597,9 @@
                 const txt = typeof val === "number" ? fmtNum(val, v.digits) : show(val, v.digits);
                 const cell = tr.cells[j];
                 cell.textContent = txt;
-                if (j) cell.className = (txt === "·" || txt === "…" ? "pg-pend" : "") + (j === hc ? " pg-hc" : "");
+                const tone = tones && isArr(tones[i]) ? String(tones[i][j - 1] || "") : "";
+                if (j) cell.className = (txt === "·" || txt === "…" ? "pg-pend" : "") + (j === hc ? " pg-hc" : "") + (/^(on|off|warn|muted|good)$/.test(tone) ? " pg-t-" + tone : "") + (txt.length > 22 ? " pg-long" : "") + (/[A-Za-z]{3,}/.test(txt) && !/^[[\d-]/.test(txt) ? " pg-word" : "");
+                else cell.classList.toggle("pg-long", txt.length > 22);
             });
         });
     }
@@ -537,7 +609,7 @@
         let g = box.firstChild && box.firstChild.classList && box.firstChild.classList.contains("pg__cards") ? box.firstChild : null;
         if (!g || g.childElementCount !== items.length) {
             g = el("div", "pg__cards");
-            items.forEach(() => { const c = el("div", "pg__card"); c.append(el("p", "pg__card-t"), el("p", "pg__card-s"), el("p", "pg__card-w"), el("p", "pg__card-v")); g.append(c); });
+            items.forEach(() => { const c = el("div", "pg__card"); c.append(el("p", "pg__card-t"), el("p", "pg__card-s"), el("p", "pg__card-w"), el("p", "pg__card-v"), el("p", "pg__card-b")); g.append(c); });
             box.replaceChildren(g);
         }
         const txt = (e) => (e == null ? "" : show(evaluate(parse(e), env), v.digits));
@@ -550,6 +622,33 @@
             const val = txt(it.value);
             c.children[3].textContent = val;
             c.children[3].classList.toggle("pg-pend", val === "·" || val === "");
+            const body = it.body == null ? "" : txt(it.body);
+            if (c.children[4].dataset.t !== body) { c.children[4].dataset.t = body; c.children[4].replaceChildren(); richText(c.children[4], body, new Map()); }
+            c.classList.toggle("pg__card--text", !!body);
+        });
+    }
+    // A line of steps joined by arrows, e.g. sender → receiver → meaning: each item a label and an expression
+    function flowView(v, env, box) {
+        const items = v.items || [];
+        let row = box.firstChild && box.firstChild.classList && box.firstChild.classList.contains("pg__flow") ? box.firstChild : null;
+        if (!row || row.dataset.n !== String(items.length)) {
+            row = el("div", "pg__flow");
+            row.dataset.n = items.length;
+            items.forEach((it, i) => {
+                if (i) row.append(el("span", "pg__flow-ar", "→"));
+                const c = el("div", "pg__flow-i");
+                const l = el("p", "pg__flow-l"); label(l, it.label || "");
+                c.append(l, el("p", "pg__flow-v"));
+                row.append(c);
+            });
+            box.replaceChildren(row);
+        }
+        [...row.querySelectorAll(".pg__flow-i")].forEach((c, i) => {
+            const it = items[i];
+            c.className = "pg__flow-i pg-c-" + colorOf(it.color);
+            const val = it.value == null ? "" : show(evaluate(parse(it.value), env));
+            const vEl = c.lastChild;
+            if (vEl.dataset.t !== val) { vEl.dataset.t = val; vEl.replaceChildren(); richText(vEl, val, new Map()); }
         });
     }
     function barsView(v, env, box) {
@@ -586,7 +685,7 @@
         const ctl = el("div", "pg__ctl");
         let timer = 0, onStop = null;
         const stop = () => { if (timer) { clearInterval(timer); timer = 0; } if (onStop) onStop(); };
-        const updaters = [];
+        const updaters = [], ctlShow = [];
         for (const c of cfg.controls || []) {
             if (!c || !/^[A-Za-z_]\w*$/.test(c.id || "") || FN[c.id]) throw new Error("each control needs an id like 'w'");
             const box = el("div", "pg__c" + (c.type === "steps" ? " pg__c--steps" : ""));
@@ -662,6 +761,7 @@
                 sync();
                 updaters.push(sync);
             } else throw new Error("unknown control type '" + c.type + "'");
+            if (c.show) ctlShow.push({ box, e: parse(c.show) }); // a control that only matters in some states hides in the others
             ctl.append(box);
         }
         if (cfg.reset !== false && (cfg.controls || []).length) {
@@ -680,7 +780,9 @@
         });
         const views = el("div", "pg__views");
         const vs = (cfg.views || []).map((v) => {
-            const wrap = el("div", "pg__v" + (v.wide || v.type === "text" ? " pg__v--wide" : "") + (v.type === "text" ? " pg__v--text" : ""));
+            const wide = v.wide != null ? !!v.wide : v.type === "text" || v.type === "flow" || v.type === "cards";
+            const wrap = el("div", "pg__v" + (wide ? " pg__v--wide" : "") + (v.type === "text" ? " pg__v--text" : "") + (v.type === "flow" ? " pg__v--flow" : ""));
+            wrap.dataset.type = v.type;
             if (v.title) wrap.append(el("p", "pg__vt", String(v.title)));
             const body = el("div");
             wrap.append(body);
@@ -691,10 +793,11 @@
         const err = el("p", "pg__err");
         err.hidden = true;
         fig.append(err);
-        function draw() {
+        let draw = function () {
             const env = new Map(state);
             try {
                 for (const [k, e] of lets) env.set(k, evaluate(e, env));
+                ctlShow.forEach((c) => { c.box.hidden = !evaluate(c.e, env); });
                 for (const x of vs) {
                     const on = !x.show || evaluate(x.show, env);
                     x.wrap.hidden = !on;
@@ -705,6 +808,7 @@
                     else if (v.type === "table") tableView(v, env, x.body);
                     else if (v.type === "bars") barsView(v, env, x.body);
                     else if (v.type === "cards") cardsView(v, env, x.body);
+                    else if (v.type === "flow") flowView(v, env, x.body);
                     else if (v.type === "text") {
                         const p = el("div");
                         [].concat(v.text || []).forEach((line) => { const q = el("p", "pg__txt"); richText(q, line, env); p.append(q); });
@@ -716,9 +820,30 @@
                 err.textContent = "Playground error: " + e.message;
                 err.hidden = false;
             }
-        }
+        };
+        // A table that does not fit its column takes the whole row; if it still does not fit, its text gets smaller; only then it scrolls
+        let fitQ = 0;
+        const fit = () => {
+            fitQ = 0;
+            vs.forEach((x) => {
+                if (x.wrap.hidden || !/^(table|matrix)$/.test(x.v.type)) return;
+                const sc = x.body.querySelector(".pg__scroll");
+                if (!sc) return;
+                const want = x.v.wide;
+                x.wrap.classList.toggle("pg__v--wide", !!want);
+                x.wrap.classList.remove("pg-compact");
+                if (sc.scrollWidth > sc.clientWidth + 1 && !want) x.wrap.classList.add("pg__v--wide");
+                if (sc.scrollWidth > sc.clientWidth + 1) x.wrap.classList.add("pg-compact");
+                sc.classList.toggle("pg-more", sc.scrollWidth > sc.clientWidth + 1);
+            });
+        };
+        const fitSoon = () => { if (!fitQ) fitQ = requestAnimationFrame(fit); };
+        const draw0 = draw;
+        draw = () => { draw0(); fitSoon(); };
+        if (window.ResizeObserver) new ResizeObserver(fitSoon).observe(views);
         draw();
         pre.replaceWith(fig);
+        fitSoon();
         return fig;
     }
 

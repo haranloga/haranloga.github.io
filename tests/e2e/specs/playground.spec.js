@@ -105,3 +105,61 @@ test("maths: $...$ and $$...$$ are typeset in a math book, and \\$ stays a dolla
     await expect(page.locator('link[href="/katex.css"]')).toHaveCount(1);
     expect(errors).toEqual([]);
 });
+
+// New figure pieces: $maths$ in text (typeset in the browser), guide lines, a flow strip, word tones, a control that
+// only shows when it applies, and tables that fit their box instead of spilling out of it
+test("playground: maths in text, guides, flow, tones, a conditional control, and tables that fit", async ({ page }) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-notebook/");
+    const pg = page.locator("[data-locked-content] figure.pg");
+    await pg.scrollIntoViewIfNeeded();
+    await expect(pg.locator(".pg__hint .katex")).toHaveCount(2); // t = ... and h, as formulas
+    await expect(page.locator('link[href="/katex.css"]')).toHaveCount(1);
+    await expect(pg.locator(".pg-guide")).toHaveCount(1);
+    await expect(pg.locator(".pg__flow-i")).toHaveCount(3);
+    await expect(pg.locator(".pg__flow-i").nth(1)).toContainText("memory");
+    await expect(pg.locator(".pg__tbl td.pg-t-on")).toHaveCount(1);
+    const kind = pg.getByRole("group", { name: "Disk kind" });
+    await expect(kind).toBeHidden(); // only for the disk
+    await pg.getByRole("button", { name: "disk" }).click();
+    await expect(kind).toBeVisible();
+    await expect(pg.locator(".pg__flow-i").nth(1)).toContainText("disk");
+    await pg.getByRole("button", { name: "Reset" }).click();
+    await expect(kind).toBeHidden();
+    // nothing in the figure is wider than the figure
+    const over = await pg.evaluate((f) => [...f.querySelectorAll(".pg__v")].filter((v) => !v.hidden && v.scrollWidth > v.clientWidth + 1).length);
+    expect(over).toBe(0);
+    expect(errors).toEqual([]);
+});
+
+// AI notes and answers: $...$, \(...\), $$...$$ and \[...\] become formulas; prices, \$ and code stay as written;
+// a selection over a formula gives its LaTeX, not the letters it is drawn with
+test("maths in AI notes: typeset, prices and code untouched, selections give LaTeX", async ({ page }) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-notebook/");
+    const host = await page.evaluateHandle(() => {
+        const h = document.createElement("div");
+        h.id = "md-test";
+        document.querySelector("[data-locked-content]").append(h);
+        window.__mdRender(h, "It costs $5 and $10, or \\$3. The score is $q \\cdot k$ and \\(W_Q W_K^\\top\\).\n\n$$\nz_i = \\sum_j A_{ij} v_j\n$$\n\nIn code: `echo $HOME $x$`\n\nBad: $\\frac{$ stays.");
+        return h;
+    });
+    const box = page.locator("#md-test");
+    await expect(box.locator(".md-math--ok")).toHaveCount(3);
+    await expect(box.locator(".md-math--d .katex-display")).toHaveCount(1);
+    await expect(box).toContainText("It costs $5 and $10, or $3.");
+    await expect(box.locator("code")).toHaveText("echo $HOME $x$");
+    await expect(box.locator(".md-math--raw")).toHaveCount(1); // not valid LaTeX: kept as written
+    const picked = await page.evaluate(() => {
+        const m = document.querySelector("#md-test .md-math--ok .katex-html");
+        const r = document.createRange();
+        r.selectNodeContents(m); // part of a formula
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        return window.__math.selText(sel);
+    });
+    expect(picked).toBe("$q \\cdot k$");
+    await host.dispose();
+    expect(errors).toEqual([]);
+});

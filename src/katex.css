@@ -1,2 +1,7 @@
 /* Maths styling: components.js loads this only on pages that render KaTeX */
 <%= render("./_css/katex.min.css") %>
+
+/* A wide formula scrolls on its own instead of widening the page (phones) */
+.katex-display { overflow-x: auto; overflow-y: hidden; max-width: 100%; padding: 0.15rem 0; }
+.katex-display > .katex { white-space: nowrap; }
+.katex { font-size: 1.12em; }

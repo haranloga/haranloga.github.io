@@ -4554,6 +4554,12 @@ mark.hl.hl--ai, [data-theme="dark"] mark.hl.hl--ai { padding: 0; border: 0; back
 .hl-ai blockquote, .ai-out .ai-k-q { padding-left: 0.7rem; border-left: 3px solid var(--border-strong); color: var(--fg-muted); font-style: normal; }
 .md-h, .ai-out .ai-k-h { font-weight: 700; }
 .hl-ai code, .ai-out code { padding: 0.05em 0.3em; border-radius: var(--radius-xs); background: color-mix(in oklab, var(--fg) 8%, transparent); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.88em; }
+/* Maths in AI notes and answers: the LaTeX shows as text until KaTeX typesets it (components.js, window.__math) */
+.md-math { font-family: var(--font-mono); font-size: 0.92em; color: var(--fg-muted); overflow-wrap: anywhere; }
+.md-math--ok { font-family: inherit; font-size: 1em; color: inherit; overflow-wrap: normal; }
+.md-math--d { display: block; text-align: center; margin: 0.45rem 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.md-math--d.md-math--ok .katex-display { margin: 0; }
+.md-math--raw { white-space: pre-wrap; }
 .md-tw { max-width: 100%; overflow-x: auto; margin: 0.4rem 0; }
 .md-tw table { width: auto; min-width: 60%; border-collapse: collapse; font-size: 0.88em; line-height: 1.4; }
 .md-tw th, .md-tw td { padding: 0.3rem 0.55rem; border: 1px solid var(--border); text-align: left; vertical-align: top; }

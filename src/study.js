@@ -8642,8 +8642,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 return;
             }
             if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 5) return;
-            // a sheet of fixed shape takes writing only on itself (writing that began beside it was drawn over the notes)
-            if (unitW && !sel.size) { const r = box.getBoundingClientRect(); if (!r.width || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { e.preventDefault(); return; } }
+            // a sheet of fixed shape takes writing only on itself (writing that began beside it was drawn over the notes);
+            // Select and the snip may start beside it, to circle what is near its edge
+            if (unitW && !sel.size && !leveling && !/^(lasso|snip)$/.test(toolNow(e))) { const r = box.getBoundingClientRect(); if (!r.width || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { e.preventDefault(); return; } }
             e.preventDefault();
             stopFling();
             if (e.pointerType === "pen") penAt = Date.now();

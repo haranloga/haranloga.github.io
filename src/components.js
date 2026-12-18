@@ -626,6 +626,13 @@ function playgrounds(scope) {
 
 function enhanceProse(scope) {
     playgrounds(scope);
+    // Maths in pages unlocked after load (notebooks and books with math: true)
+    if (scope !== document && scope.querySelector(".katex") && !document.querySelector('link[href="/katex.css"]')) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = "/katex.css";
+        document.head.appendChild(link);
+    }
     codeColor.colorBlocks(scope);
     if (/^\/locked\//.test(location.pathname)) glossary.mark(scope);
     // Copy buttons on code blocks

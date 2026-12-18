@@ -70,3 +70,38 @@ test("playground: the expression language is safe and exact", async ({ page }) =
     expect(r.idx).toContain("outside");
     expect(errors).toEqual([]);
 });
+
+// The step player is content, not decoration: Play steps one at a time even with reduced motion on
+test("playground: Play steps through, also with reduced motion; Back and Next move one step", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await unlock(page, "/locked/test-notebook/");
+    const pg = page.locator("figure.pg");
+    await pg.scrollIntoViewIfNeeded();
+    const step = pg.locator(".pg__stepno");
+    await expect(step).toHaveText("Step 1 of 3");
+    await pg.getByRole("button", { name: "Next ▶" }).click();
+    await expect(step).toHaveText("Step 2 of 3");
+    await pg.getByRole("button", { name: "◀ Back" }).click();
+    await expect(step).toHaveText("Step 1 of 3");
+    await pg.getByRole("button", { name: /Play/ }).click();
+    await expect(pg.getByRole("button", { name: /Pause/ })).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(step).toHaveText("Step 1 of 3"); // not jumped to the end
+    await expect(step).toHaveText("Step 2 of 3", { timeout: 4000 });
+    await expect(step).toHaveText("Step 3 of 3", { timeout: 4000 });
+    await expect(pg.getByRole("button", { name: /Replay/ })).toBeVisible();
+    expect(errors).toEqual([]);
+});
+
+// A book with "math: true" gets typeset maths (KaTeX at lock time) and its stylesheet after unlocking
+test("maths: $...$ and $$...$$ are typeset in a math book, and \\$ stays a dollar", async ({ page }) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/test-book/03-chapter-3/");
+    const body = page.locator("[data-locked-content]");
+    await expect(body.locator(".katex-display")).toHaveCount(1);
+    await expect(body.locator(".katex")).toHaveCount(4); // three inline, one display
+    await expect(body).toContainText("costs $0 on a LAN");
+    await expect(page.locator('link[href="/katex.css"]')).toHaveCount(1);
+    expect(errors).toEqual([]);
+});

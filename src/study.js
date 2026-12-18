@@ -12837,6 +12837,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const gv = (assets.find((a) => /^\/components\.js\?v=/.test(a)) || "").split("?v=")[1];
         assets.push("/glossary.json" + (gv ? "?v=" + gv : "")); // the same address glossary.load asks for
         assets.push("/playground.js" + (gv ? "?v=" + gv : "")); // interactive figures in notes, the address enhanceProse loads
+        assets.push("/katex.css"); // maths in notebooks and books with math: true
         if (location.pathname === "/locked/" || key === "library") assets.push("/calendar.js" + (gv ? "?v=" + gv : "")); // the calendar, opened inside the library
         // The whole library: the question bank, the Speaking Lab and the code editor work offline too
         if (key === "library") ["/qbank.js", "/speaking.js", "/vendor/meganotes/speaking-lab.js", "/vendor/meganotes/lang-lab.js"].forEach((a) => assets.push(a + (gv ? "?v=" + gv : "")));

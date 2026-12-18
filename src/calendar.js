@@ -113,7 +113,7 @@
         sec.className = "cal";
         sec.setAttribute("aria-label", "Calendar");
         sec.innerHTML = `<div class="cal-bar">
-<div class="cal-bar__top"><button type="button" class="cal-ib cal-back" data-a="close" aria-label="Back to the library" title="Back to the library">${I.back}</button><button type="button" class="cal-title" data-a="jump" title="Go to a date"><span class="cal-title__t"></span><span class="cal-title__c" aria-hidden="true">&#9662;</span></button><input class="cal-jump" type="date" tabindex="-1" aria-hidden="true"><div class="cal-tools"><button type="button" class="cal-btn2 cal-rvbtn" data-a="review" hidden></button><button type="button" class="cal-ib cal-fold" data-a="folders" aria-label="Folders" title="Folders">${I.folder}</button><button type="button" class="cal-ib" data-a="search" aria-label="Search the calendar" title="Search the calendar">${I.find}</button><button type="button" class="cal-ib cal-qbtn" data-a="quick" aria-label="Quick add (N)" title="Quick add (N)">${I.plus}</button><button type="button" class="cal-ib cal-ulbtn" data-a="ul" aria-pressed="false" aria-label="Up next beside the calendar" title="Up next beside the calendar">${I.side}</button><button type="button" class="cal-ib" data-a="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">${I.more}</button><div class="cal-menu" role="menu" hidden><button type="button" role="menuitem" data-a="add">New study block</button><button type="button" role="menuitem" data-a="quick">Quick add</button><button type="button" role="menuitem" data-a="agenda">Up next</button><button type="button" role="menuitem" data-a="wx">Weather</button><button type="button" role="menuitem" data-a="folders">Folders</button><button type="button" role="menuitem" data-a="pick">Go to a date</button><button type="button" role="menuitem" data-a="age">Age counter</button><button type="button" role="menuitem" data-a="png">Save as picture</button><button type="button" role="menuitem" data-a="pdf">Save as PDF</button><button type="button" role="menuitem" data-a="erase">Erase all drawing here</button></div></div></div>
+<div class="cal-bar__top"><button type="button" class="cal-ib cal-back" data-a="close" aria-label="Back to the library" title="Back to the library">${I.back}</button><button type="button" class="cal-title" data-a="jump" title="Go to a date"><span class="cal-title__t"></span><span class="cal-title__c" aria-hidden="true">&#9662;</span></button><input class="cal-jump" type="date" tabindex="-1" aria-hidden="true"><div class="cal-tools"><button type="button" class="cal-btn2 cal-rvbtn" data-a="review" hidden></button><button type="button" class="cal-ib cal-fold" data-a="folders" aria-label="Folders" title="Folders">${I.folder}</button><button type="button" class="cal-ib cal-fsbtn" data-a="fs" aria-label="Full screen plan (F)" title="Full screen plan, notes and pages (F)" hidden>${TL_EXPAND}</button><button type="button" class="cal-ib" data-a="search" aria-label="Search the calendar" title="Search the calendar">${I.find}</button><button type="button" class="cal-ib cal-qbtn" data-a="quick" aria-label="Quick add (N)" title="Quick add (N)">${I.plus}</button><button type="button" class="cal-ib cal-ulbtn" data-a="ul" aria-pressed="false" aria-label="Up next beside the calendar" title="Up next beside the calendar">${I.side}</button><button type="button" class="cal-ib" data-a="menu" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">${I.more}</button><div class="cal-menu" role="menu" hidden><button type="button" role="menuitem" data-a="add">New study block</button><button type="button" role="menuitem" data-a="quick">Quick add</button><button type="button" role="menuitem" data-a="agenda">Up next</button><button type="button" role="menuitem" data-a="wx">Weather</button><button type="button" role="menuitem" data-a="folders">Folders</button><button type="button" role="menuitem" data-a="pick">Go to a date</button><button type="button" role="menuitem" data-a="age">Age counter</button><button type="button" role="menuitem" data-a="png">Save as picture</button><button type="button" role="menuitem" data-a="pdf">Save as PDF</button><button type="button" role="menuitem" data-a="erase">Erase all drawing here</button></div></div></div>
 <div class="cal-bar__row"><div class="cal-seg" role="tablist" aria-label="View">${VIEWS.map(([v, n]) => `<button type="button" role="tab" data-v="${v}" aria-selected="false">${n}</button>`).join("")}</div><div class="cal-nav"><button type="button" class="cal-ib" data-a="prev" aria-label="Previous">${I.prev}</button><button type="button" class="cal-today" data-a="today">Today</button><button type="button" class="cal-ib" data-a="next" aria-label="Next">${I.next}</button></div></div>
 <div class="cal-chips"></div>
 </div><div class="cal-body"></div>`;
@@ -126,6 +126,7 @@
         const held = window.__pagePen;
         if (held) held.api.cleanup();
         S = { sec, host, held, from: null, body: sec.querySelector(".cal-body"), v: want.v, d: want.d, ink: null, penOn: false, docs: new Map(), acts: new Map(), prac: new Map(), drawn: new Set(), study: {}, day: ymd(today()), seq: 0, saveT: 0, offs: [], dirty: new Set(), per: null, notes: null, me: null, fv: null, fvUi: {}, hst: history.state && typeof history.state === "object" && !history.state.__lg ? Object.assign({}, history.state) : null };
+        if (S.v === "d") S.fsWant = fsPref();
         sec.addEventListener("click", onClick);
         sec.addEventListener("input", onInput);
         sec.addEventListener("change", onChange);
@@ -271,7 +272,7 @@
         const changed = !!ofv || v !== S.v || keyOf(v, d) !== keyOf(S.v, S.d);
         const ov = S.v, ok = keyOf(S.v, S.d), od = S.d;
         if (changed) saveNow(S);
-        if (v !== S.v || ofv) S.toTop = true; // another view opens at its top (the day's weather card and tags), not where the last one was scrolled to
+        if (v !== S.v || ofv) { S.toTop = true; S.tlFull = false; S.fsPages = false; S.fsNotes = false; S.fsWant = v === "d" ? fsPref() : null; } // another view opens at its top (the day's weather card and tags), not where the last one was scrolled to
         S.follow = false; // you moved: midnight no longer moves the view for you
         S.v = v; S.d = d; S.fv = null;
         if (v !== "r") lsSet("cal-view", v); // #cal alone opens the last calendar view, never the review
@@ -537,6 +538,10 @@
     function onKey(e) {
         if (!S || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === "Escape" && pgMenu(false)) { e.preventDefault(); return; }
+        if (e.key === "Escape" && S.fsNotes && S.v === "d" && !document.querySelector(".cal-dlg")) { e.preventDefault(); fsNotes(false); return; }
+        if (e.key === "Escape" && S.fsPages && S.v === "d" && !document.querySelector(".cal-dlg")) { e.preventDefault(); fsPages(false); return; }
+        if (e.key === "Escape" && S.tlFull && S.v === "d" && !document.querySelector(".cal-dlg")) { e.preventDefault(); tlFull(false); return; }
+        if (e.key === "Escape" && S.body.querySelector(".cal-pnote.is-full") && !document.querySelector(".cal-dlg")) { e.preventDefault(); pnFull(false); return; }
         const a = document.activeElement, typing = !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
         const busy = penOn() || document.querySelector(".kb-help, .pal, .fc, .cal-dlg, .ai-card:not([hidden])");
         // in Folders, Esc closes an open form (even while typing in it), then goes up a level
@@ -549,6 +554,7 @@
         if (S.fv) { if (/^[dwmy]$/i.test(k)) { e.preventDefault(); go(k.toLowerCase(), S.d, "push"); } return; }
         if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); step(k === "ArrowLeft" ? -1 : 1); }
         else if (k === "t" || k === "T") { e.preventDefault(); go(S.v, today(), "replace"); }
+        else if ((k === "f" || k === "F") && S.v === "d") { e.preventDefault(); if (S.fsPages) fsPages(false); else tlFull(!S.tlFull); }
         else if (/^[dwmy]$/i.test(k)) { e.preventDefault(); go(k.toLowerCase(), S.d, "push"); }
     }
 
@@ -722,6 +728,9 @@
             if (S.ink && was) S.ink.setOn(true);
         }
         S.penOn = false;
+        { const fb = sec.querySelector(".cal-fsbtn"); if (fb) fb.hidden = v !== "d" || !!S.fv; }
+        fsApply();
+        fsRestore();
         keepCounts();
         warmNext();
     }
@@ -1119,7 +1128,19 @@
     function pnoteHtml() {
         const pk = perKey(), r = perRec(pk), v = S.v, d = S.d;
         const what = v === "y" ? String(d.getFullYear()) : v === "m" ? MONTH[d.getMonth()] + " " + d.getFullYear() : "the week of " + fmt(monday(d), { day: "numeric", month: "short" });
-        return `<div class="cal-blk cal-note cal-pnote"><label class="cal-h" for="cal-tx">Notes for ${esc(what)}</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx cal-ptx" data-pk="${esc(pk)}" rows="3" placeholder="Goals, plans or anything for ${esc(what)}. Type, or write with the S Pen in this box. You can also draw on the ${v === "y" ? "year" : v === "m" ? "month" : "week"} above with the Pen." spellcheck="true"${S.perBad ? " readonly" : ""}>${esc(r.tx || "")}</textarea></div>${hxBarHtml(false)}<div class="cal-note__row"><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status">${S.perBad ? "Saved under another password: read only" : ""}</span></div></div>`;
+        return `<div class="cal-blk cal-note cal-pnote"><label class="cal-h" for="cal-tx">Notes for ${esc(what)}</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx cal-ptx" data-pk="${esc(pk)}" rows="3" placeholder="Goals, plans or anything for ${esc(what)}. Type, or write with the S Pen in this box. You can also draw on the ${v === "y" ? "year" : v === "m" ? "month" : "week"} above with the Pen." spellcheck="true"${S.perBad ? " readonly" : ""}>${esc(r.tx || "")}</textarea></div>${hxBarHtml(false)}<div class="cal-note__row"><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><button type="button" class="cal-btn2 cal-pfull" data-a="pfull" aria-pressed="false">${TL_EXPAND}<span>Full screen</span></button><span class="cal-saved" role="status">${S.perBad ? "Saved under another password: read only" : ""}</span></div></div>`;
+    }
+    // The notes of the week, month or year full screen (Esc or the button closes it): the same box, so typing, the S Pen's
+    // writing, highlights and saving work as they do in the page
+    function pnFull(on) {
+        const n = S && S.body.querySelector(".cal-pnote");
+        if (!n) return;
+        n.classList.toggle("is-full", !!on);
+        const b = n.querySelector('[data-a="pfull"]');
+        if (b) { b.setAttribute("aria-pressed", String(!!on)); b.innerHTML = (on ? TL_SHRINK : TL_EXPAND) + `<span>${on ? "Close full screen" : "Full screen"}</span>`; }
+        const ta = n.querySelector(".cal-tx");
+        if (ta && on) ta.focus({ preventScroll: true });
+        else if (b) b.focus({ preventScroll: true });
     }
     function dayHtml() {
         const d = S.d, k = ymd(d), r = rec(k), bg = r.bg || "lines", hg = r.hg || 2;
@@ -1132,7 +1153,7 @@
 <input class="cal-lb" data-k="${k}" type="text" maxlength="80" placeholder="${r.tg === "exam" ? "Which exam? (for the countdown)" : "Label (optional)"}" aria-label="Label for this day" value="${esc(r.lb || "")}"${r.tg || r.lb ? "" : " hidden"}></div>
 <div class="cal-blk cal-tl"></div>
 <div class="cal-blk cal-todo"></div>
-<div class="cal-blk cal-note"><label class="cal-h" for="cal-tx">Notes</label><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx" data-k="${k}" rows="5" placeholder="Type, speak with Voice note, or write with the S Pen in this box. Select words to highlight them." spellcheck="true">${esc(r.tx || "")}</textarea></div>${hxBarHtml(true)}<div class="cal-note__row"><button type="button" class="cal-btn2 cal-vc__rec" data-vc="rec" aria-pressed="${VC && VC.k === k ? "true" : "false"}">${I.mic}<span>Voice note</span></button><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status"></span></div><div class="cal-vc" data-k="${k}"></div></div>
+<div class="cal-blk cal-note"><label class="cal-h" for="cal-tx">Notes</label><button type="button" class="cal-ib cal-note__x" data-a="fs-notes" aria-label="Close the notes" title="Close the notes (Esc)" hidden>&times;</button><div class="cal-txw"><div class="cal-txb" aria-hidden="true"></div><textarea id="cal-tx" class="cal-tx" data-k="${k}" rows="5" placeholder="Type, speak with Voice note, or write with the S Pen in this box. Select words to highlight them." spellcheck="true">${esc(r.tx || "")}</textarea></div>${hxBarHtml(true)}<div class="cal-note__row"><button type="button" class="cal-btn2 cal-vc__rec" data-vc="rec" aria-pressed="${VC && VC.k === k ? "true" : "false"}">${I.mic}<span>Voice note</span></button><button type="button" class="cal-btn2" data-a="read">${I.text}Turn my writing into text</button><span class="cal-saved" role="status"></span></div><div class="cal-vc" data-k="${k}"></div></div>
 <div class="cal-blk cal-log"></div>
 <div class="cal-blk cal-paperset"><span class="cal-h">Paper</span><div class="cal-segs">${BGS.map(([b, n]) => `<button type="button" data-bg="${b}" aria-pressed="${bg === b}">${n}</button>`).join("")}</div><div class="cal-segs"><button type="button" data-a="taller">Add space</button><button type="button" data-a="shorter"${hg > 1 ? "" : " disabled"}>Less space</button></div></div>
 </div>
@@ -1267,6 +1288,12 @@
             if (S.ink) S.ink.layout();
         }
         else if (a === "read") readWriting();
+        else if (a === "fs") { if (S.fsPages) fsPages(false); tlFull(true); }
+        else if (a === "fs-notes") fsNotes(!S.fsNotes);
+        else if (a === "fs-pages") fsPages(true);
+        else if (a === "fs-plan") { fsPages(false); tlFull(true); }
+        else if (a === "fs-close") { S.fsNotes = false; fsPages(false); tlFull(false); }
+        else if (a === "pfull") { const n = S.body.querySelector(".cal-pnote"); pnFull(!(n && n.classList.contains("is-full"))); }
     }
     function menu(on) {
         if (!S) return;
@@ -1579,7 +1606,8 @@
         for (let i = 0; i <= 24; i++) hrs += `<div class="cal-tl__hr" style="top:${i * TL_HH}px"><span>${i < 24 ? esc(new Date(2000, 0, 1, i).toLocaleTimeString([], { hour: "numeric" })) : ""}</span>${i < 24 && wh[i] ? `<em class="cal-tl__wx" title="${esc(wxc(wh[i].wc, !wh[i].day).n + ", " + tmp(wh[i].tc) + (wh[i].pp >= 20 ? ", " + wh[i].pp + "% rain" : ""))}">${wxc(wh[i].wc, !wh[i].day).i}${esc(tmp(wh[i].tc))}</em>` : ""}</div>`;
         hrs += wxTlSun(k);
         box.dataset.k = k;
-        box.innerHTML = `<div class="cal-tl__h"><span class="cal-h">Plan</span><span class="cal-tl__sum">${esc(sum)}</span><button type="button" class="cal-tl__pen" data-tl="pen" aria-pressed="${penOn()}" title="Write on the plan with the pen">${I.pen}<span>Write</span></button><button type="button" class="cal-tl__add" data-tl="add" aria-label="Add a study block">+ Block</button></div>${pc >= 0 ? `<div class="cal-tl__bar" role="img" aria-label="${pc}% of the planned time studied"><i style="width:${pc}%"></i></div>` : ""}<div class="cal-tl__sc"><div class="cal-tl__g" role="group" aria-label="Study plan for the hours of this day" style="height:${24 * TL_HH}px">${hrs}<div class="cal-tl__lane">${l.map((b) => bkHtml(b, cols.get(b.id))).join("")}${pl.map((x) => prHtml(x, cols.get(x.id))).join("")}</div>${isToday ? '<div class="cal-tl__now" aria-hidden="true"></div>' : ""}<svg class="cal-tl__ink" aria-hidden="true"></svg></div></div><p class="cal-muted cal-small cal-tl__penhint">Write on the hours with the pen. The writing stays with this day. ${coarse ? "A finger scrolls the hours." : "The wheel scrolls the hours."}</p>${l.length || pl.length ? "" : `<p class="cal-muted cal-small cal-tl__hint">${coarse ? "Hold a finger on an hour and drag down to plan a block." : "Click an hour, or drag down the hours, to plan a block."}</p>`}`;
+        box.classList.toggle("is-full", !!S.tlFull);
+        box.innerHTML = `<div class="cal-tl__h"><span class="cal-h">Plan</span><span class="cal-tl__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><span class="cal-tl__sum">${esc(sum)}</span><button type="button" class="cal-tl__pen" data-tl="pen" aria-pressed="${penOn()}" title="Write on the plan with the pen">${I.pen}<span>Write</span></button><button type="button" class="cal-tl__add" data-tl="add" aria-label="Add a study block">+ Block</button><button type="button" class="cal-tl__full" data-tl="full" aria-pressed="${!!S.tlFull}" aria-label="${S.tlFull ? "Close full screen" : "Show the whole day full screen"}" title="${S.tlFull ? "Close full screen (Esc)" : "Full screen"}">${S.tlFull ? TL_SHRINK : TL_EXPAND}</button></div>${S.tlFull ? `<div class="cal-tl__fs" role="group" aria-label="Also in full screen"><button type="button" class="cal-btn2" data-tl-a="pages">Pages</button></div>` : ""}${pc >= 0 ? `<div class="cal-tl__bar" role="img" aria-label="${pc}% of the planned time studied"><i style="width:${pc}%"></i></div>` : ""}<div class="cal-tl__sc"><div class="cal-tl__g" role="group" aria-label="Study plan for the hours of this day" style="height:${24 * TL_HH}px">${hrs}<div class="cal-tl__lane">${l.map((b) => bkHtml(b, cols.get(b.id))).join("")}${pl.map((x) => prHtml(x, cols.get(x.id))).join("")}</div>${isToday ? '<div class="cal-tl__now" aria-hidden="true"></div>' : ""}<svg class="cal-tl__ink" aria-hidden="true"></svg></div></div><p class="cal-muted cal-small cal-tl__penhint">Write on the hours with the pen. The writing stays with this day. ${coarse ? "A finger scrolls the hours." : "The wheel scrolls the hours."}</p>${l.length || pl.length ? "" : `<p class="cal-muted cal-small cal-tl__hint">${coarse ? "Hold a finger on an hour and drag down to plan a block." : "Click an hour, or drag down the hours, to plan a block."}</p>`}`;
         const sc2 = box.querySelector(".cal-tl__sc");
         tlNow();
         const first = l.concat(pl).sort((a, b) => a.s - b.s)[0];
@@ -1591,6 +1619,87 @@
         if (window.ResizeObserver) { let w0 = 0; pst.ro = new ResizeObserver((en) => { const w = Math.round(en[0].contentRect.width); if (w && w !== w0) { w0 = w; ppRender(); } }); pst.ro.observe(box.querySelector(".cal-tl__g")); }
         ppRender();
         box.querySelector('[data-tl="pen"]').addEventListener("click", () => { if (!S || !S.ink) return; S.ink.setOn(!S.ink.isOn()); ppPenSync(); });
+        box.querySelector('[data-tl="full"]').addEventListener("click", () => tlFull(!S.tlFull));
+        box.querySelectorAll("[data-tl-a]").forEach((b) => b.addEventListener("click", () => fsPages(true)));
+    }
+    // The plan full screen: the same hours and writing over the whole window (the bottom bar and the pen's bar stay), as wide
+    // as the plan was, so writing stays on the hour it was written on. Esc or the button closes it.
+    const TL_EXPAND = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+    const TL_SHRINK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
+    function tlFull(on, quiet) {
+        const box = S && S.v === "d" && S.sec.querySelector(".cal-tl");
+        if (!box) return;
+        if (on && !box.classList.contains("is-full")) { const w = Math.round(box.getBoundingClientRect().width); if (w > 200) box.style.setProperty("--tlw", w + "px"); }
+        S.tlFull = !!on;
+        if (!on && !S.fsPages) S.fsNotes = false;
+        tlDraw();
+        fsApply();
+        if (!quiet) fsPrefSet(on ? "plan" : S.fsPages ? "pages" : "");
+        // the day's notes open beside the plan on a wide screen, unless they were closed there before
+        if (on && !S.fsNotes && (quiet ? fsPref().n : fsPref().n !== false && window.innerWidth >= 1000)) fsNotes(true, true);
+        const b = box.querySelector('[data-tl="full"]');
+        if (b && !on) b.focus({ preventScroll: true });
+    }
+    // In full screen the day's Notes slide in from the right (beside the plan on a wide screen, over it on a narrow one), and
+    // the day's pages open on their own, the rest of the day put away: the same boxes as in the day page, so typing, the
+    // S Pen, saving and sync work as they do there. Esc closes the notes first, then the pages, then the plan.
+    function fsNotes(on, auto) {
+        if (!S || S.v !== "d") return;
+        S.fsNotes = !!on && !!(S.tlFull || S.fsPages);
+        fsApply();
+        if (!auto) fsPrefSet(null, S.fsNotes);
+        const n = S.body.querySelector(".cal-note"), ta = n && n.querySelector(".cal-tx");
+        if (auto) return; // opened by itself: no keyboard popping up
+        if (S.fsNotes && ta) ta.focus({ preventScroll: true });
+        else { const b = S.sec.querySelector(".cal-nhandle"); if (b) b.focus({ preventScroll: true }); }
+    }
+    // Full screen is remembered: the day opens the way it was left (from the Today tab too), until it is closed
+    const FS_KEY = "cal-fs";
+    function fsPref() { try { const o = JSON.parse(localStorage.getItem(FS_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
+    function fsPrefSet(m, n) {
+        const o = fsPref();
+        if (m !== null && m !== undefined) o.m = m;
+        if (n !== undefined) o.n = !!n;
+        try { localStorage.setItem(FS_KEY, JSON.stringify({ m: ["plan", "pages"].includes(o.m) ? o.m : "", n: o.n })); } catch (e) { /* private mode */ }
+    }
+    function fsRestore() {
+        const w = S && S.fsWant;
+        S.fsWant = null;
+        if (!w || S.v !== "d" || S.fv || S.tlFull || S.fsPages) return;
+        if (w.m === "plan") tlFull(true, true);
+        else if (w.m === "pages") { fsPages(true, true); if (w.n) fsNotes(true, true); }
+    }
+    function fsPages(on, quiet) {
+        if (!S || S.v !== "d") return;
+        if (!!on === !!S.fsPages) return;
+        S.fsPages = !!on;
+        if (!quiet) fsPrefSet(on ? "pages" : "");
+        if (on) { S.tlFull = false; tlDraw(); }
+        else S.fsNotes = false;
+        fsApply();
+        if (on) { const f = S.body.querySelector(".cal-frame--paper"); if (f) window.scrollTo({ top: Math.max(0, f.getBoundingClientRect().top + window.scrollY - 61 - fsBarH() - 8), behavior: "instant" }); }
+        if (S.ink) S.ink.layout();
+    }
+    const fsBarH = () => { const b = S && S.sec.querySelector(".cal-fspg"); return b ? b.getBoundingClientRect().height : 0; };
+    // the classes and the pages' bar as the full screen state says (after a new day is drawn too)
+    function fsApply() {
+        if (!S) return;
+        const d = S.v === "d" && !S.fv;
+        if (!d) { S.tlFull = false; S.fsPages = false; S.fsNotes = false; }
+        const n = S.body.querySelector(".cal-note");
+        if (n) n.classList.toggle("is-panel", !!S.fsNotes);
+        S.sec.classList.toggle("is-fspg", !!S.fsPages);
+        let bar = S.sec.querySelector(".cal-fspg");
+        if (S.fsPages) {
+            if (!bar) { bar = document.createElement("div"); bar.className = "cal-fspg"; bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Full screen"); S.body.before(bar); }
+            bar.innerHTML = `<span class="cal-fspg__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><button type="button" class="cal-btn2" data-a="fs-plan">Plan</button><button type="button" class="cal-btn2" aria-pressed="true" disabled>Pages</button><button type="button" class="cal-tl__full" data-a="fs-close" aria-label="Close full screen (Esc)" title="Close full screen (Esc)">${TL_SHRINK}</button>`;
+        } else if (bar) bar.remove();
+        let hd = S.sec.querySelector(".cal-nhandle");
+        if ((S.tlFull || S.fsPages) && !S.fsNotes) {
+            if (!hd) { hd = document.createElement("button"); hd.type = "button"; hd.className = "cal-nhandle"; hd.dataset.a = "fs-notes"; hd.setAttribute("aria-label", "Open the day's notes"); hd.title = "The day's notes"; hd.textContent = "Notes"; S.sec.append(hd); }
+        } else if (hd) hd.remove();
+        const x = n && n.querySelector(".cal-note__x");
+        if (x) x.hidden = !S.fsNotes;
     }
     // the Write button says whether the pen is on, however it was turned on or off
     function ppPenSync() { const b = S && S.sec.querySelector('[data-tl="pen"]'); if (b) b.setAttribute("aria-pressed", String(penOn())); }

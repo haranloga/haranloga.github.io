@@ -126,6 +126,7 @@
         const held = window.__pagePen;
         if (held) held.api.cleanup();
         S = { sec, host, held, from: null, body: sec.querySelector(".cal-body"), v: want.v, d: want.d, ink: null, penOn: false, docs: new Map(), acts: new Map(), prac: new Map(), drawn: new Set(), study: {}, day: ymd(today()), seq: 0, saveT: 0, offs: [], dirty: new Set(), per: null, notes: null, me: null, fv: null, fvUi: {}, hst: history.state && typeof history.state === "object" && !history.state.__lg ? Object.assign({}, history.state) : null };
+        if (S.v === "d") S.fsWant = fsPref();
         sec.addEventListener("click", onClick);
         sec.addEventListener("input", onInput);
         sec.addEventListener("change", onChange);
@@ -271,7 +272,7 @@
         const changed = !!ofv || v !== S.v || keyOf(v, d) !== keyOf(S.v, S.d);
         const ov = S.v, ok = keyOf(S.v, S.d), od = S.d;
         if (changed) saveNow(S);
-        if (v !== S.v || ofv) { S.toTop = true; S.tlFull = false; S.fsPages = false; S.fsNotes = false; } // another view opens at its top (the day's weather card and tags), not where the last one was scrolled to
+        if (v !== S.v || ofv) { S.toTop = true; S.tlFull = false; S.fsPages = false; S.fsNotes = false; S.fsWant = v === "d" ? fsPref() : null; } // another view opens at its top (the day's weather card and tags), not where the last one was scrolled to
         S.follow = false; // you moved: midnight no longer moves the view for you
         S.v = v; S.d = d; S.fv = null;
         if (v !== "r") lsSet("cal-view", v); // #cal alone opens the last calendar view, never the review
@@ -729,6 +730,7 @@
         S.penOn = false;
         { const fb = sec.querySelector(".cal-fsbtn"); if (fb) fb.hidden = v !== "d" || !!S.fv; }
         fsApply();
+        fsRestore();
         keepCounts();
         warmNext();
     }
@@ -1290,7 +1292,7 @@
         else if (a === "fs-notes") fsNotes(!S.fsNotes);
         else if (a === "fs-pages") fsPages(true);
         else if (a === "fs-plan") { fsPages(false); tlFull(true); }
-        else if (a === "fs-close") { fsNotes(false); fsPages(false); tlFull(false); }
+        else if (a === "fs-close") { S.fsNotes = false; fsPages(false); tlFull(false); }
         else if (a === "pfull") { const n = S.body.querySelector(".cal-pnote"); pnFull(!(n && n.classList.contains("is-full"))); }
     }
     function menu(on) {
@@ -1605,7 +1607,7 @@
         hrs += wxTlSun(k);
         box.dataset.k = k;
         box.classList.toggle("is-full", !!S.tlFull);
-        box.innerHTML = `<div class="cal-tl__h"><span class="cal-h">Plan</span><span class="cal-tl__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><span class="cal-tl__sum">${esc(sum)}</span><button type="button" class="cal-tl__pen" data-tl="pen" aria-pressed="${penOn()}" title="Write on the plan with the pen">${I.pen}<span>Write</span></button><button type="button" class="cal-tl__add" data-tl="add" aria-label="Add a study block">+ Block</button><button type="button" class="cal-tl__full" data-tl="full" aria-pressed="${!!S.tlFull}" aria-label="${S.tlFull ? "Close full screen" : "Show the whole day full screen"}" title="${S.tlFull ? "Close full screen (Esc)" : "Full screen"}">${S.tlFull ? TL_SHRINK : TL_EXPAND}</button></div>${S.tlFull ? `<div class="cal-tl__fs" role="group" aria-label="Also in full screen"><button type="button" class="cal-btn2" data-tl-a="notes" aria-pressed="${!!S.fsNotes}">Notes</button><button type="button" class="cal-btn2" data-tl-a="pages">Pages</button></div>` : ""}${pc >= 0 ? `<div class="cal-tl__bar" role="img" aria-label="${pc}% of the planned time studied"><i style="width:${pc}%"></i></div>` : ""}<div class="cal-tl__sc"><div class="cal-tl__g" role="group" aria-label="Study plan for the hours of this day" style="height:${24 * TL_HH}px">${hrs}<div class="cal-tl__lane">${l.map((b) => bkHtml(b, cols.get(b.id))).join("")}${pl.map((x) => prHtml(x, cols.get(x.id))).join("")}</div>${isToday ? '<div class="cal-tl__now" aria-hidden="true"></div>' : ""}<svg class="cal-tl__ink" aria-hidden="true"></svg></div></div><p class="cal-muted cal-small cal-tl__penhint">Write on the hours with the pen. The writing stays with this day. ${coarse ? "A finger scrolls the hours." : "The wheel scrolls the hours."}</p>${l.length || pl.length ? "" : `<p class="cal-muted cal-small cal-tl__hint">${coarse ? "Hold a finger on an hour and drag down to plan a block." : "Click an hour, or drag down the hours, to plan a block."}</p>`}`;
+        box.innerHTML = `<div class="cal-tl__h"><span class="cal-h">Plan</span><span class="cal-tl__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><span class="cal-tl__sum">${esc(sum)}</span><button type="button" class="cal-tl__pen" data-tl="pen" aria-pressed="${penOn()}" title="Write on the plan with the pen">${I.pen}<span>Write</span></button><button type="button" class="cal-tl__add" data-tl="add" aria-label="Add a study block">+ Block</button><button type="button" class="cal-tl__full" data-tl="full" aria-pressed="${!!S.tlFull}" aria-label="${S.tlFull ? "Close full screen" : "Show the whole day full screen"}" title="${S.tlFull ? "Close full screen (Esc)" : "Full screen"}">${S.tlFull ? TL_SHRINK : TL_EXPAND}</button></div>${S.tlFull ? `<div class="cal-tl__fs" role="group" aria-label="Also in full screen"><button type="button" class="cal-btn2" data-tl-a="pages">Pages</button></div>` : ""}${pc >= 0 ? `<div class="cal-tl__bar" role="img" aria-label="${pc}% of the planned time studied"><i style="width:${pc}%"></i></div>` : ""}<div class="cal-tl__sc"><div class="cal-tl__g" role="group" aria-label="Study plan for the hours of this day" style="height:${24 * TL_HH}px">${hrs}<div class="cal-tl__lane">${l.map((b) => bkHtml(b, cols.get(b.id))).join("")}${pl.map((x) => prHtml(x, cols.get(x.id))).join("")}</div>${isToday ? '<div class="cal-tl__now" aria-hidden="true"></div>' : ""}<svg class="cal-tl__ink" aria-hidden="true"></svg></div></div><p class="cal-muted cal-small cal-tl__penhint">Write on the hours with the pen. The writing stays with this day. ${coarse ? "A finger scrolls the hours." : "The wheel scrolls the hours."}</p>${l.length || pl.length ? "" : `<p class="cal-muted cal-small cal-tl__hint">${coarse ? "Hold a finger on an hour and drag down to plan a block." : "Click an hour, or drag down the hours, to plan a block."}</p>`}`;
         const sc2 = box.querySelector(".cal-tl__sc");
         tlNow();
         const first = l.concat(pl).sort((a, b) => a.s - b.s)[0];
@@ -1618,13 +1620,13 @@
         ppRender();
         box.querySelector('[data-tl="pen"]').addEventListener("click", () => { if (!S || !S.ink) return; S.ink.setOn(!S.ink.isOn()); ppPenSync(); });
         box.querySelector('[data-tl="full"]').addEventListener("click", () => tlFull(!S.tlFull));
-        box.querySelectorAll("[data-tl-a]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.tlA === "notes") fsNotes(!S.fsNotes); else fsPages(true); }));
+        box.querySelectorAll("[data-tl-a]").forEach((b) => b.addEventListener("click", () => fsPages(true)));
     }
     // The plan full screen: the same hours and writing over the whole window (the bottom bar and the pen's bar stay), as wide
     // as the plan was, so writing stays on the hour it was written on. Esc or the button closes it.
     const TL_EXPAND = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
     const TL_SHRINK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
-    function tlFull(on) {
+    function tlFull(on, quiet) {
         const box = S && S.v === "d" && S.sec.querySelector(".cal-tl");
         if (!box) return;
         if (on && !box.classList.contains("is-full")) { const w = Math.round(box.getBoundingClientRect().width); if (w > 200) box.style.setProperty("--tlw", w + "px"); }
@@ -1632,24 +1634,46 @@
         if (!on && !S.fsPages) S.fsNotes = false;
         tlDraw();
         fsApply();
+        if (!quiet) fsPrefSet(on ? "plan" : S.fsPages ? "pages" : "");
+        // the day's notes open beside the plan on a wide screen, unless they were closed there before
+        if (on && !S.fsNotes && (quiet ? fsPref().n : fsPref().n !== false && window.innerWidth >= 1000)) fsNotes(true, true);
         const b = box.querySelector('[data-tl="full"]');
         if (b && !on) b.focus({ preventScroll: true });
     }
     // In full screen the day's Notes slide in from the right (beside the plan on a wide screen, over it on a narrow one), and
     // the day's pages open on their own, the rest of the day put away: the same boxes as in the day page, so typing, the
     // S Pen, saving and sync work as they do there. Esc closes the notes first, then the pages, then the plan.
-    function fsNotes(on) {
+    function fsNotes(on, auto) {
         if (!S || S.v !== "d") return;
         S.fsNotes = !!on && !!(S.tlFull || S.fsPages);
         fsApply();
+        if (!auto) fsPrefSet(null, S.fsNotes);
         const n = S.body.querySelector(".cal-note"), ta = n && n.querySelector(".cal-tx");
+        if (auto) return; // opened by itself: no keyboard popping up
         if (S.fsNotes && ta) ta.focus({ preventScroll: true });
-        else { const b = S.sec.querySelector('[data-tl-a="notes"], .cal-fspg [data-a="fs-notes"]'); if (b) b.focus({ preventScroll: true }); }
+        else { const b = S.sec.querySelector(".cal-nhandle"); if (b) b.focus({ preventScroll: true }); }
     }
-    function fsPages(on) {
+    // Full screen is remembered: the day opens the way it was left (from the Today tab too), until it is closed
+    const FS_KEY = "cal-fs";
+    function fsPref() { try { const o = JSON.parse(localStorage.getItem(FS_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
+    function fsPrefSet(m, n) {
+        const o = fsPref();
+        if (m !== null && m !== undefined) o.m = m;
+        if (n !== undefined) o.n = !!n;
+        try { localStorage.setItem(FS_KEY, JSON.stringify({ m: ["plan", "pages"].includes(o.m) ? o.m : "", n: o.n })); } catch (e) { /* private mode */ }
+    }
+    function fsRestore() {
+        const w = S && S.fsWant;
+        S.fsWant = null;
+        if (!w || S.v !== "d" || S.fv || S.tlFull || S.fsPages) return;
+        if (w.m === "plan") tlFull(true, true);
+        else if (w.m === "pages") { fsPages(true, true); if (w.n) fsNotes(true, true); }
+    }
+    function fsPages(on, quiet) {
         if (!S || S.v !== "d") return;
         if (!!on === !!S.fsPages) return;
         S.fsPages = !!on;
+        if (!quiet) fsPrefSet(on ? "pages" : "");
         if (on) { S.tlFull = false; tlDraw(); }
         else S.fsNotes = false;
         fsApply();
@@ -1668,9 +1692,12 @@
         let bar = S.sec.querySelector(".cal-fspg");
         if (S.fsPages) {
             if (!bar) { bar = document.createElement("div"); bar.className = "cal-fspg"; bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Full screen"); S.body.before(bar); }
-            bar.innerHTML = `<span class="cal-fspg__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><button type="button" class="cal-btn2" data-a="fs-plan">Plan</button><button type="button" class="cal-btn2" data-a="fs-notes" aria-pressed="${!!S.fsNotes}">Notes</button><button type="button" class="cal-btn2" aria-pressed="true" disabled>Pages</button><button type="button" class="cal-tl__full" data-a="fs-close" aria-label="Close full screen (Esc)" title="Close full screen (Esc)">${TL_SHRINK}</button>`;
+            bar.innerHTML = `<span class="cal-fspg__day">${esc(fmt(S.d, { weekday: "short", day: "numeric", month: "short" }))}</span><button type="button" class="cal-btn2" data-a="fs-plan">Plan</button><button type="button" class="cal-btn2" aria-pressed="true" disabled>Pages</button><button type="button" class="cal-tl__full" data-a="fs-close" aria-label="Close full screen (Esc)" title="Close full screen (Esc)">${TL_SHRINK}</button>`;
         } else if (bar) bar.remove();
-        S.sec.querySelectorAll('[data-tl-a="notes"]').forEach((b) => b.setAttribute("aria-pressed", String(!!S.fsNotes)));
+        let hd = S.sec.querySelector(".cal-nhandle");
+        if ((S.tlFull || S.fsPages) && !S.fsNotes) {
+            if (!hd) { hd = document.createElement("button"); hd.type = "button"; hd.className = "cal-nhandle"; hd.dataset.a = "fs-notes"; hd.setAttribute("aria-label", "Open the day's notes"); hd.title = "The day's notes"; hd.textContent = "Notes"; S.sec.append(hd); }
+        } else if (hd) hd.remove();
         const x = n && n.querySelector(".cal-note__x");
         if (x) x.hidden = !S.fsNotes;
     }

@@ -592,7 +592,7 @@ html.ink-on .cal-tl__sc { border-color: color-mix(in oklab, var(--accent) 55%, v
 .cal-tl__full:hover, .cal-tl__full[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 /* The plan full screen: over the page and the calendar's bar (and above the pen's layer, like the plan itself), under the
    site's header, the pen's bar and the bottom bar */
-.cal-tl.is-full { position: fixed; z-index: 88; inset: 61px 0 var(--tabs-h, 0px); display: flex; flex-direction: column; gap: 0.5rem; width: auto; max-width: none; margin: 0; padding: 0.6rem max(0.6rem, calc((100vw - var(--tlw, 100vw)) / 2)) 0.6rem; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; }
+.cal-tl.is-full { position: fixed; z-index: 88; inset: 61px 0 var(--tabs-h, 0px); display: flex; flex-direction: column; gap: 0.5rem; width: auto; max-width: none; margin: 0; padding: 0.6rem max(0.6rem, calc((var(--fs-vw, 100vw) - var(--tlw, 100vw)) / 2)) 0.6rem; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; }
 .cal-tl.is-full .cal-tl__day { display: block; }
 .cal-tl.is-full .cal-tl__sc { flex: 1 1 auto; height: auto; min-height: 0; padding-bottom: 4.5rem; }
 .cal-tl.is-full .cal-tl__hint, .cal-tl.is-full .cal-tl__penhint { display: none; }
@@ -609,11 +609,19 @@ body:has(.cal-tl.is-full) { overflow: hidden; }
 @keyframes cal-note-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .cal-note.is-panel { animation: none; } }
 .cal-side:has(.cal-note.is-panel) { z-index: 89; }
+/* the tab on the window's right edge that slides the notes in */
+.cal-nhandle { position: fixed; z-index: 89; right: 0; top: 50%; transform: translateY(-50%); writing-mode: vertical-rl; padding: 0.9rem 0.4rem; border: 1px solid var(--border-strong); border-right: 0; border-radius: 12px 0 0 12px; background: var(--bg-elev); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.02em; cursor: pointer; box-shadow: -4px 0 14px rgba(0, 0, 0, 0.25); }
+.cal-nhandle:hover { color: var(--accent); }
+/* clear of the tab bar when it stands on the left or right */
+html.tabs-side .cal { --fs-vw: calc(100vw - var(--side-w, 0px)); }
+html.tabs-side.tabs-r .cal-note.is-panel, html.tabs-side.tabs-r .cal-nhandle { right: var(--side-w, 0px); }
+html.tabs-side.tabs-r .cal-tl.is-full, html.tabs-side.tabs-r .cal-pnote.is-full { right: var(--side-w, 0px); }
+html.tabs-side.tabs-l .cal-tl.is-full, html.tabs-side.tabs-l .cal-pnote.is-full { left: var(--side-w, 0px); }
 body:has(.cal-note.is-panel) { overflow: hidden; }
 @media (min-width: 1000px) {
     .cal-note.is-panel { width: min(440px, 40vw); }
     /* the plan moves left so the notes sit beside it, as wide as it was */
-    body:has(.cal-note.is-panel) .cal-tl.is-full { padding-left: max(0.6rem, calc((100vw - min(440px, 40vw) - var(--tlw, 340px)) / 2)); padding-right: max(calc(min(440px, 40vw) + 0.6rem), calc((100vw - var(--tlw, 340px) + min(440px, 40vw)) / 2)); }
+    body:has(.cal-note.is-panel) .cal-tl.is-full { padding-left: max(0.6rem, calc((var(--fs-vw, 100vw) - min(440px, 40vw) - var(--tlw, 340px)) / 2)); padding-right: max(calc(min(440px, 40vw) + 0.6rem), calc((var(--fs-vw, 100vw) - var(--tlw, 340px) + min(440px, 40vw)) / 2)); }
 }
 /* The day's pages full screen: the rest of the day put away, a bar to get back to the plan or the notes */
 .cal-fspg { position: sticky; top: 61px; z-index: 88; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin: 0 0 0.6rem; padding: 0.5rem 0.2rem; background: var(--bg); border-bottom: 1px solid var(--border); }

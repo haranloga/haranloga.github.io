@@ -47,6 +47,9 @@ test("plan full screen: fills the window, the pen and eraser work there, and the
     const small = await tl.locator(".cal-tl__sc").boundingBox();
     await tl.locator('[data-tl="full"]').click();
     await expect(tl).toHaveClass(/is-full/);
+    // on a wide screen the day's notes open beside it; closed here, they stay closed next time
+    const np = page.locator(".cal-note.is-panel");
+    if (await np.count()) { await np.locator('[data-a="fs-notes"]').click(); await expect(np).toHaveCount(0); }
     const vp = page.viewportSize();
     const full = await tl.boundingBox();
     expect(full.y, "under the site's header").toBeLessThan(80);
@@ -147,9 +150,13 @@ test("full screen in one tap, the notes from the side, the day's pages, Esc back
     await fs.click();
     await expect(tl).toHaveClass(/is-full/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "the bar still fits").toBe(true);
-    // the notes slide in, typing goes in
-    await tl.locator('[data-tl-a="notes"]').click();
+    // the notes: open beside the plan on a wide screen, and on any screen from the tab on the side
     const note = page.locator(".cal-note.is-panel");
+    if (vp.width >= 1000) await expect(note).toBeVisible();
+    else {
+        await expect(note).toHaveCount(0);
+        await page.locator(".cal-nhandle").click();
+    }
     await expect(note).toBeVisible();
     // measured once it has slid in
     await page.waitForFunction(() => { const n = document.querySelector(".cal-note.is-panel"); return n && !n.getAnimations().some((x) => x.playState === "running"); });
@@ -162,13 +169,14 @@ test("full screen in one tap, the notes from the side, the day's pages, Esc back
         expect(g.x + g.width, "beside the plan on a wide screen").toBeLessThanOrEqual(nb.x + 2);
     }
     const ta = note.locator("textarea");
-    await expect(ta).toBeFocused();
+    await ta.click();
     await page.keyboard.type("Bring the Lyon map");
     await expect(ta).toHaveValue(/Bring the Lyon map/);
     // Esc closes the notes first, the plan stays full screen
     await page.keyboard.press("Escape");
     await expect(page.locator(".cal-note.is-panel")).toHaveCount(0);
     await expect(tl).toHaveClass(/is-full/);
+    await expect(page.locator(".cal-nhandle")).toBeVisible();
     // the day's pages full screen: the rest of the day put away, as wide as the page
     await tl.locator('[data-tl-a="pages"]').click();
     await expect(page.locator(".cal.is-fspg")).toHaveCount(1);
@@ -190,7 +198,7 @@ test("full screen in one tap, the notes from the side, the day's pages, Esc back
     await page.mouse.up();
     await expect.poll(() => cink(page, "count")).toBe(c0 + 1);
     // the notes from the pages too
-    await page.locator('.cal-fspg [data-a="fs-notes"]').click();
+    await page.locator(".cal-nhandle").click();
     await expect(page.locator(".cal-note.is-panel")).toBeVisible();
     await page.locator('.cal-note.is-panel [data-a="fs-notes"]').click();
     await expect(page.locator(".cal-note.is-panel")).toHaveCount(0);
@@ -203,12 +211,18 @@ test("full screen in one tap, the notes from the side, the day's pages, Esc back
     await page.keyboard.press("Escape");
     await expect(page.locator(".cal-tl.is-full")).toHaveCount(0);
     await expect(page.locator(".cal-bar")).toBeVisible();
-    // F opens it again
-    await page.locator(".cal-title").focus();
+    await expect(page.locator(".cal-nhandle")).toHaveCount(0);
+    // F opens it again, and it is remembered: the day opens full screen until it is closed
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
     await page.keyboard.press("f");
     await expect(page.locator(".cal-tl.is-full")).toHaveCount(1);
+    await page.waitForTimeout(300);
+    await page.goto("about:blank");
+    await page.goto("/locked/#cal=d/" + day);
+    await expect(page.locator(".cal-tl.is-full")).toHaveCount(1, { timeout: 20000 });
+    await expect(page.locator(".cal-note.is-panel"), "closed last time, so closed now").toHaveCount(0);
     await page.keyboard.press("Escape");
+    await expect(page.locator(".cal-tl.is-full")).toHaveCount(0);
     // the notes and the writing are kept with that day
     await page.waitForTimeout(1500);
     await page.goto("about:blank");

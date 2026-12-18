@@ -7690,7 +7690,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         const HEAD = "h1[id], h2[id], h3[id], h4[id]";
         const BLOCK = "p, li, pre, blockquote, table, figure", BLOCK_SKIP = ".hl-ai, .ce-pins, .mock-bar, .bk-foot, .bk-pager, .bk-mpager, .nb-bar, .nb-hl, .hl-pins, .ai-card, .bk-ckicker, .qa-grade, .mindmap-fold > summary, .mks";
         const prefs = Object.assign({ tool: "pen", snap: true, pen: { c: "#ef4444", w: 3 }, hl: { c: "#facc15", w: 18 } }, load("ink-prefs", {}));
-        if (!["pen", "hl", "erase", "lasso", "note", "text"].includes(prefs.tool)) prefs.tool = "pen";
+        if (!["pen", "hl", "erase", "lasso", "snip", "note", "text"].includes(prefs.tool)) prefs.tool = "pen";
+        let selN = new Set(); // sticky notes and text boxes picked up by Snip, beside the strokes in sel
         let strokes = [], notes = [], sel = new Set(), undo = [], redo = [], on = false, cur = null, loaded = false, raf = 0, writing = Promise.resolve(), leveling = false;
         // every change kept for undo carries when it was made, so a part of the page with its own undo (opt.undo) can go first when it is newer
         undo.push = function (x) { if (x && typeof x === "object") x.at = Date.now(); return Array.prototype.push.call(this, x); };
@@ -7731,8 +7732,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         ui.innerHTML = `<button type="button" class="ink-fab" data-i="toggle" aria-pressed="false" aria-label="Pen mode" title="Write and draw on this page. Drag to move it anywhere">${PEN_ICON()}<span>Pen</span><i class="ink-fab__dot" aria-hidden="true"></i></button>
 <div class="ink-bar" role="toolbar" aria-label="Pen tools" hidden>
 ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double tap to put them back." aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>'}
-<div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). Holding the S Pen button while writing, or the eraser end, also erases">${ERASE_ICON()}</button><button type="button" data-tool="lasso" aria-label="Select" title="Select (L). Circle strokes to move, recolour, delete or turn into a card">${LASSO_ICON()}</button><button type="button" data-tool="text" aria-label="Text" title="Text (X). Tap where it goes, then type with the keyboard or write with the S Pen. Drag its top edge to move it">${TEXT_ICON()}</button><button type="button" data-tool="note" aria-label="Sticky note" title="Sticky note (T). Tap the page to add one">${NOTE_ICON()}</button></div>
-<div class="ink-grp ink-selgrp" role="group" aria-label="Selection" hidden><button type="button" data-i="seldel">Delete</button><button type="button" data-i="selcard" title="Turn the selected drawing into a flashcard">Card</button><button type="button" data-i="selnone">Deselect</button></div>
+<div class="ink-grp" role="group" aria-label="Tool"><button type="button" data-tool="pen" aria-label="Pen" title="Pen (B)">${PEN_ICON()}</button><button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)">${HL_ICON()}</button><button type="button" data-tool="erase" aria-label="Eraser" title="Eraser (E). Holding the S Pen button while writing, or the eraser end, also erases">${ERASE_ICON()}</button><button type="button" data-tool="lasso" aria-label="Select" title="Select (L). Circle strokes to move, recolour, delete or turn into a card">${LASSO_ICON()}</button><button type="button" data-tool="snip" aria-label="Snip" title="Snip (S). Drag a box round ink, highlights and notes to copy or cut them, then paste them on any page (Ctrl+C, Ctrl+X, Ctrl+V)">${SNIP_ICON()}</button><button type="button" data-tool="text" aria-label="Text" title="Text (X). Tap where it goes, then type with the keyboard or write with the S Pen. Drag its top edge to move it">${TEXT_ICON()}</button><button type="button" data-tool="note" aria-label="Sticky note" title="Sticky note (T). Tap the page to add one">${NOTE_ICON()}</button></div>
+<div class="ink-grp ink-selgrp" role="group" aria-label="Selection" hidden><button type="button" data-i="selcopy" title="Copy, to paste on this page or another (Ctrl+C)">Copy</button><button type="button" data-i="selcut" title="Cut, to paste on this page or another (Ctrl+X)">Cut</button><button type="button" data-i="seldel">Delete</button><button type="button" data-i="selcard" title="Turn the selected drawing into a flashcard">Card</button><button type="button" data-i="selnone">Deselect</button></div>
+<div class="ink-grp ink-pastegrp" role="group" aria-label="Paste" hidden><button type="button" data-i="paste" title="Paste what you copied or cut (Ctrl+V)">Paste</button></div>
 <div class="ink-grp ink-colors" role="group" aria-label="Colour">${INK_COLORS.concat(["#facc15"]).map((c) => `<button type="button" class="ink-sw ink-sw--pen" data-c="${c}" style="--sw:${c}" aria-label="Colour ${c}"></button>`).join("")}${HL_INK.map(([c, n]) => `<button type="button" class="ink-sw ink-sw--hl" data-c="${c}" style="--sw:${c}" aria-label="${n} highlighter" title="${n}"></button>`).join("")}<label class="ink-sw ink-sw--custom" title="Pick any colour"><input type="color" aria-label="Custom colour" value="#ef4444"></label></div>
 <label class="ink-grp ink-size" title="Thickness"><span class="ink-dot" aria-hidden="true"></span><input type="range" min="1" max="24" step="0.5" value="3" aria-label="Thickness"></label>
 <div class="ink-grp ink-extra"><button type="button" data-i="snap" aria-pressed="true" title="Hold the pen still at the end of a stroke to turn it into a clean line, circle, rectangle, triangle or arrow">Snap</button><button type="button" data-i="level" title="Drag a box round handwriting to level it onto straight lines">Level</button><button type="button" data-i="pentest" title="Check whether the S Pen side button reaches this page. When it does, a click while the pen hovers turns Pen mode on or off">Pen button</button>${!scr && (!opt.path || opt.main) ? '<button type="button" data-i="vis" title="Hide your pen marks and sticky notes on every page until Pen is turned on again">Hide marks</button>' : ""}</div>
@@ -8255,13 +8257,98 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             return x0 > x1 ? null : [x0 - 6, y0 - 6, x1 + 6, y1 + 6];
         };
         const inPoly = (x, y, poly) => { let r = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) r = !r; } return r; };
-        function pickLasso(poly) {
+        function pickLasso(poly, snip) {
             let len = 0;
             for (let i = 1; i < poly.length; i++) len += Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]);
             if (len < 12) { const hit = strokes.filter((s) => visible(s) && nearStroke(s, poly[0][0], poly[0][1], 10)).pop(); sel = new Set(hit ? [hit.id] : []); }
             else sel = new Set(strokes.filter((s) => { if (!visible(s)) return false; const top = headTop(s.h); let n = 0; s.pts.forEach((q) => { const [X, Y] = toScreen(s, q, top); if (inPoly(X, Y, poly)) n++; }); return n / s.pts.length >= 0.5; }).map((s) => s.id));
-            say(sel.size ? sel.size + " selected. Drag to move, pick a colour to recolour." : "Nothing selected. Circle some ink.");
+            // Snip takes the sticky notes and text boxes whose top left corner is in the box too
+            selN = new Set(snip && len >= 12 ? notes.filter((n) => { const el = noteEls.get(n.id); if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return inPoly(r.left + 4, r.top + 4, poly); }).map((n) => n.id) : []);
+            placeNotes();
+            say(sel.size || selN.size ? selSay() : snip ? "Nothing in the box. Drag a box round some ink." : "Nothing selected. Circle some ink.");
             refresh(); schedule();
+        }
+        const selSay = () => { const a = sel.size, b = selN.size; return [a ? a + " stroke" + (a === 1 ? "" : "s") : "", b ? b + " note" + (b === 1 ? "" : "s") : ""].filter(Boolean).join(" and ") + " selected. Copy or cut to paste on another page, or drag to move."; };
+
+        // ── Copy, cut and paste (Snip) ──
+        // What is copied is kept encrypted with the page's ink, in one value every page reads (and that syncs, so it can be
+        // pasted on another device too): the strokes and notes in px from the top left corner of what was copied, at the
+        // page's own scale (1 for a calendar page drawn larger or smaller), with the width of the page it came from.
+        const CLIP = "ink-clip";
+        let clipAt = 0, lastPaste = null;
+        const clipHas = () => !!safe(() => LS.getItem(CLIP));
+        async function snipCopy(cut) {
+            if (dirty) measure();
+            const W = boxR.width, k = unitW && fNow ? 1 / fNow : 1, ss = strokes.filter((x) => sel.has(x.id)), ns = notes.filter((n) => selN.has(n.id));
+            if (!ss.length && !ns.length) { say("Select something first: drag a box round it with Snip."); return; }
+            let x0 = 1e9, y0 = 1e9;
+            const P = ss.map((x) => { const t = headTop(x.h); return x.pts.map((q) => { const X = q[0] * W, Y = t + q[1]; if (X < x0) x0 = X; if (Y < y0) y0 = Y; return [X, Y, q[2]]; }); });
+            const N = ns.map((n) => { const X = n.x * W, Y = headTop(n.h) + n.y; if (X < x0) x0 = X; if (Y < y0) y0 = Y; return [X, Y]; });
+            const r = (v) => Math.round(v * 100) / 100;
+            const clip = {
+                v: 1, t: Date.now(), W: r(W * k),
+                s: ss.map((x, i) => Object.assign({ k: x.k, c: x.c, w: r(x.w * k), p: P[i].map((q) => [r((q[0] - x0) * k), r((q[1] - y0) * k), q[2]]) }, x.g ? { g: x.g } : {})),
+                n: ns.map((n, i) => Object.assign({ c: n.c, t: n.t, w: r(n.w * W * k), x: r((N[i][0] - x0) * k), y: r((N[i][1] - y0) * k) }, n.k === "t" ? { k: "t" } : {})),
+            };
+            try { await encWrite(CLIP, clip); }
+            catch (e) { say("Couldn't copy that. Try again."); return; }
+            clipAt = clip.t; lastPaste = null;
+            const what = [ss.length ? ss.length + " stroke" + (ss.length === 1 ? "" : "s") : "", ns.length ? ns.length + " note" + (ns.length === 1 ? "" : "s") : ""].filter(Boolean).join(" and ");
+            if (cut) {
+                strokes = strokes.filter((x) => !sel.has(x.id)); notes = notes.filter((n) => !selN.has(n.id));
+                sel = new Set(); selN = new Set();
+                size = strokes.reduce((a, x) => a + sizeOf(x), 0);
+                undo.push({ t: "bulk", put: false, ss, ns }); redo = [];
+                persist(); placeNotes(); schedule();
+            }
+            refresh();
+            say((cut ? "Cut " : "Copied ") + what + ". Open any page, turn Pen on and tap Paste.");
+            if (window.__toast) window.__toast((cut ? "Cut " : "Copied ") + what + ". Tap Paste on any page to put it there.");
+        }
+        async function snipPaste() {
+            view = vRect();
+            let clip;
+            try { clip = await encRead(CLIP); }
+            catch (e) { say("What you copied was locked with another password, so it can't be pasted here."); return; }
+            if (!clip || !Array.isArray(clip.s) || !Array.isArray(clip.n) || (!clip.s.length && !clip.n.length)) { say("Nothing to paste yet. Copy or cut something with Snip first."); return; }
+            if (!box.isConnected || !on) return;
+            if (dirty) measure();
+            const W = boxR.width, f = unitW && fNow ? fNow : 1;
+            // the size of what was copied, in px here
+            let w = 0, h = 0;
+            clip.s.forEach((x) => (Array.isArray(x.p) ? x.p : []).forEach((q) => { w = Math.max(w, +q[0] || 0); h = Math.max(h, +q[1] || 0); }));
+            clip.n.forEach((n) => { w = Math.max(w, (+n.x || 0) + (+n.w || 0)); h = Math.max(h, +n.y || 0); });
+            // the same size as where it came from, made smaller to fit a narrower page (a phone)
+            const k = f * Math.min(1, (W - 8) / Math.max(1, w * f));
+            const seen = lastPaste && lastPaste.t === clip.t && Math.abs(lastPaste.y - sY()) < 4 ? lastPaste.n + 1 : 0; // pasted again here: a little lower and to the right
+            const left = Math.max(0, Math.min(W - w * k, (W - w * k) / 2 + seen * 18));
+            const top = toPageY(view.top + Math.max(60, view.height * 0.3)) + seen * 18;
+            const gmap = new Map(), ok = /^#[0-9a-f]{6}$/i;
+            const ss = [];
+            for (const x of clip.s) {
+                if (!x || (x.k !== "p" && x.k !== "h") || typeof x.c !== "string" || !ok.test(x.c) || !Array.isArray(x.p) || !x.p.length || x.p.length > 20000) continue;
+                const P = x.p.map((q) => [left + (+q[0] || 0) * k, top + (+q[1] || 0) * k, Math.max(0, Math.min(1, +q[2] || 0))]);
+                const a = headAt(P[0][1]);
+                const g = typeof x.g === "string" && x.g ? (gmap.get(x.g) || (gmap.set(x.g, inkId()), gmap.get(x.g))) : "";
+                ss.push(Object.assign({ id: inkId(), k: x.k, c: x.c.toLowerCase(), w: Math.max(0.5, Math.min(60, (+x.w || 3) * k)), h: a.id, pts: P.map((q) => [Math.max(0, Math.min(1, q[0] / W)), q[1] - a.top, q[2]]) }, g ? { g } : {}));
+            }
+            const ns = [];
+            for (const n of clip.n) {
+                if (!n || typeof n.t !== "string") continue;
+                const X = left + (+n.x || 0) * k, Y = top + (+n.y || 0) * k, a = headAt(Y);
+                const m = noteClean({ id: inkId(), h: a.id, x: X / W, y: Y - a.top, w: ((+n.w || 0.3 * W) * k) / W, t: n.t, c: n.c, k: n.k });
+                if (m) ns.push(m);
+            }
+            const add = ss.reduce((a, x) => a + sizeOf(x), 0);
+            if (strokes.length + ss.length > INK_MAX_STROKES || size + add > INK_MAX_CHARS) { say("That's more ink than this page can hold. Erase something, or paste a smaller part."); if (window.__toast) window.__toast("That's more ink than this page can hold."); return; }
+            if (notes.length + ns.length > INK_MAX_NOTES) { say("This page can't hold that many more notes."); return; }
+            strokes = strokes.concat(ss); notes = notes.concat(ns); size += add;
+            sel = new Set(ss.map((x) => x.id)); selN = new Set(ns.map((n) => n.id));
+            lastInk = null; lastPaste = { t: clip.t, y: sY(), n: seen };
+            undo.push({ t: "bulk", put: true, ss, ns }); redo = [];
+            if (prefs.tool !== "lasso" && prefs.tool !== "snip") { prefs.tool = "snip"; savePrefs(); } // ready to drag it into place
+            persist(); placeNotes(); schedule(); refresh();
+            say("Pasted. Drag it into place, or tap Paste again for another copy.");
         }
         // Changes some strokes (move, recolour) so that it can be undone
         function changeStrokes(ids, fn) {
@@ -8274,24 +8361,35 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         }
         function commitMove(dx0, dy0) {
             if (dirty) measure();
-            const W = boxR.width, sl = strokes.filter((s) => sel.has(s.id));
-            if (!sl.length || Math.abs(dx0) + Math.abs(dy0) < 2) { schedule(); return; }
+            const W = boxR.width, sl = strokes.filter((s) => sel.has(s.id)), nl = notes.filter((n) => selN.has(n.id));
+            if ((!sl.length && !nl.length) || Math.abs(dx0) + Math.abs(dy0) < 2) { schedule(); placeNotes(); return; }
             let minX = 1e9, maxX = -1e9, minY = 1e9;
             sl.forEach((s) => { const t = headTop(s.h); s.pts.forEach((q) => { minX = Math.min(minX, q[0] * W); maxX = Math.max(maxX, q[0] * W); minY = Math.min(minY, t + q[1]); }); });
+            nl.forEach((n) => { minX = Math.min(minX, n.x * W); maxX = Math.max(maxX, n.x * W); minY = Math.min(minY, headTop(n.h) + n.y); });
             const dx = Math.max(-minX, Math.min(W - maxX, dx0)), dy = Math.max(headTop("") - minY, dy0);
             // Part of a written word moved away is a group of its own now; the rest of the word stays a group
             const part = new Map();
             sl.forEach((s) => { if (s.g && !part.has(s.g)) part.set(s.g, strokes.some((x) => x.g === s.g && !sel.has(x.id)) ? inkId() : s.g); });
             lastInk = null;
+            // notes picked up by Snip move with the strokes (and back again with them on undo)
+            const nb = nl.map((n) => Object.assign({}, n)), na = nl.map((n) => { const Y = headTop(n.h) + n.y + dy, a = headAt(Y); return Object.assign({}, n, { h: a.id, y: Y - a.top, x: Math.max(0, Math.min(0.95, (n.x * W + dx) / W)) }); });
+            const u0 = undo.length;
             changeStrokes(sel, (s) => {
                 const t = headTop(s.h), P = s.pts.map((q) => [q[0] * W + dx, t + q[1] + dy, q[2]]), a = headAt(P[0][1]);
                 return Object.assign({}, s, { h: a.id, pts: P.map((q) => [Math.max(0, Math.min(1, q[0] / W)), q[1] - a.top, q[2]]) }, s.g ? { g: part.get(s.g) } : {});
             });
+            if (nl.length) {
+                const m = new Map(na.map((n) => [n.id, n]));
+                notes = notes.map((n) => (m.has(n.id) ? Object.assign({}, m.get(n.id)) : n));
+                if (undo.length > u0) Object.assign(undo[undo.length - 1], { nb, na });
+                else { undo.push({ t: "mod", before: [], after: [], nb, na }); redo = []; persist(); schedule(); refresh(); }
+                placeNotes();
+            }
         }
         const deleteSel = () => {
             const ss = strokes.filter((s) => sel.has(s.id));
             if (!ss.length) return;
-            strokes = strokes.filter((s) => !sel.has(s.id)); sel = new Set();
+            strokes = strokes.filter((s) => !sel.has(s.id)); sel = new Set(); selN = new Set();
             size = strokes.reduce((a, s) => a + sizeOf(s), 0);
             undo.push({ t: "del", ss }); redo = [];
             persist(); schedule(); refresh();
@@ -8322,7 +8420,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const have = new Set(notes.map((n) => n.id));
             noteEls.forEach((el, id) => { if (!have.has(id)) { el.remove(); noteEls.delete(id); } });
             notes.forEach((n) => {
-                const el = noteEl(n), top = toClientY(headTop(n.h) + n.y), left = boxR.left + n.x * boxR.width;
+                const mv = cur && cur.move && selN.has(n.id); // dragged with the selection
+                const el = noteEl(n), top = toClientY(headTop(n.h) + n.y) + (mv ? cur.dy : 0), left = boxR.left + n.x * boxR.width + (mv ? cur.dx : 0);
+                el.classList.toggle("is-sel", selN.has(n.id));
                 el.style.setProperty("--nc", n.c);
                 el.style.width = Math.max(110, n.w * boxR.width) + "px";
                 el.style.transform = `translate(${Math.round(left - view.left)}px, ${Math.round(top - view.top)}px)`;
@@ -8536,10 +8636,10 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const tool = toolNow(e);
             try { cv.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
             if (leveling) { cur = { id: e.pointerId, level: [e.clientX, e.clientY, e.clientX, e.clientY] }; scheduleLive(); return; }
-            if (tool === "lasso") {
+            if (tool === "lasso" || tool === "snip") {
                 const bb = sel.size ? selBox() : null;
                 if (bb && e.clientX >= bb[0] && e.clientX <= bb[2] && e.clientY >= bb[1] && e.clientY <= bb[3]) cur = { id: e.pointerId, move: true, from: [e.clientX, e.clientY], dx: 0, dy: 0 };
-                else { sel = new Set(); cur = { id: e.pointerId, lasso: [[e.clientX, e.clientY]] }; refresh(); }
+                else { sel = new Set(); selN = new Set(); placeNotes(); cur = { id: e.pointerId, lasso: [[e.clientX, e.clientY]], box: tool === "snip" ? [e.clientX, e.clientY] : null }; refresh(); }
                 schedule(); scheduleLive(); return;
             }
             if (tool === "note" || tool === "text") { addNote(e.clientX, e.clientY, tool === "text"); return; }
@@ -8564,6 +8664,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
             if (cur.level) { cur.level[2] = e.clientX; cur.level[3] = e.clientY; scheduleLive(); return; }
             if (cur.move) { cur.dx = e.clientX - cur.from[0]; cur.dy = e.clientY - cur.from[1]; schedule(); return; }
+            if (cur.lasso && cur.box) { const [a, b] = cur.box, x = e.clientX, y = e.clientY; cur.lasso = [[a, b], [x, b], [x, y], [a, y]]; scheduleLive(); return; } // Snip: a box
             if (cur.lasso) { (evs.length ? evs : [e]).forEach((ev) => cur.lasso.push([ev.clientX, ev.clientY])); scheduleLive(); return; }
             if (cur.snapped) { if (cur.snapped === "line") { cur.raw = [cur.raw[0], point(e)]; cur.s.pts = cur.raw.slice(); scheduleLive(); } return; } // a snapped line follows the pen
             if (cur.erase) { let [px, py] = cur.at; (evs.length ? evs : [e]).forEach((ev) => { eraseSeg(px, py, ev.clientX, ev.clientY); px = ev.clientX; py = ev.clientY; }); cur.at = [e.clientX, e.clientY]; scheduleLive(); return; }
@@ -8617,7 +8718,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             cur = null;
             clearTimeout(c.hold);
             scheduleLive(); // the live layer empties in the same frame as the writing below takes the stroke
-            if (c.lasso) { pickLasso(c.lasso); return; }
+            if (c.lasso) { pickLasso(c.lasso, !!c.box); return; }
             if (c.move) { commitMove(c.dx, c.dy); return; }
             if (c.level) {
                 leveling = false; refresh();
@@ -8662,7 +8763,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         // left or hidden, anything outside the writing is touched (a link, a button), and before the site updates.
         let saveT = 0, saveBy = 0;
         // for the browser tests: how many strokes the page holds, and whether a change still waits to be saved
-        cv.__ink = { count: () => strokes.length, pending: () => !!(saveT || saveBy), on: () => on };
+        cv.__ink = { count: () => strokes.length, notes: () => notes.length, picked: () => sel.size + selN.size, selBox: () => (sel.size ? selBox() : null), page: () => [boxR.left, boxR.left + boxR.width], pending: () => !!(saveT || saveBy), on: () => on };
         const persist = () => {
             const now = Date.now();
             if (!saveBy) saveBy = now + 2000; // writing without a pause is still saved every two seconds
@@ -8714,7 +8815,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const reload = () => inkRead(path).then((d) => {
             if (!box.isConnected) return;
             if (unitW) { if (dirty || !fNow) measure(); const k = fNow || 1; d.s.forEach((s) => { s.w *= k; s.pts = s.pts.map((q) => [q[0], q[1] * k, q[2]]); }); d.n.forEach((n) => { n.y *= k; }); }
-            const fixed = adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh();
+            const fixed = adopt(d.s); strokes = d.s; notes = d.n; sel = new Set(); selN = new Set(); size = d.s.reduce((a, s) => a + sizeOf(s), 0); loaded = true; dirty = true; schedule(); refresh();
             if (fixed) persist();
             // #mark=<id> (from My marks): scroll to that stroke or sticky note, once, and point it out
             const mk = !scr && !jumped && /(?:^#|&)mark=([a-z0-9]{4,16})$/.exec(location.hash);
@@ -8751,7 +8852,20 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         // ── Undo, redo, clear ──
         function apply(a, back) {
             if (a.t === "nadd" || a.t === "ndel") { const put = (a.t === "nadd") !== back; if (put) { if (!notes.some((x) => x.id === a.n.id)) notes.push(a.n); } else notes = notes.filter((x) => x.id !== a.n.id); return; }
-            if (a.t === "mod") { const from = back ? a.after : a.before, to = back ? a.before : a.after, m = new Map(from.map((s, i) => [s.id, to[i]])); strokes = strokes.map((s) => m.get(s.id) || s); size = strokes.reduce((n, s) => n + sizeOf(s), 0); return; }
+            if (a.t === "bulk") { // a paste or a cut: strokes and notes together
+                const put = a.put !== back, si = new Set(a.ss.map((x) => x.id)), ni = new Set(a.ns.map((n) => n.id));
+                strokes = strokes.filter((x) => !si.has(x.id)); notes = notes.filter((n) => !ni.has(n.id));
+                if (put) { strokes = strokes.concat(a.ss); notes = notes.concat(a.ns); }
+                sel = new Set(); selN = new Set();
+                size = strokes.reduce((n, x) => n + sizeOf(x), 0);
+                placeNotes();
+                return;
+            }
+            if (a.t === "mod") {
+                const from = back ? a.after : a.before, to = back ? a.before : a.after, m = new Map(from.map((s, i) => [s.id, to[i]])); strokes = strokes.map((s) => m.get(s.id) || s); size = strokes.reduce((n, s) => n + sizeOf(s), 0);
+                if (a.nb) { const nm = new Map((back ? a.nb : a.na).map((n) => [n.id, n])); notes = notes.map((n) => (nm.has(n.id) ? Object.assign({}, nm.get(n.id)) : n)); placeNotes(); }
+                return;
+            }
             const add = (a.t === "add") !== back; // true: put strokes in
             const ss = a.t === "add" ? [a.s] : a.ss;
             if (add) { const have = new Set(strokes.map((s) => s.id)); ss.forEach((s) => { if (!have.has(s.id)) strokes.push(s); }); }
@@ -8774,7 +8888,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         function refresh() {
             ui.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === prefs.tool)));
             const t = prefs[penKey()];
-            ui.querySelector(".ink-selgrp").hidden = !sel.size;
+            ui.querySelector(".ink-selgrp").hidden = !sel.size && !selN.size;
+            ui.querySelector('.ink-selgrp [data-i="selcard"]').hidden = !sel.size;
+            ui.querySelector(".ink-pastegrp").hidden = !on || !clipHas();
             ui.querySelectorAll(".ink-sw[data-c]").forEach((b) => b.setAttribute("aria-pressed", String(prefs.tool !== "erase" && b.dataset.c.toLowerCase() === t.c.toLowerCase())));
             ui.classList.toggle("is-erase", prefs.tool === "erase");
             ui.classList.toggle("is-hl", prefs.tool === "hl" && !sel.size); // highlighter colours in place of the pen colours
@@ -8791,7 +8907,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             ui.querySelector('[data-i="redo"]').disabled = !redo.length && !(opt.can && opt.can("redo"));
             ui.querySelector('[data-i="clear"]').disabled = !strokes.length;
             ui.querySelector('[data-i="pagecard"]').hidden = !!opt.path && opt.cardBook === undefined;
-            say(on ? (sel.size ? sel.size + " selected. Drag to move, pick a colour to recolour." : leveling ? "Drag a box round the writing to level it" : prefs.tool === "note" ? "Tap the page to put a sticky note there" : prefs.tool === "text" ? "Tap where the text goes, then type or write with the S Pen" : prefs.tool === "lasso" && !sel.size ? "Circle ink to select it" : stat()) : "");
+            say(on ? (sel.size || selN.size ? (prefs.tool === "snip" ? selSay() : sel.size + " selected. Drag to move, pick a colour to recolour.") : prefs.tool === "snip" ? "Drag a box round ink to copy or cut it" : leveling ? "Drag a box round the writing to level it" : prefs.tool === "note" ? "Tap the page to put a sticky note there" : prefs.tool === "text" ? "Tap where the text goes, then type or write with the S Pen" : prefs.tool === "lasso" && !sel.size ? "Circle ink to select it" : stat()) : "");
         }
         const mainPen = !scr && (!opt.path || opt.main); // the page's own pen (a chapter, or a view of the question bank): its on/off carries to the next page in this tab
         function setOn(v) {
@@ -8799,7 +8915,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             on = v;
             if (v && mainPen) marksHidden(false);
             if (mainPen) try { if (v) sessionStorage.setItem("ink-pen", "1"); else sessionStorage.removeItem("ink-pen"); } catch (e) { /* storage blocked */ }
-            if (!v) { leveling = false; sel = new Set(); }
+            if (!v) { leveling = false; sel = new Set(); selN = new Set(); }
             bar.hidden = !v;
             fab.hidden = v;
             fab.setAttribute("aria-pressed", String(v));
@@ -8822,10 +8938,13 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         ui.addEventListener("click", (e) => {
             const b = e.target.closest("button");
             if (!b) return;
-            if (b.dataset.tool) { prefs.tool = b.dataset.tool; if (prefs.tool !== "lasso") sel = new Set(); savePrefs(); refresh(); schedule(); }
-            else if (b.dataset.c) { if (sel.size) { recolor(b.dataset.c); return; } if (prefs.tool === "text") textColor(b.dataset.c); if (["erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].c = b.dataset.c; savePrefs(); refresh(); }
+            if (b.dataset.tool) { prefs.tool = b.dataset.tool; if (prefs.tool !== "lasso" && prefs.tool !== "snip") { sel = new Set(); selN = new Set(); placeNotes(); } savePrefs(); refresh(); schedule(); }
+            else if (b.dataset.c) { if (sel.size) { recolor(b.dataset.c); return; } if (prefs.tool === "text") textColor(b.dataset.c); if (["erase", "lasso", "snip", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].c = b.dataset.c; savePrefs(); refresh(); }
             else if (b.dataset.i === "seldel") deleteSel();
-            else if (b.dataset.i === "selnone") { sel = new Set(); refresh(); schedule(); }
+            else if (b.dataset.i === "selcopy") snipCopy(false);
+            else if (b.dataset.i === "selcut") snipCopy(true);
+            else if (b.dataset.i === "paste") snipPaste();
+            else if (b.dataset.i === "selnone") { sel = new Set(); selN = new Set(); refresh(); schedule(); }
             else if (b.dataset.i === "selcard") inkCard(strokes.filter((s) => sel.has(s.id)));
             else if (b.dataset.i === "pagecard") inkCard(strokes.filter(visible));
             else if (b.dataset.i === "toggle") setOn(!on);
@@ -8838,19 +8957,21 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             else if (b.dataset.i === "clear") doClear();
             else if (b.dataset.i === "more") { moreSet(!ui.classList.contains("is-more")); if (bar.classList.contains("is-placed")) requestAnimationFrame(() => window.dispatchEvent(new Event("resize"))); }
         });
-        custom.addEventListener("input", () => { if (sel.size) { recolor(custom.value); return; } if (["erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].c = custom.value; savePrefs(); refresh(); });
-        range.addEventListener("input", () => { if (["erase", "lasso", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].w = +range.value; savePrefs(); refresh(); });
+        custom.addEventListener("input", () => { if (sel.size) { recolor(custom.value); return; } if (["erase", "lasso", "snip", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].c = custom.value; savePrefs(); refresh(); });
+        range.addEventListener("input", () => { if (["erase", "lasso", "snip", "note"].includes(prefs.tool)) prefs.tool = "pen"; prefs[penKey()].w = +range.value; savePrefs(); refresh(); });
         const onKey = (e) => {
             if (!on) return;
             if (!box.isConnected) return cleanup();
             const a = document.activeElement;
             if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "range" && a.type !== "color") return;
             const mod = e.ctrlKey || e.metaKey;
-            if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".kb-help, .pal, .fc, .ai-card:not([hidden])")) { e.preventDefault(); if (sel.size) { sel = new Set(); refresh(); schedule(); } else setOn(false); }
+            if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".kb-help, .pal, .fc, .ai-card:not([hidden])")) { e.preventDefault(); if (sel.size) { sel = new Set(); selN = new Set(); refresh(); schedule(); } else setOn(false); }
             else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) { e.preventDefault(); deleteSel(); }
             else if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
+            else if (mod && (e.key.toLowerCase() === "c" || e.key.toLowerCase() === "x") && (sel.size || selN.size) && !String(window.getSelection() || "")) { e.preventDefault(); snipCopy(e.key.toLowerCase() === "x"); }
+            else if (mod && e.key.toLowerCase() === "v" && clipHas()) { e.preventDefault(); snipPaste(); }
             else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
-            else if (!mod && !e.altKey && /^[bhelxt]$/i.test(e.key)) { prefs.tool = { b: "pen", h: "hl", e: "erase", l: "lasso", t: "note", x: "text" }[e.key.toLowerCase()]; if (prefs.tool !== "lasso") sel = new Set(); savePrefs(); refresh(); schedule(); }
+            else if (!mod && !e.altKey && /^[bhelxts]$/i.test(e.key)) { prefs.tool = { b: "pen", h: "hl", e: "erase", l: "lasso", t: "note", x: "text", s: "snip" }[e.key.toLowerCase()]; if (prefs.tool !== "lasso" && prefs.tool !== "snip") { sel = new Set(); selN = new Set(); placeNotes(); } savePrefs(); refresh(); schedule(); }
         };
         document.addEventListener("keydown", onKey);
         const onResize = () => { if (!box.isConnected) return cleanup(); fit(); dirty = true; schedule(); }; // the canvas follows the window even with the pen off, or marks beyond the old size are cut off
@@ -8866,7 +8987,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const barrelClick = () => {
             if (bTest) { clearTimeout(bTest); bTest = 0; say("Your pen button works here. Click it while the pen hovers to turn Pen mode on or off."); return; }
             setOn(!on);
-            if (on) { if (["erase", "lasso", "note"].includes(prefs.tool)) { prefs.tool = "pen"; sel = new Set(); savePrefs(); refresh(); } say("Pen on. Click the pen button again to turn it off."); }
+            if (on) { if (["erase", "lasso", "snip", "note"].includes(prefs.tool)) { prefs.tool = "pen"; sel = new Set(); selN = new Set(); savePrefs(); refresh(); } say("Pen on. Click the pen button again to turn it off."); }
             else if (window.__toast) window.__toast("Pen off");
             if (navigator.vibrate) navigator.vibrate(10);
         };
@@ -9206,6 +9327,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
 
     const PEN_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
     const HL_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>';
+    const SNIP_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9"/><path d="M14.5 14.5 20 20"/><path d="M8.1 8.1 12 12"/></svg>';
     const LASSO_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20c-2-.5-3-2-3-3.5C4 13 8 11 12 11s8 1.8 8 4.5S16.5 20 12 20c-1.5 0-3-.2-4-.6"/><path d="M12 11C8.5 11 6 9 6 6.5S8.5 3 12 3s6 1 6 3.5S15.5 11 12 11Z" stroke-dasharray="3 2"/></svg>';
     const TEXT_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg>';
     const NOTE_ICON = () => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14a1 1 0 0 1 1 1v10l-6 6H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 20v-5a1 1 0 0 1 1-1h5"/></svg>';

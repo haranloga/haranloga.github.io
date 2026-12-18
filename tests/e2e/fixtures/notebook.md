@@ -41,6 +41,20 @@ def fib(n):
 
 - [ ] Compare LRU and LFU on a skewed workload
 
+## Revise
+
+<details>
+<summary>A cache of 100 keys sees 101 distinct keys in a loop. What hit rate does LRU get, and why?</summary>
+
+Zero. Each new key evicts exactly the one that comes back next, so every read misses. LFU or a random policy does better here.
+</details>
+
+<details>
+<summary>Why can a write-through cache still serve a stale value under two concurrent writers?</summary>
+
+The two writes can reach the database and the cache in opposite orders, so the cache keeps the older value. Versioned writes or deleting the key instead of setting it avoid it.
+</details>
+
 ## Hit rate playground
 
 Drag the hit rate and see the average read time:
@@ -68,17 +82,3 @@ Drag the hit rate and see the average read time:
   ]
 }
 ```
-
-## Revise
-
-<details>
-<summary>A cache of 100 keys sees 101 distinct keys in a loop. What hit rate does LRU get, and why?</summary>
-
-Zero. Each new key evicts exactly the one that comes back next, so every read misses. LFU or a random policy does better here.
-</details>
-
-<details>
-<summary>Why can a write-through cache still serve a stale value under two concurrent writers?</summary>
-
-The two writes can reach the database and the cache in opposite orders, so the cache keeps the older value. Versioned writes or deleting the key instead of setting it avoid it.
-</details>

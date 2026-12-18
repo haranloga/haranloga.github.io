@@ -230,6 +230,25 @@ const OPS = {
     put: (a) => put(a.rows),
     export: (a) => pool.exportFile(a && a.name ? a.name : DB),
     snap: () => ({ name: readOnly ? null : backup("pre-import", userVersion(db)) }), // a copy before a .json file is merged in
+    // Reads rows out of one backup without changing anything: the keys that start with one of pre (at most 20 prefixes)
+    peek: (a) => {
+        const b = backupsList().find((x) => x.name === a.name);
+        if (!b) throw err("NOBACKUP", "That backup no longer exists.");
+        const pre = (Array.isArray(a.pre) ? a.pre : []).filter((x) => typeof x === "string" && x.length > 1).slice(0, 20);
+        if (!pre.length) return [];
+        const bytes = pool.exportFile(b.name);
+        inspect(bytes);
+        const tmp = new sqlite3.oo1.DB(":memory:");
+        try {
+            const p = sqlite3.wasm.allocFromTypedArray(bytes);
+            tmp.checkRc(sqlite3.capi.sqlite3_deserialize(tmp.pointer, "main", p, bytes.length, bytes.length, sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.capi.SQLITE_DESERIALIZE_RESIZEABLE));
+            const out = [];
+            pre.forEach((x) => {
+                tmp.exec({ sql: "SELECT k, v, t FROM kv WHERE v IS NOT NULL AND substr(k, 1, ?2) = ?1", bind: [x, x.length], rowMode: "array", returnValue: "resultRows" }).forEach((r) => out.push(r));
+            });
+            return out;
+        } finally { tmp.close(); }
+    },
     import: async (a) => { inspect(a.bytes); return replaceWith(a.bytes, "pre-import"); },
     restore: async (a) => {
         const b = backupsList().find((x) => x.name === a.name);

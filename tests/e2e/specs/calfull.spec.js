@@ -261,11 +261,10 @@ test("full screen in one tap: Plan, Notes and Pages switch in place, days move, 
     await expect(bar.locator(".cal-fbar__today")).toHaveCount(0);
     await page.goto("about:blank");
     await page.goto("/locked/#cal=d/" + day);
-    // remembered: the day opens full screen in the part used last, until it is closed
-    await expect(page.locator('.cal.is-focus[data-fm="plan"]')).toHaveCount(1, { timeout: 20000 });
-    await page.keyboard.press("Escape");
+    // a reload (and the Calendar tab) opens the usual day page, never the full screen
+    await expect(page.locator(".cal-bar")).toBeVisible({ timeout: 20000 });
+    await page.waitForTimeout(600);
     await expect(page.locator(".cal.is-focus")).toHaveCount(0);
-    await expect(page.locator(".cal-bar")).toBeVisible();
     // F opens it again in the part used last
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
     await page.keyboard.press("f");
@@ -302,6 +301,13 @@ test("Today tab: today's full screen in one tap from anywhere", async ({ page },
     await tab.click();
     await expect(page.locator(".cal")).toHaveAttribute("data-v", "d");
     await expect(page.locator(".cal.is-focus")).toHaveCount(1);
+    // the Calendar tab: the usual day page, out of the full screen
+    const calTab = page.locator(".app-tabs .app-tabs__cal");
+    if (await calTab.isVisible().catch(() => false)) {
+        await calTab.click();
+        await expect(page.locator(".cal.is-focus")).toHaveCount(0);
+        await expect(page.locator(".cal-bar")).toBeVisible();
+    }
     expect(errors).toEqual([]);
 });
 

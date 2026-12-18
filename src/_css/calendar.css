@@ -598,6 +598,31 @@ html.ink-on .cal-tl__sc { border-color: color-mix(in oklab, var(--accent) 55%, v
 .cal-tl.is-full .cal-tl__hint, .cal-tl.is-full .cal-tl__penhint { display: none; }
 body:has(.cal-tl.is-full) { overflow: hidden; }
 .cal-side:has(.cal-tl.is-full) { z-index: 88; }
+.cal-tl__fs { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.cal-tl__fs .cal-btn2[aria-pressed="true"], .cal-fspg .cal-btn2[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+/* The day's notes in full screen: a panel from the right, over the plan on a narrow screen and beside it on a wide one */
+.cal-note__x, .cal-note__x[hidden] { display: none; }
+.cal-note.is-panel { position: fixed; z-index: 89; top: 61px; bottom: var(--tabs-h, 0px); right: 0; left: auto; display: flex; flex-direction: column; gap: 0.5rem; width: min(440px, 92vw); margin: 0; padding: 0.8rem; border-left: 1px solid var(--border-strong); background: var(--bg); box-shadow: -12px 0 32px rgba(0, 0, 0, 0.3); overflow-y: auto; animation: cal-note-in 0.18s ease-out; }
+.cal-note.is-panel .cal-note__x { display: inline-grid; position: absolute; top: 0.45rem; right: 0.5rem; }
+.cal-note.is-panel .cal-txw { flex: 1 1 auto; min-height: 10rem; }
+.cal-note.is-panel .cal-tx { height: 100%; min-height: 0; resize: none; }
+@keyframes cal-note-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cal-note.is-panel { animation: none; } }
+.cal-side:has(.cal-note.is-panel) { z-index: 89; }
+body:has(.cal-note.is-panel) { overflow: hidden; }
+@media (min-width: 1000px) {
+    .cal-note.is-panel { width: min(440px, 40vw); }
+    /* the plan moves left so the notes sit beside it, as wide as it was */
+    body:has(.cal-note.is-panel) .cal-tl.is-full { padding-left: max(0.6rem, calc((100vw - min(440px, 40vw) - var(--tlw, 340px)) / 2)); padding-right: max(calc(min(440px, 40vw) + 0.6rem), calc((100vw - var(--tlw, 340px) + min(440px, 40vw)) / 2)); }
+}
+/* The day's pages full screen: the rest of the day put away, a bar to get back to the plan or the notes */
+.cal-fspg { position: sticky; top: 61px; z-index: 88; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin: 0 0 0.6rem; padding: 0.5rem 0.2rem; background: var(--bg); border-bottom: 1px solid var(--border); }
+.cal-fspg__day { margin-right: auto; font-size: var(--fs-sm); font-weight: 700; }
+.cal.is-fspg > .cal-bar, .cal.is-fspg > .cal-ul { display: none; }
+.cal.is-fspg .cal-day { display: block; }
+.cal.is-fspg .cal-side { display: contents; }
+.cal.is-fspg .cal-side > :not(.cal-note.is-panel) { display: none !important; }
+.cal.is-fspg .cal-frame--paper { width: 100%; max-width: none; }
 @media (hover: none) and (pointer: coarse) { .cal-tl__rz { height: 14px; } .cal-tl__b { cursor: default; } }
 @media (prefers-reduced-motion: reduce) { .cal-tl__b { transition: none; } }
 /* Practice sessions logged by the study pages: a dashed outline and its own colour per kind, tapped to see what it was */
@@ -653,6 +678,8 @@ body:has(.cal-tl.is-full) { overflow: hidden; }
 .cal-wk:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 @media (pointer: coarse) { .cal-wk { min-width: 26px; height: 26px; } .cal-wk::after { content: ""; position: absolute; inset: -9px; } }
 .cal-rvbtn[hidden] { display: none; }
+.cal-fsbtn[hidden] { display: none; }
+.cal-fsbtn svg { width: 17px; height: 17px; }
 .cal-rvbtn svg { flex: none; }
 
 /* The review of a week: totals, a bar for each day, what was studied, then a few lines looking back */

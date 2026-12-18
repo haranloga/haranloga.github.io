@@ -132,3 +132,86 @@ test("week notes: as wide as the page, tall enough to write in, full screen, and
     await expect(page.locator(".cal-pnote textarea")).toHaveValue(/Plan for Perth/, { timeout: 20000 });
     expect(errors).toEqual([]);
 });
+
+// One tap from the calendar's bar into full screen; the day's notes slide in from the side and the day's pages open
+// without leaving full screen; the pen writes on the pages there and the writing stays with the day
+const cink = (page, f) => page.evaluate((f) => { const c = [...document.querySelectorAll(".ink-cv:not(.ink-cv--panel)")].find((x) => x.isConnected && x.__ink); return c ? c.__ink[f]() : null; }, f);
+test("full screen in one tap, the notes from the side, the day's pages, Esc back step by step", async ({ page }) => {
+    const errors = watchErrors(page);
+    const day = "2026-11-25";
+    const tl = await openDay(page, day);
+    const vp = page.viewportSize();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const fs = page.locator(".cal-bar .cal-fsbtn");
+    await expect(fs).toBeVisible();
+    await fs.click();
+    await expect(tl).toHaveClass(/is-full/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "the bar still fits").toBe(true);
+    // the notes slide in, typing goes in
+    await tl.locator('[data-tl-a="notes"]').click();
+    const note = page.locator(".cal-note.is-panel");
+    await expect(note).toBeVisible();
+    const nb = await note.boundingBox();
+    expect(nb.x, "inside the window").toBeGreaterThanOrEqual(-1);
+    expect(nb.x + nb.width).toBeLessThanOrEqual(vp.width + 1);
+    expect(nb.height, "tall enough to write in").toBeGreaterThan(vp.height * 0.4);
+    if (vp.width >= 1000) {
+        const g = await tl.locator(".cal-tl__g").boundingBox();
+        expect(g.x + g.width, "beside the plan on a wide screen").toBeLessThanOrEqual(nb.x + 2);
+    }
+    const ta = note.locator("textarea");
+    await expect(ta).toBeFocused();
+    await page.keyboard.type("Bring the Lyon map");
+    await expect(ta).toHaveValue(/Bring the Lyon map/);
+    // Esc closes the notes first, the plan stays full screen
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".cal-note.is-panel")).toHaveCount(0);
+    await expect(tl).toHaveClass(/is-full/);
+    // the day's pages full screen: the rest of the day put away, as wide as the page
+    await tl.locator('[data-tl-a="pages"]').click();
+    await expect(page.locator(".cal.is-fspg")).toHaveCount(1);
+    await expect(page.locator(".cal-fspg")).toBeVisible();
+    await expect(page.locator(".cal-tl.is-full")).toHaveCount(0);
+    await expect(page.locator(".cal-bar")).toBeHidden();
+    await expect(page.locator(".cal-pages")).toBeVisible();
+    const sh = await page.locator(".cal-sheet").boundingBox();
+    expect(sh.width, "the pages as wide as the window").toBeGreaterThan(vp.width * 0.8 - 40);
+    // write on the page with the pen
+    const c0 = (await cink(page, "count")) || 0;
+    await page.locator(".ink-fab").filter({ visible: true }).first().click();
+    await expect.poll(() => cink(page, "on")).toBe(true);
+    const bar = await page.locator(".cal-fspg").boundingBox();
+    const y0 = Math.round(Math.max(bar.y + bar.height + 80, sh.y + 80)), x0 = Math.round(sh.x + sh.width * 0.3);
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) await page.mouse.move(x0 + i * 10, y0 + (i % 3) * 5);
+    await page.mouse.up();
+    await expect.poll(() => cink(page, "count")).toBe(c0 + 1);
+    // the notes from the pages too
+    await page.locator('.cal-fspg [data-a="fs-notes"]').click();
+    await expect(page.locator(".cal-note.is-panel")).toBeVisible();
+    await page.locator('.cal-note.is-panel [data-a="fs-notes"]').click();
+    await expect(page.locator(".cal-note.is-panel")).toHaveCount(0);
+    // back to the plan, and Esc out of everything
+    await page.locator('.cal-fspg [data-a="fs-plan"]').click();
+    await expect(page.locator(".cal-tl.is-full")).toHaveCount(1);
+    await expect(page.locator(".cal.is-fspg")).toHaveCount(0);
+    await page.locator('[data-tl="pen"]').click(); // pen off, so keys reach the calendar
+    await expect.poll(() => cink(page, "on")).toBe(false);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".cal-tl.is-full")).toHaveCount(0);
+    await expect(page.locator(".cal-bar")).toBeVisible();
+    // F opens it again
+    await page.locator(".cal-title").focus();
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press("f");
+    await expect(page.locator(".cal-tl.is-full")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    // the notes and the writing are kept with that day
+    await page.waitForTimeout(1500);
+    await page.goto("about:blank");
+    await page.goto("/locked/#cal=d/" + day);
+    await expect(page.locator(".cal-note textarea")).toHaveValue(/Bring the Lyon map/, { timeout: 20000 });
+    await expect.poll(() => cink(page, "count"), { timeout: 15000 }).toBe(c0 + 1);
+    expect(errors).toEqual([]);
+});

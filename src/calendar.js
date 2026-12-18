@@ -92,7 +92,7 @@
 
     let S = null; // the open calendar
     // The calendar button while the calendar is open: back to today, in the view you are in
-    window.__calToday = () => { if (!S) return false; go(S.v, today(), "replace"); window.scrollTo(0, 0); return true; };
+    window.__calToday = () => { if (!S) return false; go(S.v, today(), "replace"); if (S && S.fm) fmSet("", true); window.scrollTo(0, 0); return true; }; // the Calendar tab: the usual view, out of the full screen
     // The tab bar's Folders while the calendar is open: every folder (already there: back to the top)
     window.__calFolders = () => { if (!S) return false; if (!S.fv || S.fv.k !== "home") goF({ k: "home" }, "push"); else window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return true; };
     // The tab bar marks what the calendar shows: Calendar for a view, Folders for the folders and their pages
@@ -108,7 +108,7 @@
         if (S && S.sec.isConnected) {
             if (want.fv) goF(want.fv, "replace");
             else if (want.focus) { const m = S.v === "d" && !S.fv && S.fm ? S.fm : fmLast(); go("d", want.d, "replace"); fmSet(m); }
-            else go(want.v, want.d, "replace");
+            else { go(want.v, want.d, "replace"); if (S && S.fm) fmSet("", true); } // the Calendar tab: the usual view, never the full screen
             return;
         }
         if (!St() || !St().ready()) return;
@@ -133,7 +133,8 @@
         const held = window.__pagePen;
         if (held) held.api.cleanup();
         S = { sec, host, held, from: null, body: sec.querySelector(".cal-body"), v: want.v, d: want.d, ink: null, penOn: false, docs: new Map(), acts: new Map(), prac: new Map(), drawn: new Set(), study: {}, day: ymd(today()), seq: 0, saveT: 0, offs: [], dirty: new Set(), per: null, notes: null, me: null, fv: null, fvUi: {}, hst: history.state && typeof history.state === "object" && !history.state.__lg ? Object.assign({}, history.state) : null };
-        if (S.v === "d") S.fsWant = want.focus ? { m: fmLast() } : { m: fsPref().m };
+        // only the Today tab opens the full screen; the Calendar tab and a reload open the usual day page
+        if (S.v === "d" && want.focus) S.fsWant = { m: fmLast() };
         sec.addEventListener("click", onClick);
         sec.addEventListener("input", onInput);
         sec.addEventListener("change", onChange);
@@ -689,6 +690,7 @@
         await load();
         if (!S || seq !== S.seq) return;
         if (await carry()) { if (!S || seq !== S.seq) return; }
+        rescueOnce();
         ulDraw();
         if (S.fv) return fvDraw(keep); // a folder or a page is shown in place of the view
         const { v, d, sec } = S;
@@ -1426,6 +1428,26 @@
         if (res && S) S.docs.set(ty, res);
         return true;
     }
+    // Pages, names and folder pages that a sync hid before it was fixed (St().rescue): looked for once on this device, in
+    // a quiet moment after the calendar opens; what comes back is said once. It only adds, never removes.
+    function rescueOnce() {
+        if (!S || S.rescued || !St().rescue || document.prerendering) return;
+        S.rescued = true;
+        try { if (localStorage.getItem("cal-rescue-1") || (navigator.webdriver && !localStorage.getItem("cal-rescue-test"))) return; } catch (e) { return; }
+        const s = S;
+        setTimeout(() => {
+            if (S !== s) return;
+            St().rescue().then((r) => {
+                if (!r) return; // locked: looked for again next time
+                try { localStorage.setItem("cal-rescue-1", String(Date.now())); } catch (e) { /* blocked */ }
+                const msg = window.__calRescueSaid ? window.__calRescueSaid(r) : "";
+                if (!msg || S !== s) return;
+                S.docs.clear(); S.notes = null; S.notesBad = false;
+                draw(true);
+                toast(msg);
+            }, () => {});
+        }, 2500);
+    }
     // Unfinished to-dos of days before today come along to today (once a day, when the calendar opens or the day turns)
     async function carry() {
         const t = ymd(today());
@@ -1659,7 +1681,7 @@
         const y = bar.getBoundingClientRect().top + window.scrollY - 61;
         window.scrollTo({ top: Math.max(0, y), behavior: "instant" });
     }
-    // Full screen is remembered: the day opens the way it was left after a reload, and the Today tab opens the part last used
+    // The part of the full screen last used is remembered, so the Today tab opens on it
     const FS_KEY = "cal-fs";
     function fsPref() { try { const o = JSON.parse(localStorage.getItem(FS_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
     function fsPrefSet(m) {

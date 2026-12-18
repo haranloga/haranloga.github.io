@@ -33,7 +33,7 @@ window.__publicTitle = function (root) {
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
     const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|ncchat:|aichat:|rough:|qb:|cal:|calact:|calprac:|calpen:|scratch-list$|fc-settings$|recent-pages$|speak:)/;
-    const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap"]);
+    const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap", "peek"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
         get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -589,6 +589,21 @@ const LS = (() => {
             return swap("import", { bytes: new Uint8Array(await file.arrayBuffer()) });
         },
         restore: (name) => swap("restore", { name }),
+        // A copy of the database before something is merged in (kept with the others, so Restore can take it back)
+        snapshot: async () => { await needDb(); await flushAll(); return rpc("snap", {}, 20000); },
+        // The rows of every copy this device keeps (the daily copy and the ones made before a restore or an import) whose
+        // keys start with one of pre: [{ at, kind, rows: [[k, v, t]] }], newest first. Reads only; [] where there are none
+        backupRows: async (pre) => {
+            try { await needDb(); } catch (e) { return []; }
+            let inf;
+            try { inf = await rpc("info", {}, 6000); } catch (e) { return []; }
+            const out = [];
+            for (const b of (inf && inf.backups) || []) {
+                if (!b || b.kind === "corrupt") continue;
+                try { out.push({ at: b.at, kind: b.kind, rows: await rpc("peek", { name: b.name, pre }, 30000) }); } catch (e) { /* an older worker, or a copy that can't be read: passed over */ }
+            }
+            return out.sort((a, b) => (a.at < b.at ? 1 : -1));
+        },
         protect: async () => { try { return await navigator.storage.persist(); } catch (e) { return false; } },
         getItem(k) {
             if (held.has(k)) return held.get(k);
@@ -678,7 +693,7 @@ const LS = (() => {
             const bk = (s.backups || []).map((b) => `<li><span><b>${esc(KIND[b.kind] || b.kind)}</b><small>${esc(when(b.at))} &middot; ${size(b.size)}</small></span><span class="ldb__row-acts">${b.kind === "corrupt" ? "" : `<button type="button" class="lib-tool" data-restore="${esc(b.name)}">Restore</button>`}<button type="button" class="lib-tool" data-dl="${esc(b.name)}">Download</button></span></li>`).join("");
             body.innerHTML = `${s.recovered ? `<p class="ldb__p is-bad">The database file was damaged, so ${s.recovered.from ? "the copy from " + esc(when(s.recovered.from)) + " was brought back" : "a new one was started"}.</p>` : ""}
 <dl class="ldb__dl">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>
-<div class="ldb__acts">${s.volatile ? "" : `<button type="button" class="lib-tool lib-tool--on" data-act="json" title="One file with your notes, ink, ticks, flashcards, study time and settings, locked with your password. Restore it on any device">Download encrypted backup</button><button type="button" class="lib-tool" data-act="import">Restore a backup...</button>`}${db ? `<button type="button" class="lib-tool" data-act="export" title="The whole database as it is on this device, locked with your password. Restoring it replaces what is here">Download database copy</button>` : ""}${s.persisted === false ? `<button type="button" class="lib-tool" data-act="protect">Keep this data safe</button>` : ""}</div>
+<div class="ldb__acts">${s.volatile ? "" : `<button type="button" class="lib-tool lib-tool--on" data-act="json" title="One file with your notes, ink, ticks, flashcards, study time and settings, locked with your password. Restore it on any device">Download encrypted backup</button><button type="button" class="lib-tool" data-act="import">Restore a backup...</button>${window.__calStore && window.__calStore.rescue ? `<button type="button" class="lib-tool" data-act="calrescue" title="Look through the copies this device keeps and the sync history, and put back calendar pages, folders and notes that are missing now. Nothing that is here now is removed or changed">Find lost calendar pages</button>` : ""}`}${db ? `<button type="button" class="lib-tool" data-act="export" title="The whole database as it is on this device, locked with your password. Restoring it replaces what is here">Download database copy</button>` : ""}${s.persisted === false ? `<button type="button" class="lib-tool" data-act="protect">Keep this data safe</button>` : ""}</div>
 <input type="file" accept=".json,application/json,.sqlite3,.sqlite,.db,application/vnd.sqlite3,application/x-sqlite3" hidden data-file>
 <label class="ldb__rem"><input type="checkbox" data-gloss${window.__glossary && !window.__glossary.isOff() ? " checked" : ""}> Show definitions for technical terms</label>
 ${window.__wake ? `<label class="ldb__rem">Keep the screen on for <select data-wake aria-label="Keep the screen on">${[[0, "off (sleeps as usual)"], [10, "10 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [-1, "as long as a page is open"]].map(([v, t]) => `<option value="${v}"${window.__wake.get() === v ? " selected" : ""}>${t}</option>`).join("")}</select> after my last touch</label>` : ""}
@@ -820,6 +835,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             else if (b.dataset.act === "json") run(async () => { const n = await LS.exportJson(); await draw(); say(`Encrypted backup downloaded: ${n} saved item${n === 1 ? "" : "s"}, locked with your password. Restore it on any device from this dialog.`); });
             else if (b.dataset.dl) run(() => LS.exportFile(b.dataset.dl), "Downloaded, locked with your password.");
             else if (b.dataset.act === "import") body.querySelector("[data-file]").click();
+            else if (b.dataset.act === "calrescue") run(async () => { const r = await window.__calStore.rescue(); say(!r ? "Unlock the library first, then try again." : window.__calRescueSaid(r) || "Nothing was missing: every calendar page, folder and note in the older copies is here."); });
             else if (b.dataset.act === "protect") run(async () => { const ok = await LS.protect(); await draw(); say(ok ? "Done. This data is now kept safe." : "The browser did not allow it. Installing the app often helps.", !ok); });
             else if (b.dataset.restore) {
                 if (!window.confirm("Replace everything on this device with this copy? A copy of what you have now is kept first.")) return;
@@ -7247,6 +7263,155 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         watch: (fn) => (LS.watch ? LS.watch((k, remote) => { if (k && (k.startsWith("cal:") || k.startsWith("ink:/locked/calendar/") || k.startsWith("calact:") || k.startsWith("calprac:") || k.startsWith("calpen:") || k.startsWith("cards-log:") || k === "qb:state" || k.startsWith("nc:"))) fn(k, remote); }) : null),
         tags: CAL_TAGS.slice(),
     };
+    // ── Putting back calendar items that a sync hid ──
+    // Before a fix, a day changed on two devices kept only the later device's copy of the whole day, so pages (and their
+    // names) added on one device could be hidden when the other carried a to-do over. rescue() looks through the copies
+    // this device keeps (the daily copy and the ones made before a restore or an import) and, when sync is set up, the
+    // sync history of the last three weeks, and puts back what is missing now: a day's pages, to-dos and study blocks;
+    // the first page's name, the typed note and the label where the day has none now; folders, folder pages and
+    // a folder page's text where it has none now; and the drawing of each page it brings back. Pages whose drawing is
+    // still here but which no list names come back as "Recovered page". It only adds: nothing that is there now is
+    // removed or changed, and what was removed on purpose (kept as a short removed record) stays removed. A copy of the
+    // database is kept first. Answers the counts, or null when the library is locked.
+    const rescueDec = async (str) => {
+        try {
+            const o = typeof str === "string" ? JSON.parse(str) : str;
+            if (!o || typeof o.iv !== "string" || typeof o.ct !== "string" || !palKey) return null;
+            return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(o.iv) }, palKey, b64(o.ct))));
+        } catch (e) { return null; } // another password, or not a saved value
+    };
+    // What rescue() put back, in words ("" when nothing)
+    const rescueSaid = (r) => {
+        if (!r) return "";
+        const pl = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+        const parts = [r.pages && pl(r.pages, "day page"), r.notes && pl(r.notes, "folder page"), r.folders && pl(r.folders, "folder"), r.names && pl(r.names, "page name"), r.todos && pl(r.todos, "to-do"), r.blocks && pl(r.blocks, "study block"), r.texts && pl(r.texts, "note"), r.inks && pl(r.inks, "drawing")].filter(Boolean);
+        return parts.length ? "Brought back " + (parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0]) + " from older copies." : "";
+    };
+    window.__calRescueSaid = rescueSaid;
+    let rescueRun = null;
+    window.__calStore.rescue = (opts) => rescueRun || (rescueRun = (async () => {
+        if (!palKey) return null;
+        const cs = window.__calStore, rep = { pages: 0, names: 0, todos: 0, blocks: 0, texts: 0, folders: 0, notes: 0, inks: 0 };
+        const years = new Set(cs.years()), vers = new Map(), oldInk = new Map();
+        const add = (k, v) => { if (!v) return; if (!vers.has(k)) vers.set(k, []); vers.get(k).push(v); };
+        const copies = LS.backupRows ? await LS.backupRows(["cal:", "ink:/locked/calendar/"]).catch(() => []) : [];
+        for (const b of copies) {
+            for (const [k, v] of b.rows || []) {
+                if (/^cal:\d{4}$/.test(k)) { years.add(+k.slice(4)); add(k, await rescueDec(v)); }
+                else if (k === "cal:notes") add(k, await rescueDec(v));
+                else if (k.startsWith("ink:/locked/calendar/") && typeof v === "string" && !oldInk.has(k)) oldInk.set(k, v); // copies come newest first
+            }
+        }
+        if (!(opts && opts.local) && window.__sync && window.__sync.history) {
+            const t = new Date().getFullYear();
+            years.add(t); years.add(t - 1);
+            const h = await window.__sync.history([...years].map((y) => "cal:" + y).concat(["cal:notes"]), 21, 40).catch(() => null);
+            if (h) Object.keys(h).forEach((k) => (h[k] || []).forEach((v) => add(k, v)));
+        }
+        if (vers.size || oldInk.size) { try { if (LS.snapshot) await LS.snapshot(); } catch (e) { /* a copy that can't be made doesn't stop this: it only adds */ } }
+        // the newest version of each item, by id, over every older copy
+        const byId = (lists) => { const m = new Map(); lists.forEach((l) => (Array.isArray(l) ? l : []).forEach((e) => { const w = m.get(e.id); if (!w || e.t > w.t) m.set(e.id, e); })); return m; };
+        const newest = (list, f) => list.filter((r) => r[f]).sort((a, b) => b.t - a.t)[0];
+        const back = new Set(); // ink paths of the pages brought back
+        // puts back into c (a year's days) what the older copies d have and c lacks; counts into r (null: a dry run)
+        const dayBack = (c, old, r) => {
+            let any = 0;
+            const cnt = (n, v) => { any += v; if (r) r[n] += v; };
+            const days = new Set();
+            old.forEach((d) => Object.keys(d.d).forEach((k) => days.add(k)));
+            days.forEach((k) => {
+                const was = old.map((d) => d.d[k]).filter(Boolean), cur = Object.assign({ t: 0 }, c.d[k] || {});
+                let ch = false;
+                [["pg", "pages"], ["td", "todos"], ["bk", "blocks"]].forEach(([f, n]) => {
+                    const have = new Set((cur[f] || []).map((e) => e.id)), more = [];
+                    byId(was.map((x) => x[f])).forEach((e, id) => { if (!have.has(id) && !e.del) more.push(Object.assign({}, e)); });
+                    if (!more.length) return;
+                    cur[f] = (cur[f] || []).concat(more);
+                    cnt(n, more.length);
+                    ch = true;
+                    if (f === "pg" && r) more.forEach((e) => { if (!e.ref) back.add(calPath("d", k) + e.id + "/"); });
+                });
+                if (!cur.pn) { const x = newest(was, "pn"); if (x) { cur.pn = x.pn; cnt("names", 1); ch = true; } }
+                if (!cur.tx) { const x = newest(was, "tx"); if (x) { cur.tx = x.tx; if (x.hx) cur.hx = x.hx; cnt("texts", 1); ch = true; } }
+                if (!cur.lb) { const x = newest(was, "lb"); if (x) { cur.lb = x.lb; any++; ch = true; } }
+                if (ch) { cur.t = Date.now(); c.d[k] = cur; }
+            });
+            return any;
+        };
+        for (const y of years) {
+            const key = calKey(y), old = (vers.get(key) || []).map(calClean);
+            if (!key || !old.length) continue;
+            if (!dayBack(JSON.parse(JSON.stringify(await cs.read(y))), old, null)) continue; // nothing missing: nothing is written
+            const res = await cs.update(y, (c) => { dayBack(c, old, rep); return c; });
+            if (!res) return null; // saved under another password: nothing is written over it
+        }
+        const notesBack = (c, oldN, r) => {
+            let any = 0;
+            [["f", "folders"], ["n", "notes"], ["tp", ""]].forEach(([f, n]) => {
+                const have = new Set(c[f].map((e) => e.id)), more = [];
+                byId(oldN.map((d) => d[f])).forEach((e, id) => { if (!have.has(id) && !e.del) more.push(Object.assign({}, e)); });
+                if (!more.length) return;
+                c[f] = c[f].concat(more);
+                any += more.length;
+                if (r && n) r[n] += more.length;
+                if (r && f === "n") more.forEach((e) => back.add(calPath("n", e.id)));
+            });
+            c.n.forEach((x) => {
+                if (x.del || x.tx) return;
+                const w = newest(oldN.map((d) => d.n.find((e) => e.id === x.id && !e.del)).filter(Boolean), "tx");
+                if (w) { x.tx = w.tx; if (w.hx) x.hx = w.hx; any++; if (r) r.texts++; }
+            });
+            return any;
+        };
+        const oldN = (vers.get("cal:notes") || []).map(notesClean);
+        if (oldN.length) {
+            const cur = await cs.doc("notes");
+            if (!cur) return null;
+            if (notesBack(JSON.parse(JSON.stringify(cur)), oldN, null)) {
+                const res = await cs.docSet("notes", (c) => { notesBack(c, oldN, rep); return c; });
+                if (!res) return null;
+            }
+        }
+        // the drawing of each page brought back, where it is gone here (one that is here is never replaced)
+        back.forEach((p) => { const k = "ink:" + p, v = oldInk.get(k); if (v && !LS.getItem(k)) { LS.setItem(k, v); rep.inks++; } });
+        // a page whose drawing is here but which no list names any more: put back as "Recovered page"
+        const drawn = cs.drawn(), lost = new Map(), lostN = [];
+        drawn.forEach((p) => {
+            const m = /^\/locked\/calendar\/d\/(\d{4}-\d{2}-\d{2})\/(p[a-z0-9]{4,14})\/$/.exec(p);
+            if (m) { if (!lost.has(m[1])) lost.set(m[1], []); lost.get(m[1]).push(m[2]); return; }
+            const n = /^\/locked\/calendar\/n\/(n[a-z0-9]{4,16})\/$/.exec(p);
+            if (n) lostN.push(n[1]);
+        });
+        if (lost.size) {
+            const named = new Set();
+            for (const y of years) { const d = await cs.read(y); Object.keys(d.d).forEach((k) => (d.d[k].pg || []).forEach((e) => named.add(e.id))); }
+            const byYear = new Map();
+            lost.forEach((ids, k) => ids.forEach((id) => { if (named.has(id)) return; const y = +k.slice(0, 4); if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push([k, id]); }));
+            for (const [y, l] of byYear) {
+                const res = await cs.update(y, (c) => {
+                    l.forEach(([k, id]) => {
+                        const r = Object.assign({ t: 0 }, c.d[k] || {}), pg = (r.pg || []).slice();
+                        if (pg.some((e) => e.id === id)) return;
+                        pg.push({ id, t: 1, n: "Recovered page " + (pg.filter((e) => !e.del).length + 2) });
+                        r.pg = pg; r.t = Date.now(); c.d[k] = r;
+                        rep.pages++;
+                    });
+                    return c;
+                });
+                if (!res) return null;
+            }
+        }
+        if (lostN.length) {
+            const cur = await cs.doc("notes");
+            const miss = cur ? lostN.filter((id) => !cur.n.some((e) => e.id === id)) : [];
+            if (miss.length) {
+                const d = new Date(), day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+                const res = await cs.docSet("notes", (c) => { miss.forEach((id, i) => { if (!c.n.some((e) => e.id === id)) { c.n.push({ id, t: 1, d: day, f: "", ti: "Recovered page " + (i + 1) }); rep.notes++; } }); return c; });
+                if (!res) return null;
+            }
+        }
+        return rep;
+    })().finally(() => { rescueRun = null; }));
     // ── Alarms on study blocks: any open library page looks every 20 seconds for a block of today whose alarm time (al
     // minutes before its start) has come, and rings once: a notification (through the offline worker, so it shows while
     // the tab is in the background on a phone), a short tone and a buzz, and a message on the page. Each alarm rings once
@@ -11939,7 +12104,30 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
     // Two versions of one entry that both changed: join what can be joined
     const isObj = (x) => x && typeof x === "object" && !Array.isArray(x);
     const tOf = (x) => (isObj(x) ? (Number.isFinite(x.t) ? x.t : Number.isFinite(x.ts) ? x.ts : null) : null);
-    const JOIN_ITEMS = ["td", "bk"];
+    const JOIN_ITEMS = ["td", "bk", "pg"];
+    // A calendar day's record (cal:<year> d): its to-dos, study blocks and pages are joined item by item, and each of its
+    // other fields (the first page's name, the typed note and its highlights, the tag, the label, the paper) keeps the
+    // change made on either device. Before, the later record won whole, so a day changed on one device (a to-do carried
+    // over) could hide the pages added on another; pages are never dropped by a sync again.
+    const DAY_KEYS = new Set(["t", "tx", "hx", "tg", "lb", "bg", "hg", "td", "bk", "pn", "pg"]);
+    const DAY_FIELDS = [["pn"], ["tx", "hx"], ["tg"], ["lb"], ["bg"], ["hg"]];
+    const isDay = (x) => isObj(x) && Number.isFinite(x.t) && Object.keys(x).every((k) => DAY_KEYS.has(k));
+    // o: the day as both had it at the last sync (or undefined); w the later record, l the other. A field only l changed
+    // since then takes l's change; with no o, a page name only l has is kept (a name is renamed, never removed)
+    function dayFields(out, o, w, l) {
+        DAY_FIELDS.forEach((g) => {
+            const pick = (x) => g.map((k) => (x && k in x ? x[k] : undefined));
+            const W = pick(w), L = pick(l);
+            if (eqv(W, L)) return;
+            let take = false;
+            if (isDay(o)) { const O = pick(o); take = eqv(W, O) && !eqv(L, O); }
+            else take = g[0] === "pn" && W[0] === undefined && typeof L[0] === "string";
+            if (!take) return;
+            if (out === w) out = Object.assign({}, w);
+            g.forEach((k, i) => { if (L[i] === undefined) delete out[k]; else out[k] = L[i]; });
+        });
+        return out;
+    }
     function joinVal(a, b) { // b is the newer side; wins where they can't be joined
         if (Array.isArray(a) && Array.isArray(b)) {
             const idd = (l) => l.length && l.every((x) => isObj(x) && (typeof x.id === "string" || typeof x.id === "number"));
@@ -11964,6 +12152,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 const w = ta > tb ? a : b, o = w === a ? b : a, timed = (l) => Array.isArray(l) && l.every((x) => isObj(x) && typeof x.id === "string" && Number.isFinite(x.t));
                 let out = w;
                 JOIN_ITEMS.forEach((k) => { if (timed(o[k]) && o[k].length && (w[k] === undefined || timed(w[k]))) { if (out === w) out = Object.assign({}, w); out[k] = w[k] ? joinVal(o[k], w[k]) : o[k]; } });
+                if (isDay(a) && isDay(b)) out = dayFields(out, undefined, w, o);
                 return out;
             }
             const out = {};
@@ -12019,6 +12208,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                     if (out === w) out = Object.assign({}, w);
                     out[k] = w[k] === undefined ? l[k] : join3(timed(o[k]) ? o[k] : undefined, l[k], w[k]);
                 });
+                if (isDay(a) && isDay(b)) out = dayFields(out, o, w, l);
                 return out;
             }
             const out = {};
@@ -12353,6 +12543,42 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         now: () => syncNow(),
         compact: () => syncNow({ compact: true }), // test hook: sync, then clear the history whatever its size
         fileOf: (k) => syFile(syShard(String(k))), // test hook: which sync file holds an entry; reads nothing
+        // The pages that older copies of one year's calendar on GitHub listed for each day, newest copy first: read only, to
+        // bring back pages a sync once hid. {day: {pg: [entries], pn}} from up to `max` saved versions of the last `days`
+        // days; null when sync isn't set up here. It changes nothing on GitHub or on this device.
+        // Earlier versions of some entries, read from the sync repository's history (the last days days, at most max
+        // versions of each file): { key: [value, ...] } newest first, opened with the library key; null when sync is off.
+        // Reads only. Used to find calendar pages that a sync hid, so they can be put back.
+        history: async (keys, days, max) => {
+            const cfg = await syCfg();
+            if (!cfg || !Array.isArray(keys)) return null;
+            const out = {}, since = new Date(Date.now() - Math.min(60, days || 14) * 864e5).toISOString(), files = new Map();
+            keys.slice(0, 40).forEach((k) => { if (typeof k !== "string") return; out[k] = []; const n = syFile(syShard(k)); if (!files.has(n)) files.set(n, []); files.get(n).push(k); });
+            for (const [name, ks] of files) {
+                let list = [];
+                try {
+                    const r = await gh(cfg, "GET", "/repos/" + cfg.repo + "/commits?path=" + encodeURIComponent(name) + "&since=" + encodeURIComponent(since) + "&per_page=" + Math.min(100, max || 30));
+                    if (!r.ok) continue;
+                    list = (await r.json()).filter((c) => c && typeof c.sha === "string" && /^[0-9a-f]{40,64}$/.test(c.sha)).slice(0, max || 30);
+                } catch (e) { if (e && (e.code === "LOCKED" || e.code === "PAUSED")) return out; continue; }
+                for (const c of list) {
+                    try {
+                        const m = await gh(cfg, "GET", "/repos/" + cfg.repo + "/contents/" + name + "?ref=" + c.sha);
+                        if (!m.ok) continue;
+                        const sha = (await m.json()).sha;
+                        if (!/^[0-9a-f]{40,64}$/.test(sha || "")) continue;
+                        const items = (await syGet(cfg, name, sha, true)).items;
+                        for (const k of ks) {
+                            const it = items[k];
+                            if (!it || typeof it[0] !== "string") continue;
+                            const x = await syParse(it[0]).catch(() => null);
+                            if (x && x.s) out[k].push(x.v);
+                        }
+                    } catch (e) { if (e && (e.code === "LOCKED" || e.code === "PAUSED")) return out; } // one copy that can't be read is passed over
+                }
+            }
+            return out;
+        },
         join: (a, b) => joinVal(a, b), // test hook: how two changed copies of one value are joined (b the newer); changes nothing
         join3: (o, a, b) => join3(o, a, b), // test hook: the same with o, the value both had at the last sync
         seal: (v) => (palKey ? syReseal(v) : Promise.resolve(null)), // test hook: a value encrypted with the library key, as highlights are; reads nothing

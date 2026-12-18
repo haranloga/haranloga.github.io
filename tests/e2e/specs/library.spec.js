@@ -23,7 +23,7 @@ test("wrong password is refused, right one opens the library", async ({ page }, 
     await page.locator('[data-tg="cards"]').fill("15");
     await page.locator("[data-tg-save]").click();
     await expect(page.locator(".lib-today__ml", { hasText: "Cards today" })).toContainText("of 15");
-    await expect(page.locator(".app-tabs .app-tabs__b")).toHaveCount(7);
+    await expect(page.locator(".app-tabs .app-tabs__b")).toHaveCount(8);
     await shots(page, testInfo, "library");
     expect(errors).toEqual([]);
 });

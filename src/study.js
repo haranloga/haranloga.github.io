@@ -1095,7 +1095,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
     });
     // Back from the page (back/forward cache): the old name must not linger on the card
     window.addEventListener("pageshow", (e) => { if (e.persisted) document.querySelectorAll(".lib-card__title").forEach((x) => { x.style.viewTransitionName = ""; }); });
-    // Phones and touch tablets: Today, Library, Questions, Calendar, Flashcards (with how many are due), Recent pages and Search, always one tap away
+    // Phones and touch tablets: Today, Library, Questions, Calendar, the calendar's Folders, Flashcards (with how many are due), Recent pages and Search, always one tap away
     const I = {
         lib: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4zM16.5 5.5l3.5 1-3 12.5-3.5-1z"/></svg>',
         cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17.2h2"/></svg>',
@@ -1103,6 +1103,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="13" height="13" rx="2"/><path d="M7.5 4h11a2 2 0 0 1 2 2v11"/></svg>',
         notes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h4"/></svg>',
         today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M9.5 15l1.8 1.8 3.4-3.6"/></svg>',
+        folders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>',
         recent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3h3"/><path d="M12 8v4.2l2.8 1.8"/></svg>',
         qs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M10.2 8.6a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1M12 13.4v.1"/></svg>',
     };
@@ -1118,11 +1119,11 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         const qb = /^\/locked\/questions\//.test(location.pathname);
         const cardsBtn = `<button type="button" class="app-tabs__b" data-t="cards" aria-haspopup="dialog">${I.cards}<span>Cards</span>${due ? `<b class="app-tabs__n" aria-label="${due} due">${due > 99 ? "99+" : due}</b>` : ""}</button>`;
         const tn = new Date(), tk = tn.getFullYear() + "-" + String(tn.getMonth() + 1).padStart(2, "0") + "-" + String(tn.getDate()).padStart(2, "0");
-        nav.innerHTML = `<a class="app-tabs__b" href="/locked/#cal=d/${tk}" data-t="today" data-cal-link>${I.today}<span>Today</span></a><a class="app-tabs__b${home ? " is-here" : " pr-tab"}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><a class="app-tabs__b${qb ? " is-here" : /^\/locked\/speaking\//.test(location.pathname) ? "" : " pr-tab"}" href="/locked/questions/"${qb ? ' aria-current="page"' : ""}>${I.qs}<span>Questions</span></a><a class="app-tabs__b app-tabs__cal" href="/locked/#cal">${I.cal}<span>Calendar</span></a>${cardsBtn}<button type="button" class="app-tabs__b" data-t="recent" aria-haspopup="dialog">${I.recent}<span>Recent</span></button><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>`;
+        nav.innerHTML = `<a class="app-tabs__b" href="/locked/#cal=d/${tk}" data-t="today" data-cal-link>${I.today}<span>Today</span></a><a class="app-tabs__b${home ? " is-here" : " pr-tab"}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><a class="app-tabs__b${qb ? " is-here" : /^\/locked\/speaking\//.test(location.pathname) ? "" : " pr-tab"}" href="/locked/questions/"${qb ? ' aria-current="page"' : ""}>${I.qs}<span>Questions</span></a><a class="app-tabs__b app-tabs__cal" href="/locked/#cal">${I.cal}<span>Calendar</span></a><a class="app-tabs__b app-tabs__fold" href="/locked/#cal=f" data-t="folders" data-cal-link>${I.folders}<span>Folders</span></a>${cardsBtn}<button type="button" class="app-tabs__b" data-t="recent" aria-haspopup="dialog">${I.recent}<span>Recent</span></button><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>`;
         nav.addEventListener("click", (e) => {
             const b = e.target.closest("[data-t]");
             if (!b) return;
-            if (b.dataset.t === "today") return; // a calendar link (the calendar's own click handler opens today's page)
+            if (b.dataset.t === "today" || b.dataset.t === "folders") return; // calendar links (the calendar's own click handler opens today's page or the folders)
             if (b.dataset.t === "find" && window.__openPalette) window.__openPalette();
             else if (b.dataset.t === "recent" && window.__recent) window.__recent.open();
             else if (b.dataset.t === "cards" && window.__cardsHub) window.__cardsHub();
@@ -1262,6 +1263,8 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
                 else if (e.key === "tabs-pos" && window.__tabsPos) { const p = e.newValue === "l" || e.newValue === "r" ? e.newValue : "b"; if (p !== window.__tabsPos.get()) { document.documentElement.classList.toggle("tabs-side", p !== "b"); document.documentElement.classList.toggle("tabs-l", p === "l"); document.documentElement.classList.toggle("tabs-r", p === "r"); window.dispatchEvent(new Event("resize")); } }
             });
         }
+        // Drawn again while the calendar is open: the tab for what it shows (a calendar view, or the folders) stays marked
+        if (document.documentElement.classList.contains("cal-open")) nav.querySelector(document.documentElement.classList.contains("cal-fv-on") ? ".app-tabs__fold" : ".app-tabs__cal").setAttribute("aria-current", "page");
         document.body.appendChild(nav);
         document.body.classList.add("has-tabs");
         window.__warmTabs();
@@ -7345,6 +7348,9 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             a.setAttribute("href", "/locked/#cal=d/" + k);
             if (document.querySelector(".cal") && window.__calOpen && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__calOpen("cal=d/" + k); return; }
         }
+        // The tab bar's Folders: every folder of the calendar, pinned ones first (one more step in the tab's history, so
+        // Back returns to the calendar view it was opened from)
+        if (a.dataset.t === "folders" && document.querySelector(".cal") && window.__calFolders && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__calFolders(); return; }
         if (location.pathname === "/locked/" && !/^#(q|a|c)=/.test(location.hash)) {
             if (!document.querySelector(".cal")) { safe(() => sessionStorage.removeItem(CAL_FROM)); return; }
             if (window.__calToday && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__calToday(); }
@@ -7376,7 +7382,7 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         return true;
     };
     // Back on a page the browser kept: it is already where you were
-    window.addEventListener("pageshow", (e) => { if (!e.persisted) return; const o = safe(() => JSON.parse(sessionStorage.getItem(CAL_BACK) || "null")); if (o && o.u === calHere()) safe(() => sessionStorage.removeItem(CAL_BACK)); document.querySelectorAll(".cal-btn.is-busy, .app-tabs__cal.is-busy, .cal-back.is-busy").forEach((x) => x.classList.remove("is-busy")); });
+    window.addEventListener("pageshow", (e) => { if (!e.persisted) return; const o = safe(() => JSON.parse(sessionStorage.getItem(CAL_BACK) || "null")); if (o && o.u === calHere()) safe(() => sessionStorage.removeItem(CAL_BACK)); document.querySelectorAll(".cal-btn.is-busy, .app-tabs__cal.is-busy, .app-tabs__fold.is-busy, .cal-back.is-busy").forEach((x) => x.classList.remove("is-busy")); });
     // On the page you came back to: scroll to where you were, as the content grows, until you scroll yourself
     window.__calReturn = () => {
         const o = safe(() => JSON.parse(sessionStorage.getItem(CAL_BACK) || "null"));

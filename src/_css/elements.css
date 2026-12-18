@@ -4655,7 +4655,7 @@ html:active-view-transition-type(prev)::view-transition-new(root) { animation: a
     .locked-app .app-tabs::before { content: ""; position: absolute; z-index: -1; inset: var(--tabs-g) 0 0; border-top: 1px solid var(--border); background: color-mix(in oklab, var(--bg) 92%, transparent); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); transition: opacity var(--dur-2) var(--ease-out); }
     .app-tabs__b { pointer-events: auto; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap); border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--fs-2xs); font-weight: 500; text-decoration: none; cursor: pointer; transition: opacity var(--dur-2) var(--ease-out), visibility 0s linear 0s; }
     .app-tabs__b svg { width: 22px; height: 22px; }
-    .app-tabs__b { min-width: 0; } .app-tabs__b span { max-width: calc(100% - 4px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* seven tabs on a 360 px phone: about 51 px each */
+    .app-tabs__b { min-width: 0; } .app-tabs__b span { max-width: calc(100% - 4px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* eight tabs on a 360 px phone: 45 px each */
     .app-tabs__b.is-here, .app-tabs__b:active { color: var(--accent); }
     .app-tabs__n { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: #fff; font-size: 0.65rem; font-weight: 700; line-height: 17px; text-align: center; }
     /* the handle: a small tab on the bar's top edge, 64 by 30 to tap, drawn as a pill with an arrow */

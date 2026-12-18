@@ -133,6 +133,30 @@ test("week notes: as wide as the page, tall enough to write in, full screen, and
     await page.goto("about:blank");
     await page.goto("/locked/#cal=w/2026-12-14");
     await expect(page.locator(".cal-pnote textarea")).toHaveValue(/Plan for Perth/, { timeout: 20000 });
+    // the month's and the year's notes are as wide and as tall, with Up next beside the calendar or not
+    const roomy = async (what) => {
+        const n = page.locator(".cal-pnote");
+        await expect(n).toBeVisible({ timeout: 20000 });
+        await n.scrollIntoViewIfNeeded();
+        const b = await n.boundingBox(), body = await page.locator(".cal-body").boundingBox();
+        expect(b.width, what + ": as wide as the page").toBeGreaterThan(Math.min(900, body.width) * 0.6);
+        expect((await n.locator("textarea").boundingBox()).height, what + ": room to write").toBeGreaterThan(150);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), what + ": nothing off the side").toBe(true);
+        await expect(n.locator('[data-a="pfull"]')).toBeVisible();
+    };
+    for (const h of ["#cal=m/2026-12", "#cal=y/2026"]) {
+        await page.goto("about:blank");
+        await page.goto("/locked/" + h);
+        await roomy(h);
+        const ul = page.locator(".cal-bar .cal-ulbtn");
+        if (await ul.isVisible()) {
+            const was = await ul.getAttribute("aria-pressed");
+            await ul.click();
+            await expect(ul).not.toHaveAttribute("aria-pressed", was);
+            await roomy(h + " with Up next " + (was === "true" ? "closed" : "open"));
+            await ul.click();
+        }
+    }
     expect(errors).toEqual([]);
 });
 

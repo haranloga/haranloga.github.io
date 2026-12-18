@@ -845,7 +845,7 @@
         const room = window.innerHeight - 61 - bh - 16;
         fr.style.maxWidth = r && window.innerWidth > window.innerHeight * 1.05 ? Math.max(600, Math.round(room * r)) + "px" : "";
     }
-    function onResize() { if (!S) return; clearTimeout(S.fitT); S.fitT = setTimeout(() => { if (!S) return; ulDraw(); fit(); if (S.fm && S.fm !== "pages") fmTop(); if (S.ink) S.ink.layout(); }, 60); }
+    function onResize() { if (!S) return; clearTimeout(S.fitT); S.fitT = setTimeout(() => { if (!S) return; ulDraw(); fit(); if (S.fm === "pages") fmTop(); if (S.ink) S.ink.layout(); }, 60); }
 
     const tagStyle = (r) => (r.tg ? ` style="--tg:${TAGS[r.tg][1]}"` : "");
     const dayClass = (day, t, extra) => {
@@ -1648,7 +1648,7 @@
         S.fm = m;
         if (!quiet) fsPrefSet(m);
         fsApply();
-        fmTop();
+        if (m === "pages") fmTop();
         if (S.ink) S.ink.layout();
         if (!quiet) { const b = m ? S.sec.querySelector(`.cal-fbar [data-fmb="${m}"]`) : S.sec.querySelector(was === "plan" ? '[data-tl="full"]' : ".cal-fsbtn"); if (b && !b.hidden) b.focus({ preventScroll: true }); }
     }

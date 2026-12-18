@@ -235,7 +235,7 @@ test("full screen in one tap: Plan, Notes and Pages switch in place, days move, 
     for (let i = 1; i <= 12; i++) await page.mouse.move(x0 + i * 10, y0 + (i % 3) * 5);
     await page.mouse.up();
     await expect.poll(() => cink(page, "count")).toBe(c0 + 1);
-    await page.locator(".ink-fab").filter({ visible: true }).first().click();
+    await page.locator(".ink-done").filter({ visible: true }).first().click();
     await expect.poll(() => cink(page, "on")).toBe(false);
     // the page's writing is put away while the plan is shown, and back with the pages
     await bar.locator('[data-fmb="plan"]').click();
@@ -307,25 +307,32 @@ test("Today tab: today's full screen in one tap from anywhere", async ({ page },
 
 // Writing on a day's page stays on that page when what sits above the page grows or shrinks (a to-do added, the notes
 // grown), and never shows outside the page
-test("page writing stays on its page when what is above it moves", async ({ page }) => {
+test("page writing stays on its page when what is above it moves", async ({ page }, testInfo) => {
     const errors = watchErrors(page);
     const day = "2026-11-27";
     await openDay(page, day);
     await page.evaluate(() => localStorage.removeItem("cal-fs"));
     const sheet = page.locator(".cal-sheet");
     await sheet.scrollIntoViewIfNeeded();
+    // the page's top a little under the calendar's bar, so the line is drawn well inside it
+    await page.evaluate(() => { const s = document.querySelector(".cal-sheet"); window.scrollTo({ top: Math.max(0, s.getBoundingClientRect().top + window.scrollY - 260), behavior: "instant" }); });
+    await page.waitForTimeout(200);
     const c0 = (await cink(page, "count")) || 0;
     await page.locator(".ink-fab").filter({ visible: true }).first().click();
     await expect.poll(() => cink(page, "on")).toBe(true);
     const sh = await sheet.boundingBox();
     const vp = page.viewportSize();
     const y0 = Math.round(Math.min(sh.y + 120, vp.height - 120)), x0 = Math.round(sh.x + sh.width * 0.4);
+    // what the pen touches there: the pen's layer, over the page
+    const under = await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y), r = document.querySelector(".cal-sheet").getBoundingClientRect(); return (e ? e.className : "none") + " sheet " + [r.left, r.top, r.right, r.bottom].map(Math.round).join(","); }, [x0, y0]);
+    expect(under, "the pen's layer is under the point " + x0 + "," + y0).toMatch(/ink-cv/);
     await page.mouse.move(x0, y0);
     await page.mouse.down();
     for (let i = 1; i <= 16; i++) await page.mouse.move(x0 + i * 8, y0);
     await page.mouse.up();
+    await shots(page, testInfo, "day-page-line");
     await expect.poll(() => cink(page, "count")).toBe(c0 + 1);
-    await page.locator(".ink-fab").filter({ visible: true }).first().click();
+    await page.locator(".ink-done").filter({ visible: true }).first().click();
     await expect.poll(() => cink(page, "on")).toBe(false);
     // where the line is drawn on the pen's layer, measured from the top of the page
     const lineAt = () => page.evaluate(([x0]) => {

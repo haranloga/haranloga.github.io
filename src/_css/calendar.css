@@ -592,8 +592,9 @@ html.ink-on .cal-tl__sc { border-color: color-mix(in oklab, var(--accent) 55%, v
 .cal-tl__full:hover, .cal-tl__full[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 /* The day full screen (.cal.is-focus, data-fm plan, notes or pages): one bar at the top (the day, back and forth, Today,
    Plan, Notes and Pages, close) and one part of the day under it, filling the window. The calendar's own bar, Up next and
-   the rest of the day are put away. Plan and Notes fill the height left under the bar and the window doesn't scroll;
-   Pages scrolls like the day page does. */
+   the rest of the day are put away. Plan and Notes stand over the page, between the site's header and the bottom bar
+   (under the pen's bar), so nothing scrolls them away; Pages scrolls with the window like the day page does, so the
+   pen's writing stays on its page. */
 .cal-fbar { position: sticky; top: 61px; z-index: 88; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 0.6rem; padding: 0.5rem 0; background: var(--bg); border-bottom: 1px solid var(--border); }
 .cal-fbar__nav { display: flex; align-items: center; gap: 0.25rem; min-width: 0; margin-right: auto; }
 .cal-fbar__day { display: flex; flex-direction: column; justify-content: center; min-width: 7.5rem; padding: 0 0.35rem; line-height: 1.15; text-align: center; }
@@ -617,14 +618,19 @@ html.ink-on .cal-tl__sc { border-color: color-mix(in oklab, var(--accent) 55%, v
 .cal.is-focus .cal-side > *, .cal.is-focus .cal-frame--paper { display: none !important; }
 .cal.is-focus .cal-tl__day, .cal.is-focus .cal-tl__full { display: none; }
 /* Plan and Notes: the part fills the window under the bar */
-.cal.is-focus:is([data-fm="plan"], [data-fm="notes"]) .cal-day { height: calc(100dvh - 61px - var(--fb-h, 52px) - 0.6rem - var(--tabs-h, 0px)); min-height: 18rem; }
+.cal.is-focus:is([data-fm="plan"], [data-fm="notes"]) { position: fixed; z-index: 88; top: 61px; bottom: var(--tabs-h, 0px); left: 0; right: 0; display: flex; flex-direction: column; width: auto; margin: 0; padding: 0 max(0.75rem, env(safe-area-inset-right)) 0.6rem max(0.75rem, env(safe-area-inset-left)); background: var(--bg); }
+html.tabs-side.tabs-l .cal.is-focus:is([data-fm="plan"], [data-fm="notes"]) { left: var(--side-w, 0px); }
+html.tabs-side.tabs-r .cal.is-focus:is([data-fm="plan"], [data-fm="notes"]) { right: var(--side-w, 0px); }
+.cal.is-focus:is([data-fm="plan"], [data-fm="notes"]) > .cal-fbar { position: static; flex: none; }
+.cal.is-focus:is([data-fm="plan"], [data-fm="notes"]) > .cal-body { flex: 1 1 auto; min-height: 0; }
+.cal.is-focus:is([data-fm="plan"], [data-fm="notes"]) .cal-day { height: 100%; min-height: 0; }
 html.cal-focus body:has(.cal.is-focus:is([data-fm="plan"], [data-fm="notes"])) { overflow: hidden; }
 .cal.is-focus[data-fm="plan"] .cal-side > .cal-tl { display: flex !important; flex-direction: column; height: 100%; min-height: 0; margin: 0 auto; max-width: 900px; }
 .cal.is-focus[data-fm="plan"] .cal-tl__sc { flex: 1 1 auto; height: auto; min-height: 0; padding-bottom: 1.5rem; }
 .cal.is-focus[data-fm="plan"] .cal-tl__hint, .cal.is-focus[data-fm="plan"] .cal-tl__penhint { display: none; }
-.cal.is-focus[data-fm="notes"] .cal-day { display: flex; flex-direction: column; gap: 0.9rem; max-width: 900px; margin: 0 auto; }
+.cal.is-focus[data-fm="notes"] .cal-day { display: flex; flex-direction: column; gap: 0.9rem; max-width: 900px; margin: 0 auto; overflow-y: auto; overscroll-behavior: contain; }
 .cal.is-focus[data-fm="notes"] .cal-side > .cal-todo { display: flex !important; flex: 0 1 auto; max-height: 38%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.cal.is-focus[data-fm="notes"] .cal-side > .cal-note { display: flex !important; flex: 1 1 auto; min-height: 12rem; }
+.cal.is-focus[data-fm="notes"] .cal-side > .cal-note { display: flex !important; flex: 1 1 auto; min-height: 9rem; }
 .cal.is-focus[data-fm="notes"] .cal-note .cal-txw { flex: 1 1 auto; min-height: 6rem; }
 .cal.is-focus[data-fm="notes"] .cal-note .cal-tx { height: 100%; min-height: 0; resize: none; }
 /* on a wide screen the plan keeps the width it had (its writing is as wide as it) and the notes sit beside it */

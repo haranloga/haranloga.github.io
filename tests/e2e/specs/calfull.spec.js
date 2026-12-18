@@ -2,7 +2,7 @@
 // week. The hours fill the window, the pen and the eraser work there as they do in the page, the writing stays with that
 // day and on the same hour, the pages' writing stays on its page, and the notes box is as wide as the page.
 const { test, expect } = require("@playwright/test");
-const { watchErrors, unlock, shots, isTouch } = require("./helpers");
+const { watchErrors, unlock, shots, isTouch, expectFits } = require("./helpers");
 
 const tick = (x, y, h) => Array.from({ length: 8 }, (_, i) => [x, y + (h * i) / 7]);
 // pen events sent where the pen would touch: down on what is under it, moves and up on the document
@@ -354,5 +354,26 @@ test("page writing stays on its page when what is above it moves", async ({ page
     await page.evaluate(() => { document.querySelector(".cal-frame--paper").style.marginTop = ""; });
     await page.waitForTimeout(400);
     expect(Math.abs((await lineAt()) - before)).toBeLessThan(3);
+    expect(errors).toEqual([]);
+});
+
+// Each view of the calendar fits the screen and has a picture in the log, so a change to one can be looked over on
+// every screen size
+test("every view fits: day, week, month and year", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await unlock(page, "/locked/");
+    const d = new Date(), k = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    for (const [v, h] of [["day", "d/" + k], ["week", "w/" + k], ["month", "m/" + k.slice(0, 7)], ["year", "y/" + k.slice(0, 4)]]) {
+        await page.goto("about:blank");
+        await page.goto("/locked/#cal=" + h);
+        await expect(page.locator(".cal .cal-title__t")).not.toHaveText("", { timeout: 20000 });
+        await expect(page.locator(".cal-body > *").first()).toBeVisible();
+        await page.waitForTimeout(300);
+        await expectFits(page);
+        // the calendar's bar starts just under the site's header
+        const top = await page.locator(".cal-bar").evaluate((el) => el.getBoundingClientRect().top);
+        expect(top).toBeLessThan(90);
+        await shots(page, testInfo, "view-" + v);
+    }
     expect(errors).toEqual([]);
 });

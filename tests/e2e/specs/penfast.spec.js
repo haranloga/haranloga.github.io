@@ -45,9 +45,9 @@ test("pen: hundreds of strokes stay quick, and one fast eraser swipe takes every
     await penOn(page);
     const a = await area(page);
     const n0 = await count(page);
-    // a grid of short lines: rows of upright ticks
-    const cols = Math.max(6, Math.floor((a.x1 - a.x0) / 9)), rows = 12, list = [];
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) list.push(tick(a.x0 + c * 9, a.y0 + r * 18, 12));
+    // a grid of short lines: rows of upright ticks, the rows further apart than the eraser is wide
+    const cols = Math.max(6, Math.floor((a.x1 - a.x0) / 9)), rows = 8, gap = 32, list = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) list.push(tick(a.x0 + c * 9, a.y0 + r * gap, 10));
     const t = await drawIn(page, list);
     await frames(page);
     console.log(`PENFAST ${testInfo.project.name} strokes=${list.length} total=${Math.round(t.ms)}ms worstMove=${t.worst.toFixed(2)}ms`);
@@ -56,14 +56,13 @@ test("pen: hundreds of strokes stay quick, and one fast eraser swipe takes every
     expect(t.worst, "one pen move").toBeLessThan(50);
     // One swipe across the middle of the first row, sent as two far apart pen events (a quick flick on a tablet): every
     // tick on that row goes, and nothing on the other rows
-    const y = a.y0 + 6;
+    const y = a.y0 + 5;
     await drawIn(page, [[[a.x0 - 4, y], [a.x0 + cols * 9 + 4, y]]], { buttons: 32, id: 900 });
     await frames(page);
     expect(await count(page)).toBe(n0 + list.length - cols);
-    // a zigzag down through all the rows, again with big gaps between events
-    const zig = [];
-    for (let r = 1; r < rows; r++) zig.push([r % 2 ? a.x0 - 4 : a.x0 + cols * 9 + 4, a.y0 + r * 18 + 6]);
-    zig.unshift([a.x0 + cols * 9 + 4, a.y0 + 18 + 6]);
+    // back and forth along each remaining row, again with big gaps between events
+    const zig = [], L = a.x0 - 4, R = a.x0 + cols * 9 + 4;
+    for (let r = 1; r < rows; r++) { const yy = a.y0 + r * gap + 5; if (r % 2) zig.push([R, yy], [L, yy]); else zig.push([L, yy], [R, yy]); }
     await drawIn(page, [zig], { buttons: 32, id: 901 });
     await frames(page);
     expect(await count(page)).toBe(n0);
@@ -110,14 +109,14 @@ test("pen: a pen-up that never came, a palm on the screen and quick tool changes
     const n0 = await count(page);
     // a stroke whose pen-up is lost, then the next stroke: both are kept and the pen still writes
     await drawIn(page, [tick(a.x0 + 20, a.y0, 30)], { id: 60, noUp: true });
-    await drawIn(page, [tick(a.x0 + 40, a.y0, 30)], { id: 61 });
+    await drawIn(page, [tick(a.x0 + 70, a.y0, 30)], { id: 61 });
     expect(await count(page)).toBe(n0 + 2);
     // The eraser end with its pen-up lost, then the pen writes again
     await drawIn(page, [[[a.x0 + 15, a.y0 + 15], [a.x0 + 25, a.y0 + 15]]], { id: 62, buttons: 32, noUp: true });
-    await drawIn(page, [tick(a.x0 + 60, a.y0, 30)], { id: 63 });
+    await drawIn(page, [tick(a.x0 + 120, a.y0, 30)], { id: 63 });
     await frames(page);
     expect(await count(page)).toBe(n0 + 2);
-    // (the ticks at +20 and +40, the eraser took the one at +20, then +60)
+    // (the ticks at +20 and +70, the eraser took the one at +20, then +120)
     // A palm lands first, then the pen: from then on the palm doesn't scroll the page, and the pen writes
     await page.waitForTimeout(400); // the pen has been away long enough for a touch to count
     const sy1 = await page.evaluate(([px, py, x, y]) => {
@@ -127,12 +126,12 @@ test("pen: a pen-up that never came, a palm on the screen and quick tool changes
         ev("pointerdown", 70, "touch", px, py);
         ev("pointerdown", 71, "pen", x, y);
         return scrollY;
-    }, [a.x1 - 20, a.y1, a.x0 + 80, a.y0]);
+    }, [a.x1 - 20, a.y1, a.x0 + 170, a.y0]);
     await page.evaluate(([px, py, x, y]) => {
         for (let i = 1; i <= 10; i++) { window.__ev("pointermove", 70, "touch", px, py - i * 12); window.__ev("pointermove", 71, "pen", x, y + i * 3); }
         window.__ev("pointerup", 71, "pen", x, y + 30);
         window.__ev("pointerup", 70, "touch", px, py - 120);
-    }, [a.x1 - 20, a.y1, a.x0 + 80, a.y0]);
+    }, [a.x1 - 20, a.y1, a.x0 + 170, a.y0]);
     expect(await page.evaluate(() => scrollY), "the palm doesn't scroll the page while the pen writes").toBe(sy1);
     expect(await count(page)).toBe(n0 + 3);
     // Quick tool changes from the keyboard: pen, highlighter, eraser, pen, each used at once

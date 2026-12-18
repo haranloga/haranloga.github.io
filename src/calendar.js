@@ -91,6 +91,16 @@
     let S = null; // the open calendar
     // The calendar button while the calendar is open: back to today, in the view you are in
     window.__calToday = () => { if (!S) return false; go(S.v, today(), "replace"); window.scrollTo(0, 0); return true; };
+    // The tab bar's Folders while the calendar is open: every folder (already there: back to the top)
+    window.__calFolders = () => { if (!S) return false; if (!S.fv || S.fv.k !== "home") goF({ k: "home" }, "push"); else window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return true; };
+    // The tab bar marks what the calendar shows: Calendar for a view, Folders for the folders and their pages
+    // (html.cal-fv-on, so a bar drawn again marks the same tab)
+    const tabsMark = () => {
+        const f = !!(S && S.fv);
+        document.documentElement.classList.toggle("cal-fv-on", f);
+        document.querySelectorAll(".app-tabs__cal").forEach((x) => { if (f) x.removeAttribute("aria-current"); else x.setAttribute("aria-current", "page"); });
+        document.querySelectorAll(".app-tabs__fold").forEach((x) => { if (f) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); });
+    };
     window.__calendar = function (host, spec) {
         const want = fromHash(spec && spec.charAt(0) === "#" ? spec : "#" + (spec || "cal")) || fromHash("#cal");
         if (S && S.sec.isConnected) { if (want.fv) goF(want.fv, "replace"); else go(want.v, want.d, "replace"); return; }
@@ -244,7 +254,8 @@
         s.sec.remove();
         s.host.hidden = false;
         document.documentElement.classList.remove("cal-open");
-        document.querySelectorAll(".app-tabs__cal, .cal-btn").forEach((x) => x.removeAttribute("aria-current"));
+        document.querySelectorAll(".app-tabs__cal, .app-tabs__fold, .cal-btn").forEach((x) => x.removeAttribute("aria-current"));
+        document.documentElement.classList.remove("cal-fv-on");
         if (s.held && s.held.box.isConnected && window.__ink) window.__ink(s.held.box, s.held.opt);
         if (back !== false && /^#cal/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
         if (window.__libShow) window.__libShow(); // the library, when the calendar opened before it was drawn
@@ -678,7 +689,7 @@
         sec.querySelector(".cal-title__t").innerHTML = v === "y" ? yr(d.getFullYear()) : v === "m" ? `<b>${esc(MONTH[d.getMonth()])}</b> ${yr(d.getFullYear())}` : v === "w" ? `<span class="cal-title__wk">Week ${isoWeek(d)}</span> ${esc(weekShort(monday(d)))}` : v === "r" ? "Review: " + esc(weekTitle(monday(d))) : `<span class="cal-title__l">${esc(fmt(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><span class="cal-title__s">${esc(fmt(d, { weekday: "short", day: "numeric", month: "short" }))} ${yr(d.getFullYear())}</span>`; // the short one on a phone
         const isNow = v === "y" ? d.getFullYear() === t.getFullYear() : v === "m" ? ym(d) === ym(t) : v === "w" || v === "r" ? same(monday(d), monday(t)) : same(d, t);
         sec.querySelector(".cal-today").classList.toggle("is-now", isNow);
-        drawChips();
+        drawChips(); tabsMark();
         const path = v === "d" ? pagePath(keyOf(v, d)) : St().path(v, keyOf(v, d));
         const sameView = keep && S.ink && S.path === path;
         // Typing in the day's note: only the parts around it are drawn again
@@ -2462,7 +2473,7 @@ ${own ? `<button type="button" data-a="pg-del" class="is-danger">Delete this pag
         if (rv) rv.hidden = true;
         sec.querySelector(".cal-title__t").textContent = fv.k === "home" ? "Folders" : fv.k === "f" ? (f ? f.n : LOOSE) : n.ti;
         sec.querySelector(".cal-today").classList.remove("is-now");
-        drawChips();
+        drawChips(); tabsMark();
         const path = n ? St().path("n", n.id) : null;
         const sameView = keep && path && s.path === path && (s.ink || body.querySelector(`.cal-ntx[data-note="${CSS.escape(n.id)}"]`));
         if (sameView) { npRefresh(n); return; } // a change from elsewhere on the open page: only its parts are brought up to date

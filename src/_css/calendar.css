@@ -315,10 +315,10 @@ html.cal-open .app-tabs__b.is-here:not(.app-tabs__cal) { color: var(--fg-muted);
 @media print { .cal-td__b, .cal-tdadd, .cal-tdmv { display: none !important; } }
 
 /* A tap that opens the calendar, or goes back from it, shows at once while the next page opens */
-.cal-btn.is-busy, .app-tabs__cal.is-busy, .cal-back.is-busy { animation: cal-busy 0.9s ease-in-out infinite; }
+.cal-btn.is-busy, .app-tabs__cal.is-busy, .app-tabs__fold.is-busy, .cal-back.is-busy { animation: cal-busy 0.9s ease-in-out infinite; }
 .cal-btn.is-busy, .cal-back.is-busy { color: var(--accent); border-color: var(--accent); }
 @keyframes cal-busy { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { .cal-btn.is-busy, .app-tabs__cal.is-busy, .cal-back.is-busy { animation: none; opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .cal-btn.is-busy, .app-tabs__cal.is-busy, .app-tabs__fold.is-busy, .cal-back.is-busy { animation: none; opacity: 0.6; } }
 
 /* Pages of a day: tabs above the paper (the first page, added pages, pages carried here with a small calendar mark),
    + Page, and a menu for the page that is open (rename, carry to a day or every day, remove or delete) */

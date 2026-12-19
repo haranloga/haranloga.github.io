@@ -398,6 +398,9 @@ button.cal-crumb:hover { background: var(--bg-hover); color: var(--fg); }
 button.cal-crumb:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .cal-crumb.is-here { color: var(--fg); font-weight: 600; cursor: default; }
 .cal-crumb__s { color: var(--fg-subtle); }
+/* On a page the title box below names it, so the trail stops at its folder; on Folders the bar already says Folders */
+.cal-npage .cal-crumb.is-here, .cal-npage .cal-crumb__s:has(+ .cal-crumb.is-here) { display: none; }
+.cal-fv--home .cal-fv__h { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .cal-fv__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3, 0.75rem); }
 .cal-fv__ht { min-width: 0; flex: 1 1 16rem; }
 .cal-fv__h { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-family: var(--font-serif, inherit); font-size: var(--fs-xl); line-height: 1.2; overflow-wrap: anywhere; }

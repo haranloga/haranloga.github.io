@@ -773,8 +773,22 @@ function diagrams(scope) {
             svg.setAttribute("tabindex", "0");
             svg.setAttribute("role", "button");
             svg.setAttribute("aria-label", "Open the diagram full screen: " + title);
-            svg.addEventListener("click", open);
             svg.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+        });
+        // A tap or click on the diagram opens it: a press that starts on it and ends within 10 px and 700 ms. Read from the
+        // press itself, not the click event, which a browser sends to a parent when the release lands elsewhere; a finger
+        // that scrolls a wide diagram sideways moves further and does not open it.
+        scroll.addEventListener("pointerdown", (e) => {
+            if (e.button > 0 || !e.target.closest || !e.target.closest("svg")) return;
+            const x0 = e.clientX, y0 = e.clientY, t0 = Date.now(), id = e.pointerId;
+            const end = (u) => {
+                if (u.pointerId !== id) return;
+                window.removeEventListener("pointerup", end, true);
+                window.removeEventListener("pointercancel", end, true);
+                if (u.type === "pointerup" && Math.hypot(u.clientX - x0, u.clientY - y0) <= 10 && Date.now() - t0 <= 700) open();
+            };
+            window.addEventListener("pointerup", end, true);
+            window.addEventListener("pointercancel", end, true);
         });
     });
 }

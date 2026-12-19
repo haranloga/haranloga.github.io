@@ -46,11 +46,7 @@ test("book diagram: drawn, fits, switches layout, opens full screen and closes",
     await expect(view).toHaveCount(0);
 
     // A tap on the diagram opens it too, and the back gesture closes it without leaving the page
-    const dbg = await svg.evaluate((el) => { const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y), s = getSelection(); window.__dbgClicks = []; document.addEventListener("click", (e) => window.__dbgClicks.push((e.target.tagName || "") + "." + (e.target.getAttribute && e.target.getAttribute("class") || "")), true); return { r: [r.left, r.top, r.width, r.height].map(Math.round), vh: innerHeight, hit: hit ? hit.tagName + "." + (hit.getAttribute("class") || "") : null, inSvg: !!(hit && el.contains(hit)), sel: s ? s.toString().slice(0, 40) + "|" + s.isCollapsed : "", qv: document.querySelectorAll(".qd-view").length, layers: window.__layers ? window.__layers.count() : -1 }; });
-    console.log("DBG before tap " + testInfo.project.name + " " + JSON.stringify(dbg));
     await svg.click();
-    await page.waitForTimeout(500);
-    console.log("DBG after tap " + testInfo.project.name + " " + JSON.stringify(await page.evaluate(() => ({ clicks: window.__dbgClicks, qv: document.querySelectorAll(".qd-view").length, layers: window.__layers ? window.__layers.count() : -1, st: history.state, len: history.length }))));
     await expect(view).toBeVisible();
     await page.goBack();
     await expect(view).toHaveCount(0);

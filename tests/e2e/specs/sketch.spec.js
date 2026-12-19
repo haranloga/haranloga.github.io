@@ -6,8 +6,9 @@ const crypto = require("crypto");
 const zlib = require("zlib");
 const fs = require("fs");
 const { unlock, watchErrors, expectFits, shots } = require("./helpers");
-// The test leaves pages mid-load (about:blank, reloads); the service worker's update fetch cut short that way logs this
-const clean = (errs) => errs.filter((x) => !/unknown error occurred when fetching the script/.test(x));
+// The test leaves pages mid-load (about:blank, reloads); the service worker's update fetch cut short that way logs this.
+// Newer Chromium also reports the drawing engine's own "unload" listener, which the browser refuses and ignores.
+const clean = (errs) => errs.filter((x) => !/unknown error occurred when fetching the script|Permissions policy violation: unload/.test(x));
 
 const home = async (page) => {
     if (!/\/locked\//.test(page.url())) await unlock(page, "/locked/");
@@ -306,6 +307,160 @@ test("trash: put back, delete for good (every value goes), folders inside folder
     expect(clean(errors)).toEqual([]);
 });
 
+// the ⋯ menu of one card, then one of its items
+const cardItem = async (page, id, item) => {
+    await page.locator(`.sk-card[data-page="${id}"] .sk-card__more`).click();
+    await expect(page.locator(".sk-menu")).toBeVisible();
+    await page.locator(".sk-menu__i", { hasText: item }).click();
+};
+const listOf = (page) => page.evaluate(async () => (await window.__sketchStore.get("sketch-list")).data);
+
+test("every option on a sketch's menu works, on every screen, and the menu stays open when only the height changes", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await home(page);
+    await newFolder(page, "Lyon plans");
+    await nav(page, "All sketches");
+    const id = await newSketch(page, "blank", "Garden");
+    await page.locator('.sk-bar [data-e="back"]').click();
+    await expect(page.locator(`.sk-card[data-page="${id}"]`)).toBeVisible();
+    // the on-screen keyboard closing or the address bar sliding changes only the height: the menu stays
+    await page.locator(`.sk-card[data-page="${id}"] .sk-card__more`).click();
+    await expect(page.locator(".sk-menu")).toBeVisible();
+    const vp = page.viewportSize();
+    await page.setViewportSize({ width: vp.width, height: vp.height - 140 });
+    await page.waitForTimeout(250);
+    await expect(page.locator(".sk-menu")).toBeVisible();
+    const m = await page.locator(".sk-menu").boundingBox();
+    expect(m.y + m.height).toBeLessThanOrEqual(vp.height - 140 + 1);
+    await page.locator(".sk-menu__i", { hasText: "Rename" }).click();
+    await answer(page, "Garden shed");
+    await page.setViewportSize(vp);
+    await expect(page.locator(`.sk-card[data-page="${id}"] .sk-card__t`)).toHaveText("Garden shed");
+    // tags
+    await cardItem(page, id, "Tags");
+    await answer(page, "draft, wood");
+    await expect(page.locator(`.sk-card[data-page="${id}"] .sk-tag`)).toHaveText(["draft", "wood"]);
+    // move to a folder, then it shows there
+    await cardItem(page, id, "Move to folder");
+    await page.locator(".sk-pick__i", { hasText: "Lyon plans" }).click();
+    await expect(page.locator(".st-toast").filter({ hasText: "Moved to" }).first()).toBeVisible();
+    await expect(page.locator(`.sk-card[data-page="${id}"] .sk-card__m`)).toContainText("Lyon plans");
+    // duplicate: a copy beside it, in the same folder
+    await cardItem(page, id, "Duplicate");
+    await expect(page.locator(".sk-card")).toHaveCount(2);
+    await expect(page.locator(".sk-card__t", { hasText: "Garden shed (copy)" })).toBeVisible();
+    const l = await listOf(page);
+    const copy = l.pages.find((p) => p.title === "Garden shed (copy)");
+    expect(copy.folder).toBe(l.folders[0].id);
+    // download
+    const d = page.waitForEvent("download");
+    await cardItem(page, id, "Download");
+    expect((await d).suggestedFilename()).toBe("Garden shed.excalidraw");
+    // open
+    await cardItem(page, id, "Open");
+    await waitEditor(page);
+    expect(await page.evaluate(() => window.__sketch.page())).toBe(id);
+    await page.locator('.sk-bar [data-e="back"]').click();
+    // move to Trash, then it waits in Trash
+    await cardItem(page, id, "Move to Trash");
+    await expect(page.locator(`.sk-card[data-page="${id}"]`)).toHaveCount(0);
+    await nav(page, "Trash");
+    await expect(page.locator(`.sk-card[data-page="${id}"]`)).toBeVisible();
+    await page.locator(`.sk-card[data-page="${id}"] .sk-card__more`).click();
+    await page.locator(".sk-menu__i", { hasText: "Put back" }).click();
+    await expect(page.locator(`.sk-card[data-page="${id}"]`)).toHaveCount(0);
+    await nav(page, "Lyon plans");
+    await expect(page.locator(`.sk-card[data-page="${id}"]`)).toBeVisible();
+    expect(clean(errors)).toEqual([]);
+});
+
+test("folders no one could reach come back, two of one name can be merged and put back, and a second one is never made", async ({ page }, testInfo) => {
+    const errors = watchErrors(page);
+    await home(page);
+    const shed = await newSketch(page, "blank", "Shed");
+    await page.locator('.sk-bar [data-e="back"]').click();
+    const porch = await newSketch(page, "blank", "Porch");
+    await page.locator('.sk-bar [data-e="back"]').click();
+    // as two devices can leave it: two folders named Garden, each moved into the other, and Barn inside a folder that
+    // was removed elsewhere; Shed is in the second Garden, Porch in Barn
+    await page.evaluate(async ([shed, porch]) => {
+        await window.__sketchStore.update("sketch-list", (c) => {
+            c.folders = [
+                { id: "gardenaaaaaa", name: "Garden", parent: "gardenbbbbbb", color: "", t: 5, c: 1 },
+                { id: "gardenbbbbbb", name: "Garden", parent: "gardenaaaaaa", color: "", t: 6, c: 2 },
+                { id: "barnaaaaaaaa", name: "Barn", parent: "goneaaaaaaaa", color: "#4ade80", t: 4, c: 3 },
+                { id: "goneaaaaaaaa", del: 1, t: 7 },
+            ];
+            c.pages.find((p) => p.id === shed).folder = "gardenbbbbbb";
+            c.pages.find((p) => p.id === porch).folder = "barnaaaaaaaa";
+            return c;
+        });
+    }, [shed, porch]);
+    await page.reload();
+    await home(page);
+    await side(page);
+    // every folder has a place: Barn and the second Garden at the top, the first Garden inside it
+    await expect(page.locator(".sk-nav__i", { hasText: "Barn" })).toBeVisible();
+    const top = page.locator('.sk-nav__i[data-folder="gardenbbbbbb"]');
+    await expect(top).toBeVisible();
+    await expect(top.locator(".sk-nav__c")).toHaveText("1");
+    await expect(page.locator(".sk-nav__i", { hasText: "No folder" }).locator(".sk-nav__c")).toHaveCount(0);
+    await expect(page.locator(".sk-dup")).toContainText("inside a folder of the same name");
+    await shots(page, testInfo, "sketch-folders-repaired");
+    // the move dialog lists them all
+    if (await page.locator(".sk-home.is-drawer").count()) await page.keyboard.press("Escape");
+    await cardItem(page, porch, "Move to folder");
+    await expect(page.locator(".sk-pick__i")).toHaveText(["No folder", "Barn", "Garden", "Garden"]);
+    await expect(page.locator('.sk-pick__i[data-f="barnaaaaaaaa"]')).toHaveClass(/is-on/);
+    await page.keyboard.press("Escape");
+    // the Folders tab shows the same, the inner one named with where it is, each with what opening it shows
+    await page.locator(".app-tabs .app-tabs__fold").click();
+    const rows = page.locator(".fp .fp__i--f");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(1)).toContainText("Garden");
+    await expect(rows.nth(1)).toContainText("1 sketch");
+    await expect(rows.nth(2)).toContainText("In Garden");
+    await expect(rows.nth(2)).toContainText("0 sketches");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".fp")).toHaveCount(0);
+    // merge the pair: one Garden left, Shed in it; Undo brings the other back
+    await side(page);
+    await page.locator('.sk-dup [data-a="merge-dup"]').click();
+    await expect(page.locator('.sk-nav [data-folder="gardenaaaaaa"]')).toHaveCount(0);
+    await expect(page.locator(".sk-dup")).toHaveCount(0);
+    let l = await listOf(page);
+    expect(l.folders.find((f) => f.id === "gardenaaaaaa").del).toBe(1);
+    expect(l.pages.find((p) => p.id === shed).folder).toBe("gardenbbbbbb");
+    await page.locator(".st-toast button", { hasText: "Undo" }).click();
+    await expect(page.locator(".st-toast").filter({ hasText: "Put back" }).first()).toBeVisible();
+    l = await listOf(page);
+    expect(l.folders.find((f) => f.id === "gardenaaaaaa").name).toBe("Garden");
+    expect(l.folders.find((f) => f.id === "gardenaaaaaa").parent).toBe("gardenbbbbbb");
+    // a new folder from the + is made at the top, even while a folder is open; a name already there opens that one
+    await nav(page, "Barn");
+    await expect(page.locator(".sk-h")).toHaveText("Barn");
+    await newFolder(page, "Tools");
+    l = await listOf(page);
+    expect(l.folders.find((f) => f.name === "Tools").parent).toBe("");
+    await side(page);
+    await page.locator('.sk-nav [data-a="new-folder"]').first().click();
+    await answer(page, "barn");
+    await expect(page.locator(".sk-h")).toHaveText("Barn");
+    await expect(page.locator(".st-toast").filter({ hasText: "already a folder" }).first()).toBeVisible();
+    expect((await listOf(page)).folders.filter((f) => !f.del && /^barn$/i.test(f.name)).length).toBe(1);
+    // merge a folder into another from its menu: its sketch goes there and it is gone
+    await page.locator('.sk-head [data-a="folder-more"]').click();
+    await page.locator(".sk-menu__i", { hasText: "Merge into another folder" }).click();
+    await expect(page.locator(".sk-pick__i[data-f='']")).toHaveCount(0);
+    await page.locator('.sk-pick__i[data-f="gardenbbbbbb"]').click();
+    await expect(page.locator(".sk-h")).not.toHaveText("Barn");
+    l = await listOf(page);
+    expect(l.pages.find((p) => p.id === porch).folder).toBe("gardenbbbbbb");
+    expect(l.folders.find((f) => f.id === "barnaaaaaaaa").del).toBe(1);
+    expect(l.pages.filter((p) => !p.del && !p.trash).length).toBe(2);
+    expect(clean(errors)).toEqual([]);
+});
+
 test("a sketch saved under another password is opened read only and never written over", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "the same on every screen");
     const errors = watchErrors(page);
@@ -320,7 +475,7 @@ test("a sketch saved under another password is opened read only and never writte
     await expect(page.locator(".sk-status")).toContainText("Read only");
     await page.waitForTimeout(1500);
     expect(JSON.parse(await page.evaluate((k) => LS.getItem(k), "sk:" + id))).toEqual(foreign);
-    expect(errors.filter((e) => !/decrypt|OperationError/i.test(e))).toEqual([]);
+    expect(clean(errors).filter((e) => !/decrypt|OperationError/i.test(e))).toEqual([]);
 });
 
 test("two tabs: what one draws shows in the other, and both drawings join", async ({ browser }, testInfo) => {
@@ -414,6 +569,8 @@ test("the Folders tab: a choice on the screen, by touch or keys, with each sketc
     await page.goto("/locked/test-book/01-chapter-1/");
     await expect(fold).toBeVisible({ timeout: 20000 });
     await fold.click();
+    // Sketch Studio isn't open on this page: its folders are read for the sheet all the same
+    await expect(page.locator(".fp .fp__i--f", { hasText: "Plans " + testInfo.project.name })).toBeVisible();
     await page.locator('.fp a[href="/locked/#sketch"]').click();
     await expect(page.locator(".sk-home")).toBeVisible({ timeout: 20000 });
     expect(clean(errors)).toEqual([]);

@@ -69,8 +69,59 @@
         const folders = (Array.isArray(o.folders) ? o.folders : []).filter(keep).slice(0, 2000).map((x) => (x.del ? tomb(x) : { id: x.id, name: String(x.name || "Folder").slice(0, 80), parent: typeof x.parent === "string" && OKID.test(x.parent) ? x.parent : "", color: COLORS.includes(x.color) ? x.color : "", t: +x.t || 0, c: +x.c || +x.t || 0 }));
         const pages = (Array.isArray(o.pages) ? o.pages : []).filter(keep).slice(0, 5000).map((x) => (x.del ? tomb(x) : { id: x.id, title: String(x.title || "Untitled").slice(0, 120), folder: typeof x.folder === "string" && OKID.test(x.folder) ? x.folder : "", tags: (Array.isArray(x.tags) ? x.tags : []).map((g) => String(g).trim().slice(0, 30)).filter(Boolean).slice(0, 12), tpl: /^[a-z]{1,12}$/.test(x.tpl || "") ? x.tpl : "blank", t: +x.t || 0, c: +x.c || +x.t || 0, trash: +x.trash || 0 }));
         void live;
+        fixTree(folders);
         return { folders, pages };
     };
+    // Every live folder gets a place in the tree. A folder whose parent is gone (removed on another device before this
+    // one synced), is itself, or sits in a loop (two devices each moved one folder into the other) would be reachable
+    // from nowhere and so hidden; it is shown at the top level instead. In a loop, the folder changed last moves up.
+    // The same data gives the same answer on every device, and nothing is removed.
+    function fixTree(folders) {
+        const live = folders.filter((x) => !x.del), byId = new Map(live.map((x) => [x.id, x]));
+        for (const f of live) if (f.parent && (f.parent === f.id || !byId.has(f.parent))) f.parent = "";
+        for (const f of live) {
+            const path = [];
+            for (let x = f; x && x.parent; x = byId.get(x.parent)) {
+                const at = path.indexOf(x);
+                if (at >= 0) { path.slice(at).reduce((a, b) => (b.t > a.t || (b.t === a.t && b.id > a.id) ? b : a)).parent = ""; break; }
+                path.push(x);
+            }
+        }
+        return folders;
+    }
+    // The folders in tree order: depth, the names of the folders around it (where), and how many sketches it holds,
+    // with the ones in folders inside it (n, what opening it shows) and its own (own)
+    function folderRows(l) {
+        const fl = liveF(l), pages = liveP(l).filter((p) => !p.trash), rows = [];
+        const kids = new Map();
+        fl.forEach((f) => { if (!kids.has(f.parent)) kids.set(f.parent, []); kids.get(f.parent).push(f); });
+        const own = new Map();
+        pages.forEach((p) => own.set(p.folder, (own.get(p.folder) || 0) + 1));
+        const walk = (pid, depth, where) => (kids.get(pid) || []).sort(byName).map((f) => {
+            const row = { f, id: f.id, name: f.name, color: f.color, d: depth, where: where.join(" \u203a "), own: own.get(f.id) || 0, n: 0 };
+            rows.push(row);
+            row.n = row.own + walk(f.id, depth + 1, where.concat(f.name)).reduce((a, b) => a + b, 0);
+            return row.n;
+        });
+        walk("", 0, []);
+        return rows;
+    }
+    const sameName = (a, b) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+    // Two folders with one name side by side (or one inside another of its name): the pair to offer to merge, the one
+    // with fewer sketches going into the other (a folder inside one of its name goes into it)
+    function dupPair(rows) {
+        for (const r of rows) {
+            const up = rows.find((x) => x.id === r.f.parent);
+            if (up && sameName(up.name, r.name)) return { from: r, into: up };
+        }
+        for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
+            const a = rows[i], b = rows[j];
+            if (a.f.parent !== b.f.parent || !sameName(a.name, b.name)) continue;
+            const aKeep = a.n > b.n || (a.n === b.n && (a.f.c || 0) <= (b.f.c || 0));
+            return aKeep ? { from: b, into: a } : { from: a, into: b };
+        }
+        return null;
+    }
     const liveF = (l) => l.folders.filter((x) => !x.del);
     const liveP = (l) => l.pages.filter((x) => !x.del);
 
@@ -140,12 +191,13 @@
     const confirmBox = (title, text, ok, danger) => dialog({ title, text, ok: ok || "OK", danger }).then((v) => v === true);
     const promptBox = (title, value, ok, ph) => dialog({ title, ok: ok || "Save", html: `<input class="sk-in" type="text" maxlength="120" value="${esc(value || "")}" placeholder="${esc(ph || "")}" autofocus>`, value: (d) => d.querySelector(".sk-in").value.trim() }).then((v) => (v == null ? null : v));
     // pick a folder: answers the folder id, "" for no folder, or null when cancelled
-    function pickFolder(title, cur, exclude) {
+    function pickFolder(title, cur, exclude, noRoot) {
         const l = S && S.list ? S.list : { folders: [] }, f = liveF(l);
+        if (!f.some((x) => x.id === cur)) cur = ""; // its folder is gone: it shows under No folder
         const rows = [];
         const walk = (p, depth) => f.filter((x) => x.parent === p && !(exclude && exclude.has(x.id))).sort(byName).forEach((x) => { rows.push({ x, depth }); walk(x.id, depth + 1); });
         walk("", 0);
-        const html = `<div class="sk-pick" role="listbox" aria-label="Folders"><button type="button" class="sk-pick__i${!cur ? " is-on" : ""}" role="option" aria-selected="${!cur}" data-f="">${I.inbox}<span>No folder</span></button>${rows.map(({ x, depth }) => `<button type="button" class="sk-pick__i${cur === x.id ? " is-on" : ""}" role="option" aria-selected="${cur === x.id}" data-f="${x.id}" style="--d:${depth}"><span class="sk-fdot" style="--c:${x.color || "var(--fg-subtle)"}">${I.folder}</span><span>${esc(x.name)}</span></button>`).join("")}</div>`;
+        const html = `<div class="sk-pick" role="listbox" aria-label="Folders">${noRoot ? "" : `<button type="button" class="sk-pick__i${!cur ? " is-on" : ""}" role="option" aria-selected="${!cur}" data-f="">${I.inbox}<span>No folder</span></button>`}${rows.length || !noRoot ? "" : '<p class="sk-hint">There is no other folder to choose.</p>'}${rows.map(({ x, depth }) => `<button type="button" class="sk-pick__i${cur === x.id ? " is-on" : ""}" role="option" aria-selected="${cur === x.id}" data-f="${x.id}" style="--d:${depth}"><span class="sk-fdot" style="--c:${x.color || "var(--fg-subtle)"}">${I.folder}</span><span>${esc(x.name)}</span></button>`).join("")}</div>`;
         return dialog({ title, html, cancel: "Cancel", onClick: (e, d, done) => { const b = e.target.closest("[data-f]"); if (b) done(b.dataset.f); }, init: (d) => { const on = d.querySelector(".sk-pick__i.is-on"); if (on) setTimeout(() => on.focus(), 30); d.querySelector(".sk-pick").addEventListener("keydown", (e) => { const l2 = [...d.querySelectorAll(".sk-pick__i")], i = l2.indexOf(document.activeElement); if (e.key === "ArrowDown" && i < l2.length - 1) { e.preventDefault(); l2[i + 1].focus(); } else if (e.key === "ArrowUp" && i > 0) { e.preventDefault(); l2[i - 1].focus(); } }); } });
     }
     const byName = (a, b) => (a.name || a.title || "").localeCompare(b.name || b.title || "", undefined, { numeric: true, sensitivity: "base" });
@@ -303,6 +355,15 @@
     // test hooks: the open drawing's Excalidraw API and its page id (read only, in this tab)
     window.__sketch.api = () => (S && S.ed && S.ed.api) || null;
     window.__sketch.page = () => (S && S.ed ? S.ed.id : "");
+    // The folders for the Folders tab's chooser, read fresh from the store even while Sketch Studio is closed
+    window.__sketch.folders = async () => {
+        if (!St() || !St().ready()) return [];
+        const r = await St().get("sketch-list");
+        if (!r.ok) return St().folders();
+        const l = cleanList(r.data), rows = folderRows(l);
+        publishList(l, rows);
+        return St().folders();
+    };
 
     function open(host) {
         const sec = document.createElement("section");
@@ -403,10 +464,13 @@
     // Names for Ctrl+K and the Folders tab (kept in memory only, forgotten on lock)
     function publish() {
         if (!S) return;
-        const fl = liveF(S.list), name = new Map(fl.map((x) => [x.id, x.name]));
-        const pages = liveP(S.list).filter((p) => !p.trash);
-        St().titles(pages.map((p) => ({ id: p.id, title: p.title, where: "Sketch Studio" + (name.get(p.folder) ? " \u203a " + name.get(p.folder) : "") })));
-        St().folders(fl.sort(byName).map((f) => ({ id: f.id, name: f.name, color: f.color, n: pages.filter((p) => p.folder === f.id).length })));
+        S.rows = folderRows(S.list);
+        publishList(S.list, S.rows);
+    }
+    function publishList(l, rows) {
+        const path = new Map(rows.map((r) => [r.id, (r.where ? r.where + " \u203a " : "") + r.name]));
+        St().titles(liveP(l).filter((p) => !p.trash).map((p) => ({ id: p.id, title: p.title, where: "Sketch Studio" + (path.get(p.folder) ? " \u203a " + path.get(p.folder) : "") })));
+        St().folders(rows.map((r) => ({ id: r.id, name: r.name, color: r.color, n: r.n, where: r.where, d: r.d })));
     }
     async function listUpdate(fn) {
         if (!S || !S.listOk) { toast("Sketch Studio is saved under a different password, so nothing was changed."); return false; }
@@ -466,15 +530,18 @@
         const nav = S.sec.querySelector(".sk-nav");
         if (!nav) return;
         const pages = liveP(S.list), live = pages.filter((p) => !p.trash), fl = liveF(S.list);
-        const count = (id) => live.filter((p) => p.folder === id).length;
+        const rows = S.rows || folderRows(S.list), total = new Map(rows.map((r) => [r.id, r.n]));
+        const count = (id) => total.get(id) || 0;
         const row = (id, icon, name, n, extra) => `<button type="button" class="sk-nav__i${S.folder === id ? " is-on" : ""}" data-folder="${id}" ${S.folder === id ? 'aria-current="true"' : ""} ${extra || ""}>${icon}<span class="sk-nav__n">${esc(name)}</span>${n ? `<span class="sk-nav__c">${n}</span>` : ""}</button>`;
         const tree = (p, d) => fl.filter((f) => f.parent === p).sort(byName).map((f) => {
             const kids = fl.some((x) => x.parent === f.id), open = !!S.prefs.open[f.id];
             return `<div class="sk-tree" style="--d:${d}"><div class="sk-tree__row">${kids ? `<button type="button" class="sk-twist${open ? " is-open" : ""}" data-twist="${f.id}" aria-label="${open ? "Fold" : "Unfold"} ${esc(f.name)}" aria-expanded="${open}">${I.chev}</button>` : '<span class="sk-twist sk-twist--none"></span>'}${row(f.id, `<span class="sk-fdot" style="--c:${f.color || "var(--fg-subtle)"}">${I.folder}</span>`, f.name, count(f.id), `draggable="true" data-drop="${f.id}" data-dragf="${f.id}"`)}</div>${kids && open ? tree(f.id, d + 1) : ""}</div>`;
         }).join("");
         const trashN = pages.filter((p) => p.trash).length;
+        const dup = dupPair(rows);
+        const dupHtml = dup ? `<div class="sk-dup" role="note"><p>${dup.from.f.parent === dup.into.id ? `\u201c${esc(dup.from.name)}\u201d is inside a folder of the same name.` : `Two folders are named \u201c${esc(dup.into.name)}\u201d.`}</p><button type="button" class="sk-btn sk-btn--s" data-a="merge-dup" data-from="${dup.from.id}" data-into="${dup.into.id}">Merge them</button></div>` : "";
         nav.innerHTML = row("all", I.all, "All sketches", live.length, 'data-drop=""') + row("unfiled", I.inbox, "No folder", live.filter((p) => !p.folder || !fl.some((f) => f.id === p.folder)).length, 'data-drop=""') +
-            `<div class="sk-nav__h"><span>Folders</span><button type="button" class="sk-ib sk-ib--s" data-a="new-folder" aria-label="New folder" title="New folder">${I.folderPlus}</button></div>` +
+            `<div class="sk-nav__h"><span>Folders</span><button type="button" class="sk-ib sk-ib--s" data-a="new-folder" aria-label="New folder" title="New folder">${I.folderPlus}</button></div>` + dupHtml +
             (fl.length ? tree("", 0) : `<p class="sk-nav__empty">Folders keep plans, diagrams and parts apart. <button type="button" class="sk-link" data-a="new-folder">Make one</button></p>`) +
             `<div class="sk-nav__sep"></div>` + row("trash", I.trash, "Trash", trashN, "");
     }
@@ -571,7 +638,8 @@
         if (act !== "drawer" && act !== "drawer-x" && act !== "grid" && act !== "list") drawer(false, true);
         if (act === "close") close();
         else if (act === "new") newSketch();
-        else if (act === "new-folder") newFolder(OKID.test(S.folder) ? S.folder : "");
+        else if (act === "new-folder") newFolder(""); // a folder inside another is made from that folder's own menu
+        else if (act === "merge-dup") mergeFolder(a.dataset.from, a.dataset.into);
         else if (act === "import") importFiles(null);
         else if (act === "grid" || act === "list") { S.prefs.view = act; prefsSave(); drawCards(); }
         else if (act === "folder-more") folderMenu(S.folder, a);
@@ -645,8 +713,10 @@
         const mw = m.offsetWidth, mh = m.offsetHeight, vw = innerWidth, vh = innerHeight;
         m.style.left = Math.max(8, Math.min(vw - mw - 8, r.right - mw)) + "px";
         m.style.top = (r.bottom + mh + 8 < vh ? r.bottom + 6 : Math.max(8, r.top - mh - 6)) + "px";
-        const prev = document.activeElement;
-        const done = () => { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", key, true); window.removeEventListener("resize", done); if (prev && prev.isConnected && prev.focus) prev.focus({ preventScroll: true }); };
+        const prev = document.activeElement, w0 = innerWidth;
+        const done = () => { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", key, true); window.removeEventListener("resize", onSize); if (prev && prev.isConnected && prev.focus) prev.focus({ preventScroll: true }); };
+        // a turned screen closes it; the on-screen keyboard going away or the address bar sliding (height only) does not
+        const onSize = () => { if (Math.abs(innerWidth - w0) > 40) done(); else m.style.top = Math.max(8, Math.min(innerHeight - m.offsetHeight - 8, parseFloat(m.style.top) || 8)) + "px"; };
         const out = (e) => { if (!m.contains(e.target)) done(); };
         const key = (e) => {
             const l = [...m.querySelectorAll(".sk-menu__i")], i = l.indexOf(document.activeElement);
@@ -659,7 +729,7 @@
         m.addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b) return; const it = items.filter(Boolean)[+b.dataset.i]; done(); if (it && it.run) it.run(); });
         setTimeout(() => { document.addEventListener("pointerdown", out, true); }, 0);
         document.addEventListener("keydown", key, true);
-        window.addEventListener("resize", done);
+        window.addEventListener("resize", onSize);
         const f = m.querySelector(".sk-menu__i"); if (f) f.focus({ preventScroll: true });
     }
     function pageMenu(id, anchor) {
@@ -690,6 +760,7 @@
             { t: "Rename folder", run: () => promptBox("Rename folder", f.name).then((n) => { if (n) listUpdate((c) => { const x = c.folders.find((y) => y.id === fid && !y.del); if (x) { x.name = n.slice(0, 80); x.t = now(); } }).then(drawHome); }) },
             { t: "Colour", run: () => folderColour(fid) },
             { t: "Move folder", icon: I.folder, run: () => pickFolder("Move \u201c" + f.name + "\u201d into", f.parent, descendants(fid)).then((to) => { if (to != null && !descendants(fid).has(to)) listUpdate((c) => { const x = c.folders.find((y) => y.id === fid && !y.del); if (x) { x.parent = to; x.t = now(); } }).then(drawHome); }) },
+            { t: "Merge into another folder", run: () => pickFolder("Merge \u201c" + f.name + "\u201d into", "", descendants(fid), true).then((to) => { if (to && !descendants(fid).has(to)) mergeFolder(fid, to); }) },
             { t: "Download folder (.zip)", icon: I.down, run: () => { const inside = descendants(fid); downloadPages(liveP(S.list).filter((p) => !p.trash && inside.has(p.folder)).map((p) => p.id), f.name); } },
             "-",
             { t: "Delete folder", icon: I.trash, danger: true, run: () => deleteFolder(fid) },
@@ -706,6 +777,8 @@
     async function newFolder(parent) {
         const n = await promptBox(parent ? "New folder in \u201c" + folderName(parent) + "\u201d" : "New folder", "", "Create", "e.g. House, Work diagrams, Bike parts");
         if (!n) return;
+        const twin = liveF(S.list).find((x) => x.parent === (parent || "") && sameName(x.name, n));
+        if (twin) { toast("There's already a folder named \u201c" + twin.name + "\u201d here, so it's open now."); openFolder(twin.id); return; }
         const id = uid();
         if (await listUpdate((c) => { c.folders.push({ id, name: n.slice(0, 80), parent: parent || "", color: "", t: now(), c: now() }); })) {
             if (parent) S.prefs.open[parent] = 1;
@@ -714,6 +787,39 @@
             history.replaceState(null, "", location.pathname + location.search + "#sketch=f:" + id);
             drawHome();
         }
+    }
+    function openFolder(id) {
+        S.folder = id;
+        const up = liveF(S.list).find((x) => x.id === id);
+        for (let x = up && liveF(S.list).find((y) => y.id === up.parent); x; x = liveF(S.list).find((y) => y.id === x.parent)) S.prefs.open[x.id] = 1;
+        prefsSave();
+        history.replaceState(null, "", location.pathname + location.search + "#sketch=f:" + id);
+        drawHome();
+    }
+    // Merge one folder into another: its sketches and the folders inside it move there, then it is removed. Undo puts
+    // it back as it was, with each sketch and folder in it again.
+    async function mergeFolder(from, into) {
+        const fl = liveF(S.list), a = fl.find((x) => x.id === from), b = fl.find((x) => x.id === into);
+        if (!a || !b || from === into || descendants(from).has(into)) return;
+        const was = Object.assign({}, a), pages = [], kids = [];
+        const ok = await listUpdate((c) => {
+            const t = now();
+            c.pages.forEach((p) => { if (!p.del && p.folder === from) { p.folder = into; p.t = t; pages.push(p.id); } });
+            c.folders.forEach((f) => { if (!f.del && f.parent === from) { f.parent = into; f.t = t; kids.push(f.id); } });
+            c.folders = c.folders.map((f) => (f.id === from ? { id: f.id, del: 1, t } : f));
+        });
+        if (!ok) return;
+        if (S.folder === from) openFolder(into); else { S.prefs.open[into] = 1; prefsSave(); drawHome(); }
+        undoToast("Merged \u201c" + was.name + "\u201d into \u201c" + b.name + "\u201d", async () => {
+            const back = await listUpdate((c) => {
+                const t = now(), pset = new Set(pages), kset = new Set(kids);
+                c.folders = c.folders.filter((f) => f.id !== from);
+                c.folders.push(Object.assign({}, was, { t }));
+                c.pages.forEach((p) => { if (!p.del && pset.has(p.id) && p.folder === into) { p.folder = from; p.t = t; } });
+                c.folders.forEach((f) => { if (!f.del && kset.has(f.id) && f.parent === into) { f.parent = from; f.t = t; } });
+            });
+            if (back && S) { if (S.view === "home") drawHome(); toast("Put back"); }
+        });
     }
     async function newSketch() {
         const html = `<div class="sk-tpls">${TPL_IDS.map((k, i) => `<button type="button" class="sk-tpl" data-tpl="${k}" ${i === 0 ? "autofocus" : ""}><span class="sk-tpl__art sk-tpl__art--${k}" aria-hidden="true"></span><b>${esc(TPL[k].name)}</b><small>${esc(TPL[k].sub)}</small></button>`).join("")}</div><label class="sk-field"><span>Name</span><input class="sk-in" type="text" maxlength="120" placeholder="Untitled"></label>`;

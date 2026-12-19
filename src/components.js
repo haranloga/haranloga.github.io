@@ -713,8 +713,194 @@ const math = (() => {
 })();
 window.__math = math;
 
+// ── Diagrams in notes and books ──
+// A ```diagram block in a notebook or book chapter is drawn when the page is locked (scripts/protect.cjs, with the
+// question bank's engine, scripts/qb-diagram.cjs) as <figure class="qd-fig" data-qd>. Here it gets what the question
+// bank's own page gives its diagrams (src/qbank.js wires those itself and marks them with __ink, so they are skipped):
+// a tap or Full screen opens it in a viewer (drag, pinch, wheel, + and −, Fit, Esc, the back gesture through the layers
+// helper below), and a wide diagram that would shrink too much on a narrow screen shows its top to bottom layout
+// (the <template class="qd-alt"> the build adds), with a button to switch by hand.
+function diagrams(scope) {
+    const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const dims = (svg) => { const v = (svg.getAttribute("viewBox") || "0 0 100 100").split(/\s+/).map(Number); return [v[2] || 100, v[3] || 100]; };
+    scope.querySelectorAll("figure.qd-fig[data-qd]").forEach((fig) => {
+        if (fig.__ink || fig.__qdNote) return;
+        const scroll = fig.querySelector(".qd-scroll");
+        const wide = scroll && scroll.querySelector("svg");
+        if (!wide) return;
+        fig.__qdNote = true;
+        const cap = fig.querySelector(".qd-cap");
+        const title = (fig.querySelector(".qd-cap span") || {}).textContent || "Diagram";
+        const tpl = fig.querySelector("template.qd-alt");
+        const tall = tpl && tpl.content.querySelector("svg") ? document.importNode(tpl.content.querySelector("svg"), true) : null;
+        const ww = dims(wide)[0], tw = tall ? dims(tall)[0] : 0;
+        let cur = "wide", pinned = "";
+        const show = (which) => {
+            const el = which === "tall" && tall ? tall : wide;
+            if (scroll.querySelector("svg") !== el) scroll.replaceChild(el, scroll.querySelector("svg"));
+            scroll.style.setProperty("--qd-w", dims(el)[0] + "px");
+            cur = el === tall ? "tall" : "wide";
+            fig.classList.toggle("is-tall", cur === "tall");
+            if (flip) { flip.textContent = cur === "tall" ? "Wide layout" : "Top to bottom"; flip.setAttribute("aria-pressed", String(cur === "tall")); }
+        };
+        // The tall layout when the wide one would show below about 75% of its size and the tall one 1.3 times bigger
+        const pick = () => {
+            if (!tall || pinned) return;
+            const room = scroll.clientWidth - 20;
+            if (room <= 0) return;
+            const sw = Math.min(1, room / ww), st = Math.min(1, room / tw);
+            show(sw < 0.75 && st >= sw * 1.3 ? "tall" : "wide");
+        };
+        let flip = null;
+        if (tall && cap) {
+            flip = mk("button", "qd-full qd-flow", "Top to bottom");
+            flip.type = "button";
+            flip.setAttribute("aria-pressed", "false");
+            flip.addEventListener("click", () => { pinned = cur === "tall" ? "wide" : "tall"; show(pinned); });
+            cap.insertBefore(flip, cap.querySelector("[data-qd-full]"));
+        }
+        pick();
+        if (tall && window.ResizeObserver) new ResizeObserver(pick).observe(scroll);
+        const open = () => {
+            const sel = window.getSelection && window.getSelection();
+            if (sel && !sel.isCollapsed && fig.contains(sel.anchorNode)) return; // the end of selecting its words
+            diagramView(scroll.querySelector("svg"), title, fig);
+        };
+        const btn = fig.querySelector("[data-qd-full]");
+        if (btn) btn.addEventListener("click", open);
+        [wide, tall].forEach((svg) => {
+            if (!svg) return;
+            svg.setAttribute("tabindex", "0");
+            svg.setAttribute("role", "button");
+            svg.setAttribute("aria-label", "Open the diagram full screen: " + title);
+            svg.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+        });
+        // A tap or click on the diagram opens it: a press that starts on it and ends within 10 px and 700 ms. Read from the
+        // press itself, not the click event, which a browser sends to a parent when the release lands elsewhere; a finger
+        // that scrolls a wide diagram sideways moves further and does not open it.
+        scroll.addEventListener("pointerdown", (e) => {
+            if (e.button > 0 || !e.target.closest || !e.target.closest("svg")) return;
+            const x0 = e.clientX, y0 = e.clientY, t0 = Date.now(), id = e.pointerId;
+            const end = (u) => {
+                if (u.pointerId !== id) return;
+                window.removeEventListener("pointerup", end, true);
+                window.removeEventListener("pointercancel", end, true);
+                if (u.type === "pointerup" && Math.hypot(u.clientX - x0, u.clientY - y0) <= 10 && Date.now() - t0 <= 700) open();
+            };
+            window.addEventListener("pointerup", end, true);
+            window.addEventListener("pointercancel", end, true);
+        });
+    });
+}
+
+// The full screen viewer for a diagram of a note or book (the same look as the question bank's, .qd-view)
+function diagramView(svg, title, fig) {
+    if (!svg || document.querySelector(".qd-view")) return;
+    const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const v = (svg.getAttribute("viewBox") || "0 0 100 100").split(/\s+/).map(Number);
+    const W = v[2] || 100, H = v[3] || 100;
+    const copy = svg.cloneNode(true);
+    ["tabindex", "role", "aria-label"].forEach((a) => copy.removeAttribute(a));
+    copy.setAttribute("width", W); copy.setAttribute("height", H);
+    const stage = mk("div", "qd-stage"); stage.appendChild(copy);
+    const box = mk("div", "qd-view qd-view--note");
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", title);
+    const bar = mk("div", "qd-view__bar");
+    const btn = (cls, text, label, fn) => { const b = mk("button", "qd-btn" + (cls ? " " + cls : ""), text); b.type = "button"; if (label) b.setAttribute("aria-label", label); b.addEventListener("click", fn); return b; };
+    const zoomLbl = mk("span", "qd-zoom"); zoomLbl.setAttribute("aria-live", "polite");
+    bar.append(mk("span", "qd-view__t", title), btn("", "−", "Zoom out", () => zoomBy(1 / 1.4)), zoomLbl, btn("", "+", "Zoom in", () => zoomBy(1.4)), btn("qd-btn--w", "Fit", "", () => fit()), btn("qd-btn--x", "×", "Close", () => close()));
+    const area = mk("div", "qd-view__area"); area.appendChild(stage);
+    const coarse = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+    box.append(bar, area, mk("p", "qd-view__hint", coarse ? "Drag to move, pinch to zoom, double tap to zoom in." : "Drag to move, scroll to zoom, + and − keys, 0 to fit, Esc to close."));
+    document.body.appendChild(box);
+    document.documentElement.classList.add("qd-open");
+    let sc = 1, tx = 0, ty = 0, minSc = 0.2, fitted = true;
+    const apply = () => { stage.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + sc + ")"; zoomLbl.textContent = Math.round(sc * 100) + "%"; };
+    const clampPan = () => {
+        const r = area.getBoundingClientRect(), w = W * sc, hh = H * sc;
+        const kx = Math.max(40, Math.min(w, r.width) * 0.3), ky = Math.max(40, Math.min(hh, r.height) * 0.3);
+        tx = Math.min(r.width - kx, Math.max(kx - w, tx));
+        ty = Math.min(r.height - ky, Math.max(ky - hh, ty));
+    };
+    function fit() {
+        const r = area.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        sc = Math.min(r.width / W, r.height / H) * 0.96;
+        minSc = sc * 0.5;
+        tx = (r.width - W * sc) / 2; ty = (r.height - H * sc) / 2;
+        fitted = true; apply();
+    }
+    function zoomAt(f, cx, cy) {
+        fitted = false;
+        const ns = Math.max(minSc, Math.min(6, sc * f));
+        tx = cx - (cx - tx) * (ns / sc); ty = cy - (cy - ty) * (ns / sc); sc = ns;
+        clampPan(); apply();
+    }
+    function zoomBy(f) { const r = area.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2); }
+    const local = (e) => { const r = area.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const pts = new Map();
+    let last = null, lastTap = 0;
+    area.addEventListener("pointerdown", (e) => {
+        try { area.setPointerCapture(e.pointerId); } catch (x) { /* not capturable */ }
+        pts.set(e.pointerId, local(e));
+        if (pts.size === 1) {
+            const now = Date.now();
+            if (e.pointerType !== "mouse" && now - lastTap < 300) { const [x, y] = local(e); zoomAt(2, x, y); lastTap = 0; }
+            else lastTap = now;
+        }
+        last = null;
+    });
+    area.addEventListener("pointermove", (e) => {
+        if (!pts.has(e.pointerId)) return;
+        const prev = pts.get(e.pointerId), p = local(e);
+        pts.set(e.pointerId, p);
+        if (pts.size === 1) { tx += p[0] - prev[0]; ty += p[1] - prev[1]; fitted = false; clampPan(); apply(); return; }
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if (last) { tx += c[0] - last.c[0]; ty += c[1] - last.c[1]; if (last.d > 0) zoomAt(d / last.d, c[0], c[1]); else apply(); }
+        last = { d, c };
+    });
+    const up = (e) => { pts.delete(e.pointerId); last = null; };
+    area.addEventListener("pointerup", up);
+    area.addEventListener("pointercancel", up);
+    area.addEventListener("wheel", (e) => { e.preventDefault(); const [x, y] = local(e); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022)), x, y); }, { passive: false });
+    const onKey = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+        else if (e.key === "+" || e.key === "=") zoomBy(1.25);
+        else if (e.key === "-") zoomBy(0.8);
+        else if (e.key === "0") fit();
+    };
+    document.addEventListener("keydown", onKey, true);
+    let aw = 0, ah = 0;
+    const onResize = () => {
+        const r = area.getBoundingClientRect();
+        if (!r.width || !r.height || (r.width === aw && r.height === ah)) return;
+        if (fitted || !aw) fit();
+        else { tx += (r.width - aw) / 2; ty += (r.height - ah) / 2; clampPan(); apply(); }
+        aw = r.width; ah = r.height;
+    };
+    const ro = window.ResizeObserver ? new ResizeObserver(onResize) : null;
+    if (ro) ro.observe(area); else window.addEventListener("resize", onResize);
+    onResize();
+    const back = document.activeElement;
+    const xb = box.querySelector(".qd-btn--x");
+    if (xb) xb.focus({ preventScroll: true });
+    let done = false;
+    function close() {
+        if (done) return;
+        done = true;
+        document.removeEventListener("keydown", onKey, true);
+        if (ro) ro.disconnect(); else window.removeEventListener("resize", onResize);
+        box.remove();
+        document.documentElement.classList.remove("qd-open");
+        const to = back && back.isConnected ? back : fig && fig.querySelector(".qd-scroll svg");
+        if (to && to.focus) to.focus({ preventScroll: true });
+    }
+}
+
 function enhanceProse(scope) {
     playgrounds(scope);
+    diagrams(scope);
     // Maths in pages unlocked after load (notebooks and books with math: true)
     if (scope !== document && scope.querySelector(".katex")) math.css();
     codeColor.colorBlocks(scope);

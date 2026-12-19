@@ -217,16 +217,31 @@ function render(file) {
     const md = new Marked(markedHighlight({
         langPrefix: "hljs language-",
         highlight(code, lang) {
-            if (lang === "markmap" || lang === "playground") return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // drawn in the browser (a mind map, or an interactive playground)
+            if (lang === "markmap" || lang === "playground" || lang === "diagram") return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // drawn in the browser (a mind map, or an interactive playground), or a diagram (drawn below)
             return hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value;
         },
     }));
-    if (!mathOn(meta)) return { html: md.parse(text), meta };
+    if (!mathOn(meta)) return { html: diagrams(md.parse(text), file), meta };
     let katex;
     try { katex = (() => { const bin = execSync(process.platform === "win32" ? "where blargh" : "which blargh", { encoding: "utf8" }).split(/\r?\n/)[0].trim(); const bases = [path.join(path.dirname(bin), "node_modules", "@mariozechner", "blargh"), path.join(path.dirname(bin), "..", "lib", "node_modules", "@mariozechner", "blargh")]; return require(require.resolve("katex", { paths: bases })); })(); }
     catch (e) { die("math: true needs KaTeX from blargh's install: " + e.message); }
     const m = renderMath(text, katex);
-    return { html: m.put(md.parse(m.text)), meta };
+    return { html: diagrams(m.put(md.parse(m.text)), file), meta };
+}
+
+// A ```diagram block becomes an inline SVG figure, drawn here with the same engine as the question bank's answers
+// (scripts/qb-diagram.cjs): it follows the light and dark themes, needs no image file, and the page adds full screen,
+// zoom and a top to bottom layout on narrow screens (src/components.js, diagrams). A mistake stops the lock with the
+// file and the diagram's number.
+function diagrams(html, file) {
+    let n = 0, qd = null;
+    const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+    return html.replace(/<pre><code class="hljs language-diagram">([\s\S]*?)<\/code><\/pre>/g, (all, code) => {
+        n++;
+        qd = qd || require("./qb-diagram.cjs");
+        try { return qd.figure(unesc(code), path.basename(file) + ", diagram " + n); }
+        catch (e) { die(e.message); }
+    });
 }
 
 // Images or media that are not inline would load from somewhere else: either
@@ -473,7 +488,7 @@ function pageStats(html, selfSlug) {
     }
     const h1 = heads.find((h) => h.level === 1);
     const intro = plain(body.slice(h1 ? h1.end : 0, h2[0] ? h2[0].at : body.length)).slice(0, 400);
-    const words = plain(body).split(" ").filter(Boolean).length;
+    const words = plain(body.replace(/<figure class="qd-fig"[\s\S]*?<\/figure>/g, " ")).split(" ").filter(Boolean).length; // a diagram's labels are not reading time
     return { h1: h1 ? h1.text : "", intro, topics, questions: (body.match(/<details\b/g) || []).length, tasks: { done, total }, nodes, links, words, minutes: Math.max(1, Math.round(words / 220)), code, todos };
 }
 

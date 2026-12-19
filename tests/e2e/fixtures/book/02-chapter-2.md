@@ -22,6 +22,22 @@ More detail for chapter 2, with a list:
 - Second point about layer 2
 - Third point about layer 2
 
+The diagram shows a packet's path from the sender to the receiver, one hop at a time.
+
+```diagram
+style icons
+title A packet's path through two routers
+node host 1,1 "Sender" icon=user
+node sw 2,1 "Switch" icon=network
+node r1 3,1 "Router one" icon=gateway
+node r2 4,1 "Router two" icon=gateway
+node dst 5,1 "Receiver" icon=server
+edge host -> sw "frame"
+edge sw -> r1 "frame"
+edge r1 -> r2 "packet"
+edge r2 -> dst "packet"
+```
+
 ## Revise
 
 <details>

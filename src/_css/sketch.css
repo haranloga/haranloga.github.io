@@ -17,7 +17,7 @@
 .fp__i small { font-size: 0.78rem; color: var(--fg-subtle); }
 .fp__i:hover, .fp__i:focus-visible { background: var(--bg-hover); outline: none; }
 .fp__i:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
-.fp__i--f { min-height: 44px; }
+.fp__i--f { min-height: 44px; padding-left: calc(0.7rem + var(--d, 0) * 16px); }
 html.tabs-side .fp__sheet { bottom: auto; top: 50%; transform: translate(-50%, -50%); }
 @media (prefers-reduced-motion: reduce) { .fp__sheet, .fp__scrim { transition: none; } }
 
@@ -72,6 +72,9 @@ html.sk-open:not(.rp-open) .rp-tab { display: none; }
 .sk-nav__h { display: flex; align-items: center; justify-content: space-between; margin: 0.9rem 0 0.2rem; padding: 0 0.3rem 0 0.6rem; font-size: 0.74rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--fg-subtle); }
 .sk-nav__empty { margin: 0.2rem 0.6rem; font-size: 0.82rem; line-height: 1.5; color: var(--fg-subtle); }
 .sk-nav__sep { height: 1px; margin: 0.6rem 0.4rem; background: var(--border); }
+.sk-dup { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin: 0.25rem 0.3rem 0.5rem; padding: 0.55rem 0.65rem; border: 1px solid color-mix(in oklab, var(--accent) 40%, var(--border)); border-radius: 10px; background: var(--accent-soft); font-size: 0.82rem; line-height: 1.45; color: var(--fg); }
+.sk-dup p { flex: 1 1 10rem; margin: 0; }
+.sk-btn--s { height: 30px; padding: 0 0.7rem; border-radius: 8px; font-size: 0.8rem; }
 .sk-tree { padding-left: calc(var(--d) * 14px); }
 .sk-tree__row { display: flex; align-items: center; }
 .sk-twist { display: inline-grid; place-items: center; flex: none; width: 22px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--fg-subtle); cursor: pointer; transition: transform 0.14s ease; }

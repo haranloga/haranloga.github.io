@@ -1,4 +1,6 @@
 const { test, expect } = require("@playwright/test");
+// The Folders tab offers a choice; this picks the calendar folders
+const calFolders = async (page) => { await page.locator(".app-tabs .app-tabs__fold").click(); await page.locator(".fp a[href$=\"#cal=f\"]").click(); };
 const { watchErrors, unlock, expectFits, shots } = require("./helpers");
 
 // The bottom tab bar: on phones, tablets and computers, with a handle on its top edge that hides it or brings it back,
@@ -47,7 +49,7 @@ test("bottom bar: shown on phones, tablets and computers, the handle hides it an
 // Folders in the tab bar: every folder of the calendar in one tap from any page, marked as the tab you are on while the
 // folders or one of their pages show, and Back goes to the calendar view it was opened from. All eight tabs fit on the
 // bottom bar and on the side rail at every size, with nothing cut off.
-test("bottom bar: Folders opens every folder in one tap and is marked while they show", async ({ page }, testInfo) => {
+test("bottom bar: Folders offers the calendar folders and Sketch Studio, and is marked while they show", async ({ page }, testInfo) => {
     const errors = watchErrors(page);
     await unlock(page, "/locked/test-book/01-chapter-1/");
     await page.waitForTimeout(600);
@@ -82,8 +84,17 @@ test("bottom bar: Folders opens every folder in one tap and is marked while they
     }
     // the Questions tab keeps its full name for screen readers, whatever its label shows
     await expect(page.locator('.app-tabs a[href="/locked/questions/"]')).toHaveAttribute("aria-label", "Questions");
-    // From a book page: one tap opens every folder
+    // From a book page: the tab offers a choice on the screen; the calendar folders are one tap from there
     await fold.click();
+    await expect(page.locator(".fp .fp__sheet")).toBeVisible();
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".fp .fp__i").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".fp")).toHaveCount(0);
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(fold).toBeFocused();
+    await fold.click();
+    await page.locator(".fp a[href$=\"#cal=f\"]").click();
     await expect(page).toHaveURL(/\/locked\/#cal=f$/, { timeout: 20000 });
     await expect(page.locator(".cal .cal-title__t")).toHaveText("Folders", { timeout: 20000 });
     await expect(page.locator(".app-tabs .app-tabs__fold")).toHaveAttribute("aria-current", "page");
@@ -96,19 +107,21 @@ test("bottom bar: Folders opens every folder in one tap and is marked while they
     await expect(page.locator(".app-tabs .app-tabs__fold")).not.toHaveAttribute("aria-current", "page");
     const month = await page.evaluate(() => location.hash);
     // Folders from inside the calendar: one more step in the history, so Back returns to the month
-    await page.locator(".app-tabs .app-tabs__fold").click();
+    await calFolders(page);
     await page.waitForFunction(() => location.hash === "#cal=f");
     await expect(page.locator(".cal .cal-title__t")).toHaveText("Folders");
     await expect(page.locator(".app-tabs .app-tabs__fold")).toHaveAttribute("aria-current", "page");
-    // a second tap on it stays on the folders
+    // a tap on it while they show offers the choice again, and a tap outside leaves the folders as they were
     await page.locator(".app-tabs .app-tabs__fold").click();
-    await page.waitForTimeout(300);
+    await expect(page.locator(".fp .fp__sheet")).toBeVisible();
+    await page.locator(".fp .fp__scrim").click({ position: { x: 10, y: 10 } });
+    await expect(page.locator(".fp")).toHaveCount(0);
     expect(await page.evaluate(() => location.hash)).toBe("#cal=f");
     await page.goBack();
     await page.waitForFunction((h) => location.hash === h, month);
     await expect(page.locator(".app-tabs .app-tabs__cal")).toHaveAttribute("aria-current", "page");
     // The tab bar drawn again while the folders show keeps Folders marked
-    await page.locator(".app-tabs .app-tabs__fold").click();
+    await calFolders(page);
     await page.waitForFunction(() => location.hash === "#cal=f");
     await page.evaluate(() => window.__appTabs());
     await expect(page.locator(".app-tabs .app-tabs__fold")).toHaveAttribute("aria-current", "page");
@@ -118,19 +131,19 @@ test("bottom bar: Folders opens every folder in one tap and is marked while they
     await page.locator('[data-fvf="newp"] button[type="submit"]').click();
     await page.waitForFunction(() => /^#cal=n\//.test(location.hash));
     await expect(page.locator(".app-tabs .app-tabs__fold")).toHaveAttribute("aria-current", "page");
-    await page.locator(".app-tabs .app-tabs__fold").click();
+    await calFolders(page);
     await page.waitForFunction(() => location.hash === "#cal=f");
     // Today and Calendar from the folders go back to a calendar view, and Calendar is marked
     await page.locator(".app-tabs [data-t=\"today\"]").click();
     await page.waitForFunction(() => /^#cal=d\//.test(location.hash));
     await expect(page.locator(".app-tabs .app-tabs__cal")).toHaveAttribute("aria-current", "page");
     await expect(page.locator(".app-tabs .app-tabs__fold")).not.toHaveAttribute("aria-current", "page");
-    await page.locator(".app-tabs .app-tabs__fold").click();
+    await calFolders(page);
     await page.waitForFunction(() => location.hash === "#cal=f");
     await page.locator(".app-tabs .app-tabs__cal").click();
     await page.waitForFunction(() => /^#cal=[dwmy]\//.test(location.hash));
     await expect(page.locator(".app-tabs .app-tabs__cal")).toHaveAttribute("aria-current", "page");
-    await page.locator(".app-tabs .app-tabs__fold").click();
+    await calFolders(page);
     await page.waitForFunction(() => location.hash === "#cal=f");
     // On the side rail, all eight tabs fit from top to bottom
     await page.evaluate(() => window.__tabsPos.set("r"));

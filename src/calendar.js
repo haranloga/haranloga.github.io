@@ -755,7 +755,8 @@
     }
     function drawChips() {
         const box = S.sec.querySelector(".cal-chips"), n = streak(), ex = nextExam();
-        let h = ageChip(new Date()) + `<span class="cal-chip cal-chip--streak${n ? " is-on" : ""}" title="Days in a row you studied">${I.flame}${n ? plural(n, "day") : "No streak yet"}</span>`;
+        // a streak shows once there is one; with none yet the row stays clear
+        let h = ageChip(new Date()) + (n ? `<span class="cal-chip cal-chip--streak is-on" title="Days in a row you studied">${I.flame}${plural(n, "day")}</span>` : "");
         if (ex) { const left = daysBetween(today(), parseDay(ex.k)); h += `<button type="button" class="cal-chip cal-chip--exam" data-go="d/${ex.k}" title="${esc(fmt(parseDay(ex.k), { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}">${I.flag}${esc(ex.lb || "Exam")} ${left === 0 ? "today" : left === 1 ? "tomorrow" : "in " + left + " days"}</button>`; }
         // on a phone the bar's row has no room for the Review button, so it is the first chip there instead
         if (!S.fv && (S.v === "w" || S.v === "r")) h = `<button type="button" class="cal-chip cal-chip--rv" data-a="review" aria-label="${S.v === "r" ? "Back to the week" : "Review this week"}">${S.v === "r" ? I.back + "Week" : I.review + "Review"}</button>` + h;
@@ -788,7 +789,7 @@
     function ageChip(now) {
         const me = S.me;
         if (!me || me.off) return "";
-        if (!me.b) return `<button type="button" class="cal-chip cal-chip--age is-empty" data-a="age" title="Show how old you are, to the minute">${I.age}Add your birthday</button>`;
+        if (!me.b) return ""; // set from More > Age counter, so the bar holds no reminder
         const a = ageParts(me.b, me.bt, now);
         if (!a) return `<button type="button" class="cal-chip cal-chip--age" data-a="age">${I.age}Check your birthday</button>`;
         return `<button type="button" class="cal-chip cal-chip--age" data-a="age" aria-label="You are ${esc(ageWords(a))} old. Change your birthday" title="${esc(a.days.toLocaleString())} days lived. Make today count."><span aria-hidden="true">${I.age}</span><span class="cal-age__t" aria-hidden="true">${esc(ageText(a))}</span></button>`;
@@ -985,7 +986,7 @@
             const rel = same(day, t) ? "Today" : same(day, addD(t, 1)) ? "Tomorrow" : same(day, addD(t, -1)) ? "Yesterday" : fmt(day, { weekday: "long" });
             if (!items.length && i > 1) continue;
             n++;
-            h += `<section class="cal-fa__day${same(day, t) ? " is-today" : ""}"><button type="button" class="cal-fa__h" data-go="d/${k}"><b>${esc(rel.toUpperCase())}</b> ${esc(fmt(day, { day: "numeric", month: "short" }))}${wxMini(k)}${wxWarn(k).length ? `<span class="cal-wx__warnic" title="${esc(wxWarn(k).map((w) => w[2]).join(". "))}">⚠️</span>` : ""}</button>${items.length ? items.join("") : `<p class="cal-fa__none">Nothing planned. Tap + for a study block.</p>`}</section>`;
+            h += `<section class="cal-fa__day${same(day, t) ? " is-today" : ""}"><button type="button" class="cal-fa__h" data-go="d/${k}"><b>${esc(rel.toUpperCase())}</b> ${esc(fmt(day, { day: "numeric", month: "short" }))}${wxMini(k)}${wxWarn(k).length ? `<span class="cal-wx__warnic" title="${esc(wxWarn(k).map((w) => w[2]).join(". "))}">⚠️</span>` : ""}</button>${items.length ? items.join("") : `<p class="cal-fa__none">${n === 1 ? "Nothing planned. Tap + for a study block." : "Nothing planned."}</p>`}</section>`;
         }
         return `<div class="cal-fagenda" aria-label="Agenda">${h}</div>`;
     }
@@ -1156,7 +1157,7 @@
         const d = S.d, k = ymd(d), r = rec(k), bg = r.bg || "lines", hg = r.hg || 2;
         return `<div class="cal-day">
 <div class="cal-side">
-<div class="cal-dh"><span class="cal-dh__big">${d.getDate()}</span><span class="cal-dh__t"><b>${esc(fmt(d, { weekday: "long" }))}</b><span>${esc(fmt(d, { month: "long", year: "numeric" }))}</span><span class="cal-dh__when"></span></span></div>
+<div class="cal-dh cal-dh--main"><span class="cal-dh__big">${d.getDate()}</span><span class="cal-dh__t"><b>${esc(fmt(d, { weekday: "long" }))}</b><span>${esc(fmt(d, { month: "long", year: "numeric" }))}</span><span class="cal-dh__when"></span></span></div>
 <div class="cal-blk cal-wx" aria-label="Weather" hidden></div>
 <div class="cal-blk cal-mini"></div>
 <div class="cal-blk"><div class="cal-tags" role="radiogroup" aria-label="Colour for this day"><button type="button" role="radio" class="cal-tg" data-tag="" aria-checked="${!r.tg}">None</button>${Object.keys(TAGS).map((t) => `<button type="button" role="radio" class="cal-tg" data-tag="${t}" style="--tg:${TAGS[t][1]}" aria-checked="${r.tg === t}">${TAGS[t][0]}</button>`).join("")}</div>

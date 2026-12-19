@@ -355,17 +355,31 @@
     // test hooks: the open drawing's Excalidraw API and its page id (read only, in this tab)
     window.__sketch.api = () => (S && S.ed && S.ed.api) || null;
     window.__sketch.page = () => (S && S.ed ? S.ed.id : "");
-    // The folders for the Folders tab's chooser, read fresh from the store even while Sketch Studio is closed
-    window.__sketch.folders = async () => {
-        if (!St() || !St().ready()) return [];
+    // Closed from outside (the calendar opening), leaving the address to whoever opened the other
+    window.__sketch.close = () => { if (S) close(false); };
+    // What the Folders tab's chooser shows of Sketch Studio, read fresh from the store even while it is closed: every
+    // folder and every sketch not in Trash, each with when it last changed (a sketch: its drawing or its name, folder,
+    // tags; a folder: itself or any sketch in it or in a folder inside it)
+    window.__sketch.recent = async () => {
+        if (!St() || !St().ready()) return null;
         const r = await St().get("sketch-list");
-        if (!r.ok) return St().folders();
+        if (!r.ok) return null;
         const l = cleanList(r.data), rows = folderRows(l);
         publishList(l, rows);
-        return St().folders();
+        const pages = liveP(l).filter((p) => !p.trash).slice(0, 400);
+        const drawn = await Promise.all(pages.map((p) => (S && S.thumbs.has(p.id) ? Promise.resolve(S.thumbs.get(p.id).t || 0) : St().get("skt:" + p.id).then((x) => (x.ok && x.data ? +x.data.t || 0 : 0), () => 0))));
+        const at = new Map(pages.map((p, i) => [p.id, Math.max(p.t || 0, p.c || 0, drawn[i])]));
+        const path = new Map(rows.map((x) => [x.id, (x.where ? x.where + " \u203a " : "") + x.name]));
+        const fAt = new Map(rows.map((x) => [x.id, x.f.t || x.f.c || 0]));
+        pages.forEach((p) => { for (let f = rows.find((x) => x.id === p.folder); f; f = rows.find((x) => x.id === f.f.parent)) fAt.set(f.id, Math.max(fAt.get(f.id), at.get(p.id))); });
+        return {
+            folders: rows.map((x) => ({ id: x.id, name: x.name, color: x.color, n: x.n, where: x.where, t: fAt.get(x.id) || 0 })),
+            pages: pages.map((p) => ({ id: p.id, title: p.title, where: path.get(p.folder) || "", t: at.get(p.id) })),
+        };
     };
 
     function open(host) {
+        if (window.__calClose) window.__calClose(); // one of the calendar and Sketch Studio at a time
         const sec = document.createElement("section");
         sec.className = "sk";
         sec.setAttribute("aria-label", "Sketch Studio");

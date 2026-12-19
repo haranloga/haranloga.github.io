@@ -27,6 +27,20 @@ test("cards: recall prompts, no mind map card, formatted code", async ({ page },
     expect(cmd.q).toContain("Count the keys in the cache");
     expect(cmd.q, "the tool is a hint").toContain("redis-cli");
     expect(cmd.a, "the command is the answer").toContain("redis-cli DBSIZE");
+    // A question that leans on the one before it shows that one as context; a "Revise" heading is no topic; a long,
+    // explained command keeps the explain-it form; a blanked phrase of five words or more makes no fill-in
+    const built = await page.evaluate(() => {
+        const d = document.createElement("div");
+        d.innerHTML = '<h2 id="revise">Revise</h2><details><summary>How does a bakery in Lyon keep its dough cold overnight?</summary><p>In a walk-in fridge at four degrees.</p></details><details><summary>Why does that method use less flour?</summary><p>Cold dough sticks less, so less flour goes on the bench.</p></details>'
+            + '<h2 id="run">Run</h2><pre><code class="language-bash"># Fetch the Perth forecast as JSON from https://example.test/weather with a key in the header\ncurl -H "X-Key: demo" -H "Accept: application/json" https://example.test/weather?city=perth</code></pre>'
+            + '<p>Some bakers save time by <strong>proving the dough in a warm oven</strong> and skipping the cold rest.</p>';
+        return window.__cardsFrom(d, "02 · Bread at scale").map((c) => ({ k: c.k, q: c.q, where: c.where, ctx: c.ctx || "" }));
+    });
+    const lean = built.find((c) => /that method/.test(c.q));
+    expect(lean.ctx).toContain("How does a bakery in Lyon");
+    expect(lean.where).toBe("02 · Bread at scale");
+    expect(built.find((c) => c.k === "cmd").q).toContain("What does this command do?");
+    expect(built.some((c) => c.k === "cloze"), "no fill-in for a long phrase").toBe(false);
     // The command card in the study screen: the answer is a coloured code block on the card face
     const fc = await openDeck(page);
     const rows = await browseAll(fc);

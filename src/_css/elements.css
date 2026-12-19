@@ -4247,7 +4247,9 @@ html.fc-open { overflow: hidden; }
 .fc__card { max-width: 46rem; margin: 0 auto; padding: 1.15rem 1.25rem 1.25rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.03); }
 .fc__card .fc__where { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-bottom: 0.9rem; }
 .fc__card .fc__new, .fc__card .fc__leech { margin-left: 0; }
-.fc__src { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 8rem; color: var(--fg-subtle); }
+.fc__src { min-width: 0; flex: 1 1 8rem; color: var(--fg-muted); line-height: 1.35; }
+.fc__ctx { margin: -0.2rem 0 0.7rem; padding: 0.4rem 0.65rem; border-radius: var(--radius-sm); background: var(--bg); color: var(--fg-muted); font-size: var(--fs-sm); }
+.fc__ctx span { display: block; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg-subtle); }
 .fc__q { overflow-wrap: anywhere; }
 .fc__q blockquote { margin: 0.5rem 0 0; padding: 0.55rem 0.85rem; border-left: 3px solid var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--bg); font-weight: 500; font-size: 0.95em; }
 .fc__q blockquote p { margin: 0; }

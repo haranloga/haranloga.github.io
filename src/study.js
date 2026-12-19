@@ -6903,6 +6903,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         if (aw > 60) out.push("The answer is long (" + aw + " words). Keep one idea per card and split the rest.");
         if (items > 4) out.push("The answer lists " + items + " things. Split it, or ask for them in a set order with a cue.");
         if (words(q) < 3 && !qCode && !/<img[\s>]/.test(qHtml || "")) out.push("The question is very short. Add the topic or situation so only one answer fits.");
+        if (LEANS.test(q)) out.push("The question points back with words like \"it\" or \"that\". Name the thing so the card stands on its own.");
         const al = a.toLowerCase().replace(/[.\s]+$/, "");
         if (al && words(al) <= 4 && al.length >= 3 && q.toLowerCase().includes(al)) out.push("The question gives the answer away.");
         return out;
@@ -13844,6 +13845,9 @@ ${badgeLine}
     // Commands from a shell block: [{ c, d }], d = the # comment lines above (or after) the command
     const SHELL = ["bash", "sh", "zsh", "shell", "powershell", "ps1", "pwsh", "cmd", "bat", "fish"];
     // A <details> whose summary is only a label (Hint, Solution, Show code, Mind map...) folds something away; it is not a question
+    const REVISE_H = /^(revise|revision|review|recap|quiz|check yourself|self-check|questions|flashcards|test yourself)$/i;
+    // A question that points back with "it", "that", "this"... instead of naming its subject
+    const LEANS = /^(why|how|what|when|which|who|where|is|are|does|do|can)\b[^?]{0,40}\b(that|this|these|those|it|its|they|them)\b(?!\s+(is|are)\s+(called|named)\b)/i;
     const NOT_Q = /^(?:show |see |view |open )?(?:the |a |my )?(?:hints?|solutions?|answers?|code|example|examples|output|result|details|more|notes?|mind ?map|spoiler|walkthrough|approach|explanation|transcript|source|references?|read more|click to (?:expand|open|show)|expand)(?: \d+)?\s*[:.]?$/i;
     const shellPairs = (text) => {
         const out = [];
@@ -13885,11 +13889,14 @@ ${badgeLine}
             if (!c.id || seen.has(c.id)) return;
             seen.add(c.id);
             const t = headText(h);
-            c.where = [where, t].filter(Boolean).join(" › ");
+            // A heading like "Revise" says nothing about the topic: the chapter's name is the context then
+            c.where = [where, REVISE_H.test(t) ? "" : t].filter(Boolean).join(" › ");
             c.href = base + (h ? "#" + (h.id || slugH(t)) : "");
             out.push(c);
         };
-        // 1. The revise questions
+        // 1. The revise questions. One that leans on the question before it ("Why does that method use less flour?") shows
+        // that question as its context, so it can be answered on its own
+        let prevQ = "", prevH = null;
         root.querySelectorAll("details").forEach((el) => {
             if (el.parentElement && el.parentElement.closest("details")) return;
             // Folded mind maps, playgrounds and diagrams are not questions (a mind map once made a card of its own source)
@@ -13905,7 +13912,11 @@ ${badgeLine}
             const q = document.importNode(sum, true);
             q.querySelectorAll("mark.hl").forEach((m) => m.replaceWith(...m.childNodes));
             const qh = q.querySelector("code") ? q.innerHTML : q.innerHTML.replace(/`([^`<>]+)`/g, "<code>$1</code>");
-            put({ id: cardId(qt), k: "q", q: qh, a: a.innerHTML }, headOf(el));
+            const hd = headOf(el), flat = qt.replace(/\s+/g, " ");
+            const card = { id: cardId(qt), k: "q", q: qh, a: a.innerHTML };
+            if (prevQ && prevH === hd && LEANS.test(flat)) card.ctx = prevQ;
+            put(card, hd);
+            prevQ = flat; prevH = hd;
             if (window.__math && /class="katex/.test(qh + a.innerHTML)) window.__math.css(); // a card with a formula
         });
         // 2. Commands and code blocks
@@ -13921,7 +13932,7 @@ ${badgeLine}
                 // The id is the command's, as before, so earlier progress stays with the card.
                 shellPairs(text).slice(0, 12).forEach((p) => {
                     const id = cardId("cmd:" + p.c), cmd = "<pre><code>" + esc(p.c) + "</code></pre>";
-                    if (p.d.length < 12) return put({ id, k: "cmd", lang: "shell", q: "<p>What does this command do?</p>" + cmd, a: "<p>" + esc(p.d) + "</p>" }, h);
+                    if (p.d.length < 12 || p.c.length > 90 || p.d.length > 170 || /https?:\/\//.test(p.d)) return put({ id, k: "cmd", lang: "shell", q: "<p>What does this command do? Say what each part is for.</p>" + cmd, a: "<p>" + esc(p.d) + "</p>" }, h);
                     const tool = (p.c.match(/^(?:sudo\s+)?([A-Za-z][\w.+-]{1,30})/) || [])[1] || "";
                     const hint = tool && !new RegExp("\\b" + tool.replace(/[.+]/g, "\\$&") + "\\b", "i").test(p.d) ? '<p class="fc__hint">Hint: it uses <code>' + esc(tool) + "</code></p>" : "";
                     put({ id, k: "cmd", lang: "shell", q: "<p>Write the command for this:</p><blockquote><p>" + esc(p.d) + "</p></blockquote>" + hint, a: cmd }, h);
@@ -13976,6 +13987,7 @@ ${badgeLine}
             if (/\b(click|select|choose|navigate to|open|enter|type|press|tab|button|menu|console)\s*$/i.test(full.slice(0, full.indexOf(term)))) return;
             if (term.length < 3 || term.length > 40 || full.length < 40 || full.length > 280 || full.length - term.length < 25) return;
             if (full.toLowerCase().split(term.toLowerCase()).length > 2) return; // the term again elsewhere in the sentence gives the blank away
+            if (term.split(/\s+/).length > 4) return; // a blanked phrase is guessed, not recalled: blank a term
             const mark = [...copy.querySelectorAll("strong, b")].find((x) => x.textContent.trim() === term);
             if (!mark) return;
             const ans = copy.cloneNode(true);
@@ -14046,7 +14058,7 @@ ${badgeLine}
         let tab = "study", deck = [], i = 0, run = false, practice = false, shown = false, sess = { n: 0, ok: 0 }, undo = null, shownAt = 0, bq = { q: "", f: "all", k: "all", more: 200 }, typed = "";
         // Cards that break the card standard (cardIssues): only cards written by hand are checked, since the generated
         // kinds follow fixed recall patterns
-        const issuesOf = (c) => (c._iss || (c._iss = c.k === "q" || c.k === "mine" ? cardIssues(c.q, c.a) : []));
+        const issuesOf = (c) => (c._iss || (c._iss = c.k === "q" || c.k === "mine" ? cardIssues(c.q, c.a).filter((t) => !(c.ctx && /points back/.test(t))) : []));
 
         const live = () => cards.filter((c) => set.kinds[c.k || "q"]);
         const reviewed = (c) => prog[c.id] && prog[c.id].t;
@@ -14114,7 +14126,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             const lc = p && p.l >= LEECH;
             const yours = shown && typed.trim() ? `<div class="fc__yours"><p class="fc__side">Your answer</p><p>${esc(typed.trim()).replace(/\n/g, "<br>")}</p></div>` : "";
             const write = !shown && set.write ? `<label class="fc__side" for="fc-mine">Your answer</label><textarea id="fc-mine" class="fc__mine" rows="3" placeholder="Write it from memory, then show the answer to compare">${esc(typed)}</textarea>` : "";
-            body.innerHTML = `<div class="fc__card${shown ? " is-shown" : ""}"><p class="fc__where"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span>${reviewed(c) ? "" : ' <span class="fc__new">New</span>'}${lc ? ' <span class="fc__leech" title="You keep missing this one: try a mnemonic or suspend it">Leech</span>' : ""}${practice && p && p.t && p.due > Date.now() ? ' <span class="fc__new" title="Not due yet: your answer is noted, and its review date stays the same">Practice</span>' : ""} <span class="fc__src">${esc(c.where)}</span></p><div class="fc__q">${c.q}</div>${write}${shown ? `${yours}<p class="fc__side fc__side--a">Answer</p><div class="fc__a prose">${c.a || "<p>(No answer written.)</p>"}</div>` : ""}</div>`;
+            body.innerHTML = `<div class="fc__card${shown ? " is-shown" : ""}"><p class="fc__where"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span>${reviewed(c) ? "" : ' <span class="fc__new">New</span>'}${lc ? ' <span class="fc__leech" title="You keep missing this one: try a mnemonic or suspend it">Leech</span>' : ""}${practice && p && p.t && p.due > Date.now() ? ' <span class="fc__new" title="Not due yet: your answer is noted, and its review date stays the same">Practice</span>' : ""} <span class="fc__src">${esc(c.where)}</span></p>${c.ctx ? `<p class="fc__ctx"><span>Follows on from</span> ${esc(c.ctx)}</p>` : ""}<div class="fc__q">${c.q}</div>${write}${shown ? `${yours}<p class="fc__side fc__side--a">Answer</p><div class="fc__a prose">${c.a || "<p>(No answer written.)</p>"}</div>` : ""}</div>`;
             const mine = body.querySelector(".fc__mine");
             if (mine) mine.addEventListener("input", () => { typed = mine.value; });
             body.querySelectorAll("pre > code, pre:not(:has(> code))").forEach((x) => { if (!x.children.length) codeColor.colorEl(x, c.lang || (c.k === "cmd" ? "shell" : "")); });

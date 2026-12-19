@@ -415,6 +415,12 @@ a.qb-pn:active { transform: scale(0.98); }
 .qd-cap { flex-wrap: wrap; row-gap: 0.45rem; } .qd-cap > span:first-child { flex: 1 1 12rem; } /* a narrow page (a docked panel beside it) puts the buttons on a row of their own, never one word per line */
 .qd-full { flex: none; min-height: 32px; padding: 0 0.8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--bg); font-size: var(--fs-xs); font-weight: 600; color: var(--fg); }
 .qd-full:hover { border-color: var(--accent); color: var(--accent); }
+/* A diagram inside a note or book chapter (.prose, scripts/protect.cjs): the caption bar keeps its own look, not the centred
+   picture caption that .prose gives other figures */
+.prose .qd-fig { margin: 1.6rem 0; }
+.prose .qd-cap { margin-top: 0; text-align: left; font-size: var(--fs-sm) !important; color: var(--fg-muted) !important; }
+.prose .qd-cap .qd-full { font-size: var(--fs-xs); }
+.prose .qd-fig.is-tall .qd-scroll svg { min-width: 0; }
 /* Drawing on a diagram (qbank.js inkFigure, inkTools): strokes sit in the diagram's own coordinates */
 .qd-ink { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .qd-ink--fg { stroke: var(--fg); }

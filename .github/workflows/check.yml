@@ -63,6 +63,13 @@ jobs:
           node scripts/vault.cjs unpack
           node scripts/vault.cjs guard --head
 
+      # The notes standard: the templates and the test notes must lock without a failure, and every diagram must draw
+      - name: Check notes standard
+        run: |
+          node --check scripts/check-notes.cjs
+          node scripts/check-notes.cjs --template templates/book templates/course-review.md
+          node scripts/check-notes.cjs tests/e2e/fixtures/notebook.md tests/e2e/fixtures/book
+
       - name: Check code blocks
         run: |
           set -o pipefail

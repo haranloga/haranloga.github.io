@@ -1135,13 +1135,15 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         const skI = ic('<path d="M4 20l1.2-4.2L15.6 5.4a2 2 0 0 1 2.8 0l.2.2a2 2 0 0 1 0 2.8L8.2 18.8z"/><path d="M13.5 7.5l3 3"/>');
         const fdI = ic('<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>');
         const St = window.__sketchStore, fl = St && St.ready() ? St.folders().slice(0, 40) : [];
+        // each sketch folder in Sketch Studio's order, a folder inside another indented and named with where it is
+        const fRows = (l) => (l.length ? `<div class="fp__sub">Sketch folders</div>` + l.map((x) => `<a class="fp__i fp__i--f" role="menuitem" href="/locked/#sketch=f:${esc(x.id)}" data-sketch-link style="--d:${+x.d || 0}"><span class="fp__dot" style="--c:${/^#[0-9a-f]{6}$/i.test(x.color || "") ? x.color : "currentColor"}">${fdI}</span><span><b>${esc(x.name)}</b><small>${x.where ? "In " + esc(x.where) + " \u00b7 " : ""}${x.n === 1 ? "1 sketch" : (x.n || 0) + " sketches"}</small></span></a>`).join("") : "");
         const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
         const sec = document.createElement("div");
         sec.className = "fp";
         sec.innerHTML = `<div class="fp__scrim" data-x></div><div class="fp__sheet" role="dialog" aria-modal="true" aria-label="Folders"><div class="fp__h">Open folders</div><div class="fp__list" role="menu">` +
             `<a class="fp__i" role="menuitem" href="/locked/#cal=f" data-t="folders" data-cal-link>${calI}<span><b>Calendar folders</b><small>Notes and pages kept in the calendar</small></span></a>` +
             `<a class="fp__i" role="menuitem" href="/locked/#sketch" data-sketch-link>${skI}<span><b>Sketch Studio</b><small>Plans, diagrams and sketches</small></span></a>` +
-            (fl.length ? `<div class="fp__sub">Sketch folders</div>` + fl.map((x) => `<a class="fp__i fp__i--f" role="menuitem" href="/locked/#sketch=f:${esc(x.id)}" data-sketch-link><span class="fp__dot" style="--c:${/^#[0-9a-f]{6}$/i.test(x.color || "") ? x.color : "currentColor"}">${fdI}</span><span><b>${esc(x.name)}</b><small>${x.n === 1 ? "1 sketch" : (x.n || 0) + " sketches"}</small></span></a>`).join("") : "") +
+            `<div class="fp__fl">${fRows(fl)}</div>` +
             `</div></div>`;
         const items = () => [...sec.querySelectorAll(".fp__i")];
         const close = (keep) => { if (!sec.isConnected) return; sec.remove(); tab.setAttribute("aria-expanded", "false"); document.removeEventListener("keydown", onKey, true); window.removeEventListener("hashchange", onHash); window.removeEventListener("pagehide", onHash); if (!keep && tab.isConnected) tab.focus({ preventScroll: true }); };
@@ -1164,6 +1166,23 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             if (a.hasAttribute("data-sketch-link") && location.pathname === "/locked/" && window.__sketchOpen && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__sketchOpen(a.getAttribute("href").replace(/^[^#]*#/, "")); }
         });
         document.body.appendChild(sec);
+        // the folders as they are now (another device may have changed them, or Sketch Studio wasn't opened yet)
+        let shown = fRows(fl);
+        const fill = (tries) => {
+            if (!sec.isConnected || !St) return;
+            if (!St.ready()) { if (tries < 30) setTimeout(() => fill(tries + 1), 150); return; } // a page still opening its key
+            const fresh = () => window.__sketch && window.__sketch.folders ? window.__sketch.folders().then((l) => {
+                const box = sec.querySelector(".fp__fl"), html = fRows((l || []).slice(0, 40));
+                if (!sec.isConnected || !box || shown === html) return;
+                shown = html;
+                const had = box.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+                box.innerHTML = html;
+                if (had) { const f = items().find((x) => x.getAttribute("href") === had) || items()[0]; if (f) f.focus({ preventScroll: true }); }
+            }).catch(() => {}) : null;
+            if (window.__sketch) fresh();
+            else if (window.__sketchLoad) { const sc = window.__sketchLoad(); if (sc.dataset.ok === "1") fresh(); else if (sc.dataset.ok !== "0") sc.addEventListener("load", fresh, { once: true }); }
+        };
+        fill(0);
         tab.setAttribute("aria-expanded", "true");
         document.addEventListener("keydown", onKey, true);
         window.addEventListener("hashchange", onHash);
@@ -3910,7 +3929,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         onLock: (f) => { lockHooks.add(f); return () => lockHooks.delete(f); },
         preLock: (f) => { preLock.add(f); return () => preLock.delete(f); },
         titles: (l) => { if (!skHooked) { skHooked = true; lockHooks.add(() => { skTitles = []; skFolders = []; }); } if (Array.isArray(l) && palKey) skTitles = l.filter((x) => x && typeof x.id === "string").slice(0, 2000).map((x) => ({ id: x.id, title: String(x.title || "Untitled").slice(0, 120), where: String(x.where || "").slice(0, 120) })); return skTitles; },
-        folders: (l) => { if (Array.isArray(l) && palKey) skFolders = l.filter((x) => x && typeof x.id === "string").slice(0, 400).map((x) => ({ id: x.id, name: String(x.name || "Folder").slice(0, 80), color: String(x.color || ""), n: +x.n || 0 })); return skFolders; },
+        folders: (l) => { if (Array.isArray(l) && palKey) skFolders = l.filter((x) => x && typeof x.id === "string").slice(0, 400).map((x) => ({ id: x.id, name: String(x.name || "Folder").slice(0, 80), color: String(x.color || ""), n: +x.n || 0, where: String(x.where || "").slice(0, 160), d: Math.min(8, Math.max(0, +x.d || 0)) })); return skFolders; },
         sync: () => (window.__sync ? window.__sync.state() : Promise.resolve(null)),
         syncNow: () => (window.__sync && window.__sync.now ? window.__sync.now() : Promise.resolve(null)),
     };
@@ -8019,6 +8038,7 @@ ${o.from ? '<p class="ced__note">Your version replaces this card in the deck. Th
         document.head.appendChild(sc);
         return sc;
     };
+    window.__sketchLoad = () => skJs(); // sketch.js without opening it (the Folders tab reads its folders)
     window.__sketchOpen = function (spec) {
         if (!palKey) return false;
         const host = document.querySelector("[data-locked-content]");

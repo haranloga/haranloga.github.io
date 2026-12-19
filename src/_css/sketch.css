@@ -14,10 +14,11 @@
 .fp__dot { color: var(--c); display: inline-flex; }
 .fp__i span { display: flex; flex-direction: column; min-width: 0; }
 .fp__i b { font-weight: 600; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fp__i small { font-size: 0.78rem; color: var(--fg-subtle); }
+.fp__i small { overflow: hidden; font-size: 0.78rem; color: var(--fg-subtle); text-overflow: ellipsis; white-space: nowrap; }
+.fp__none { margin: 0; padding: 0.2rem 0.7rem 0.45rem; font-size: 0.82rem; line-height: 1.45; color: var(--fg-subtle); }
+.fp__i--r { min-height: 48px; }
 .fp__i:hover, .fp__i:focus-visible { background: var(--bg-hover); outline: none; }
 .fp__i:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
-.fp__i--f { min-height: 44px; padding-left: calc(0.7rem + var(--d, 0) * 16px); }
 html.tabs-side .fp__sheet { bottom: auto; top: 50%; transform: translate(-50%, -50%); }
 @media (prefers-reduced-motion: reduce) { .fp__sheet, .fp__scrim { transition: none; } }
 

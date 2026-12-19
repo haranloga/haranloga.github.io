@@ -413,14 +413,12 @@ test("folders no one could reach come back, two of one name can be merged and pu
     await expect(page.locator(".sk-pick__i")).toHaveText(["No folder", "Barn", "Garden", "Garden"]);
     await expect(page.locator('.sk-pick__i[data-f="barnaaaaaaaa"]')).toHaveClass(/is-on/);
     await page.keyboard.press("Escape");
-    // the Folders tab shows the same, the inner one named with where it is, each with what opening it shows
+    // the Folders tab's recent Sketch Studio items: the inner folder named with where it is, each with what opening it shows
     await page.locator(".app-tabs .app-tabs__fold").click();
-    const rows = page.locator(".fp .fp__i--f");
-    await expect(rows).toHaveCount(3);
-    await expect(rows.nth(1)).toContainText("Garden");
-    await expect(rows.nth(1)).toContainText("1 sketch");
-    await expect(rows.nth(2)).toContainText("In Garden");
-    await expect(rows.nth(2)).toContainText("0 sketches");
+    const rows = page.locator('.fp [data-g="sk"] .fp__i--r');
+    await expect(rows).toHaveCount(5);
+    await expect(rows.filter({ hasText: "Folder in Garden" })).toContainText("0 sketches");
+    await expect(page.locator('.fp [data-g="sk"] .fp__i--r[data-k="sf"]', { hasText: "Barn" })).toContainText("Folder \u00b7 1 sketch");
     await page.keyboard.press("Escape");
     await expect(page.locator(".fp")).toHaveCount(0);
     // merge the pair: one Garden left, Shed in it; Undo brings the other back
@@ -537,7 +535,7 @@ test("the Folders tab: a choice on the screen, by touch or keys, with each sketc
     await expect(sheet).toBeVisible();
     await expect(sheet).toHaveAttribute("role", "dialog");
     await expect(page.locator(".fp .fp__i").first()).toBeFocused();
-    await expect(page.locator(".fp .fp__i--f", { hasText: "Plans " + testInfo.project.name })).toBeVisible();
+    await expect(page.locator(".fp .fp__i--r", { hasText: "Plans " + testInfo.project.name })).toBeVisible();
     // the sheet fits the screen
     const r = await sheet.boundingBox(), vp = page.viewportSize();
     expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + r.width).toBeLessThanOrEqual(vp.width + 1);
@@ -561,7 +559,7 @@ test("the Folders tab: a choice on the screen, by touch or keys, with each sketc
     await expect(page.locator(".fp")).toHaveCount(0);
     // pick a sketch folder: Sketch Studio opens on it
     await fold.click();
-    await page.locator(".fp .fp__i--f", { hasText: "Plans " + testInfo.project.name }).click();
+    await page.locator(".fp .fp__i--r", { hasText: "Plans " + testInfo.project.name }).click();
     await expect(page.locator(".sk-home")).toBeVisible();
     await expect(page.locator(".sk-h")).toHaveText("Plans " + testInfo.project.name);
     await expect(page.locator(".fp")).toHaveCount(0);
@@ -570,7 +568,7 @@ test("the Folders tab: a choice on the screen, by touch or keys, with each sketc
     await expect(fold).toBeVisible({ timeout: 20000 });
     await fold.click();
     // Sketch Studio isn't open on this page: its folders are read for the sheet all the same
-    await expect(page.locator(".fp .fp__i--f", { hasText: "Plans " + testInfo.project.name })).toBeVisible();
+    await expect(page.locator(".fp .fp__i--r", { hasText: "Plans " + testInfo.project.name })).toBeVisible();
     await page.locator('.fp a[href="/locked/#sketch"]').click();
     await expect(page.locator(".sk-home")).toBeVisible({ timeout: 20000 });
     expect(clean(errors)).toEqual([]);

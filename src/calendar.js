@@ -91,10 +91,14 @@
     const hashOf = (v, d) => "#cal=" + v + "/" + keyOf(v, d);
 
     let S = null; // the open calendar
+    // One of the calendar and Sketch Studio shows at a time: whichever opens closes the other (left open, one changed
+    // out of sight behind the other)
+    const skAway = () => { if (window.__sketch && window.__sketch.close && document.querySelector(".sk")) { window.__sketch.close(); if (S) S.host.hidden = true; } };
+    window.__calClose = () => { if (S) close(false); };
     // The calendar button while the calendar is open: back to today, in the view you are in
-    window.__calToday = () => { if (!S) return false; go(S.v, today(), "replace"); if (S && S.fm) fmSet("", true); window.scrollTo(0, 0); return true; }; // the Calendar tab: the usual view, out of the full screen
+    window.__calToday = () => { if (!S) return false; skAway(); go(S.v, today(), "replace"); if (S && S.fm) fmSet("", true); window.scrollTo(0, 0); return true; }; // the Calendar tab: the usual view, out of the full screen
     // The tab bar's Folders while the calendar is open: every folder (already there: back to the top)
-    window.__calFolders = () => { if (!S) return false; if (!S.fv || S.fv.k !== "home") goF({ k: "home" }, "push"); else window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return true; };
+    window.__calFolders = () => { if (!S) return false; skAway(); if (!S.fv || S.fv.k !== "home") goF({ k: "home" }, "push"); else window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return true; };
     // The tab bar marks what the calendar shows: Calendar for a view, Folders for the folders and their pages
     // (html.cal-fv-on, so a bar drawn again marks the same tab)
     const tabsMark = () => {
@@ -105,6 +109,7 @@
     };
     window.__calendar = function (host, spec) {
         const want = fromHash(spec && spec.charAt(0) === "#" ? spec : "#" + (spec || "cal")) || fromHash("#cal");
+        skAway();
         if (S && S.sec.isConnected) {
             if (want.fv) goF(want.fv, "replace");
             else if (want.focus) { const m = S.v === "d" && !S.fv && S.fm ? S.fm : fmLast(); go("d", want.d, "replace"); fmSet(m); }

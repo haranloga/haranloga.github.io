@@ -1134,22 +1134,30 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         const calI = ic('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>');
         const skI = ic('<path d="M4 20l1.2-4.2L15.6 5.4a2 2 0 0 1 2.8 0l.2.2a2 2 0 0 1 0 2.8L8.2 18.8z"/><path d="M13.5 7.5l3 3"/>');
         const fdI = ic('<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>');
-        const St = window.__sketchStore, fl = St && St.ready() ? St.folders().slice(0, 40) : [];
-        // each sketch folder in Sketch Studio's order, a folder inside another indented and named with where it is
-        const fRows = (l) => (l.length ? `<div class="fp__sub">Sketch folders</div>` + l.map((x) => `<a class="fp__i fp__i--f" role="menuitem" href="/locked/#sketch=f:${esc(x.id)}" data-sketch-link style="--d:${+x.d || 0}"><span class="fp__dot" style="--c:${/^#[0-9a-f]{6}$/i.test(x.color || "") ? x.color : "currentColor"}">${fdI}</span><span><b>${esc(x.name)}</b><small>${x.where ? "In " + esc(x.where) + " \u00b7 " : ""}${x.n === 1 ? "1 sketch" : (x.n || 0) + " sketches"}</small></span></a>`).join("") : "");
+        const pgI = ic('<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 16h4"/>');
         const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+        const onLib = location.pathname === "/locked/";
+        const ready = () => !!(window.__sketchStore && window.__sketchStore.ready());
+        // A recently changed folder or page: its name, then what it is, where it is and when it changed, on one line
+        const row = (x) => `<a class="fp__i fp__i--r" role="menuitem" href="${esc(x.href)}" ${x.cal ? (onLib ? "data-cal-go" : "data-cal-link") : "data-sketch-link"} data-k="${x.k}"><span class="fp__dot" style="--c:${/^#[0-9a-f]{6}$/i.test(x.color || "") ? x.color : "currentColor"}">${x.k === "cf" || x.k === "sf" ? fdI : x.k === "sp" ? skI : pgI}</span><span><b>${esc(x.name)}</b><small>${esc([x.sub, fpAgo(x.t)].filter(Boolean).join(" \u00b7 "))}</small></span></a>`;
+        const group = (l, none) => (!l ? "" : l.length ? l.map(row).join("") : `<p class="fp__none">${none}</p>`);
+        const groups = (r) => ({ cal: group(r && r.cal, "Calendar pages and folders you change show here."), sk: group(r && r.sk, "Sketches and folders you change show here.") });
+        const first = ready() ? groups(fpLast) : { cal: "", sk: "" };
         const sec = document.createElement("div");
         sec.className = "fp";
         sec.innerHTML = `<div class="fp__scrim" data-x></div><div class="fp__sheet" role="dialog" aria-modal="true" aria-label="Folders"><div class="fp__h">Open folders</div><div class="fp__list" role="menu">` +
-            `<a class="fp__i" role="menuitem" href="/locked/#cal=f" data-t="folders" data-cal-link>${calI}<span><b>Calendar folders</b><small>Notes and pages kept in the calendar</small></span></a>` +
-            `<a class="fp__i" role="menuitem" href="/locked/#sketch" data-sketch-link>${skI}<span><b>Sketch Studio</b><small>Plans, diagrams and sketches</small></span></a>` +
-            `<div class="fp__fl">${fRows(fl)}</div>` +
+            `<div class="fp__sub">Calendar</div><div class="fp__grp" data-g="cal">${first.cal}</div>` +
+            `<a class="fp__i fp__all" role="menuitem" href="/locked/#cal=f" data-t="folders" data-cal-link>${calI}<span><b>Calendar folders</b><small>Every folder and page in the calendar</small></span></a>` +
+            `<div class="fp__sub">Sketch Studio</div><div class="fp__grp" data-g="sk">${first.sk}</div>` +
+            `<a class="fp__i fp__all" role="menuitem" href="/locked/#sketch" data-sketch-link>${skI}<span><b>Sketch Studio</b><small>Every sketch and folder</small></span></a>` +
             `</div></div>`;
         const items = () => [...sec.querySelectorAll(".fp__i")];
+        let moved = false; // the person moved the focus: a list that fills in later leaves it where it is
         const close = (keep) => { if (!sec.isConnected) return; sec.remove(); tab.setAttribute("aria-expanded", "false"); document.removeEventListener("keydown", onKey, true); window.removeEventListener("hashchange", onHash); window.removeEventListener("pagehide", onHash); if (!keep && tab.isConnected) tab.focus({ preventScroll: true }); };
         const onHash = () => close(true);
         const onKey = (e) => {
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+            moved = true;
             if (e.key === "Tab") { const l = items(), i = l.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === l.length - 1) { e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); } return; }
             const l = items(), i = l.indexOf(document.activeElement);
             let j = -1;
@@ -1157,37 +1165,82 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
             if (j >= 0) { e.preventDefault(); l[j].focus(); }
         };
         sec.__close = close;
+        sec.addEventListener("pointerdown", () => { moved = true; });
         sec.addEventListener("click", (e) => {
             if (e.target.closest("[data-x]")) { close(); return; }
             const a = e.target.closest(".fp__i");
             if (!a) return;
-            // let the link (and the calendar's own handler for its link) go, then put the sheet away
+            // let the link (and the calendar's own handler for its Folders link) go, then put the sheet away
             setTimeout(() => close(true), 0);
-            if (a.hasAttribute("data-sketch-link") && location.pathname === "/locked/" && window.__sketchOpen && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__sketchOpen(a.getAttribute("href").replace(/^[^#]*#/, "")); }
+            if (!onLib || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            // in the library: opened in place, with its address added to the tab's history (Back returns here)
+            const spec = a.getAttribute("href").replace(/^[^#]*#/, "");
+            const mark = () => { if (location.hash !== "#" + spec) history.pushState(null, "", location.pathname + location.search + "#" + spec); };
+            const open = a.hasAttribute("data-sketch-link") ? window.__sketchOpen : a.hasAttribute("data-cal-go") ? window.__calOpen : null;
+            if (open) { e.preventDefault(); mark(); if (!open(spec)) location.reload(); }
         });
         document.body.appendChild(sec);
-        // the folders as they are now (another device may have changed them, or Sketch Studio wasn't opened yet)
-        let shown = fRows(fl);
+        // What changed last in the calendar and in Sketch Studio, up to 5 of each, read fresh each time (another device may
+        // have changed them; Sketch Studio needn't be open). Everything is opened in memory only, as the rest of the library.
         const fill = (tries) => {
-            if (!sec.isConnected || !St) return;
-            if (!St.ready()) { if (tries < 30) setTimeout(() => fill(tries + 1), 150); return; } // a page still opening its key
-            const fresh = () => window.__sketch && window.__sketch.folders ? window.__sketch.folders().then((l) => {
-                const box = sec.querySelector(".fp__fl"), html = fRows((l || []).slice(0, 40));
-                if (!sec.isConnected || !box || shown === html) return;
-                shown = html;
-                const had = box.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
-                box.innerHTML = html;
-                if (had) { const f = items().find((x) => x.getAttribute("href") === had) || items()[0]; if (f) f.focus({ preventScroll: true }); }
-            }).catch(() => {}) : null;
-            if (window.__sketch) fresh();
-            else if (window.__sketchLoad) { const sc = window.__sketchLoad(); if (sc.dataset.ok === "1") fresh(); else if (sc.dataset.ok !== "0") sc.addEventListener("load", fresh, { once: true }); }
+            if (!sec.isConnected) return;
+            if (!ready()) { if (tries < 30) setTimeout(() => fill(tries + 1), 150); return; } // a page still opening its key
+            const skP = window.__sketch && window.__sketch.recent ? Promise.resolve() : new Promise((res) => {
+                const sc = window.__sketchLoad ? window.__sketchLoad() : null;
+                if (!sc || sc.dataset.ok === "1") res(); else if (sc.dataset.ok === "0") res(); else { sc.addEventListener("load", res, { once: true }); sc.addEventListener("error", res, { once: true }); }
+            });
+            Promise.all([fpCal().catch(() => null), skP.then(() => (window.__sketch && window.__sketch.recent ? window.__sketch.recent() : null)).then(fpSketch).catch(() => null)]).then(([cal, sk]) => {
+                if (!sec.isConnected) return;
+                fpLast = { cal: cal || [], sk: sk || [] };
+                const g = groups(fpLast), wasFirst = !moved && document.activeElement === items()[0];
+                const had = document.activeElement && sec.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+                let changed = false;
+                ["cal", "sk"].forEach((k) => { const box = sec.querySelector(`[data-g="${k}"]`); if (box && box.__h !== g[k]) { box.__h = g[k]; box.innerHTML = g[k]; changed = true; } });
+                if (!changed) return;
+                const f = wasFirst ? items()[0] : had ? items().find((x) => x.getAttribute("href") === had) : null;
+                if (f && f !== document.activeElement) f.focus({ preventScroll: true });
+            });
         };
+        sec.querySelectorAll("[data-g]").forEach((b) => { b.__h = b.innerHTML; });
         fill(0);
         tab.setAttribute("aria-expanded", "true");
         document.addEventListener("keydown", onKey, true);
         window.addEventListener("hashchange", onHash);
         window.addEventListener("pagehide", onHash);
         requestAnimationFrame(() => { sec.classList.add("is-in"); const f = items()[0]; if (f) f.focus({ preventScroll: true }); });
+    }
+    // The last lists the Folders tab showed, so the next opening draws them at once (memory only, gone on lock)
+    let fpLast = null, fpHooked = false;
+    const fpPlural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+    const fpAgo = (t) => {
+        if (!t) return "";
+        const s = Math.max(0, (Date.now() - t) / 1000);
+        if (s < 45) return "just now";
+        if (s < 3600) return Math.round(s / 60) + " min ago";
+        if (s < 86400) return Math.round(s / 3600) + " h ago";
+        if (s < 86400 * 7) return Math.round(s / 86400) + " d ago";
+        return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+    };
+    // newest first; on a tie a page comes before its folder; at most 5
+    const fpTop = (l) => l.filter((x) => x.t > 0 || l.length <= 5).sort((a, b) => b.t - a.t || (a.k.endsWith("p") ? -1 : 1)).slice(0, 5);
+    // The calendar's folders and pages (cal:notes): a page changes when its name, folder or typed text does; a folder
+    // when it or a page in it does
+    async function fpCal() {
+        const cs = window.__calStore;
+        if (!fpHooked && window.__sketchStore) { fpHooked = true; window.__sketchStore.onLock(() => { fpLast = null; }); }
+        if (!cs || !cs.ready || !cs.ready()) return null;
+        const d = await cs.doc("notes");
+        if (!d) return null; // saved under another password
+        const fl = d.f.filter((x) => !x.del), nl = d.n.filter((x) => !x.del);
+        const name = new Map(fl.map((f) => [f.id, f.n])), at = new Map(fl.map((f) => [f.id, f.t || 0])), cnt = new Map();
+        nl.forEach((n) => { if (at.has(n.f)) { at.set(n.f, Math.max(at.get(n.f), n.t || 0)); cnt.set(n.f, (cnt.get(n.f) || 0) + 1); } });
+        return fpTop(nl.map((n) => ({ k: "cp", cal: 1, name: n.ti, sub: "Calendar page" + (name.get(n.f) ? " in " + name.get(n.f) : ""), t: n.t || 0, href: "/locked/#cal=n/" + n.id }))
+            .concat(fl.map((f) => ({ k: "cf", cal: 1, name: f.n, sub: "Folder \u00b7 " + fpPlural(cnt.get(f.id) || 0, "page"), t: at.get(f.id), href: "/locked/#cal=f/" + f.id }))));
+    }
+    function fpSketch(r) {
+        if (!r) return null;
+        return fpTop(r.pages.map((p) => ({ k: "sp", name: p.title, sub: "Sketch" + (p.where ? " in " + p.where : ""), t: p.t, href: "/locked/#sketch=" + p.id }))
+            .concat(r.folders.map((f) => ({ k: "sf", name: f.name, color: f.color, sub: "Folder" + (f.where ? " in " + f.where : "") + " \u00b7 " + fpPlural(f.n, "sketch").replace("sketchs", "sketches"), t: f.t, href: "/locked/#sketch=f:" + f.id }))));
     }
     window.__foldersPick = () => { const t = document.querySelector(".app-tabs__fold"); if (t) foldersPick(t); };
     window.__appTabs = () => {
@@ -14806,7 +14859,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         return !!rec;
     };
     const bioUnlock = async (auto) => {
-        if (bioBusy || busy || !out.hidden) return;
+        if (bioBusy || busy || !lock.hidden) return; // (lock.hidden: the page is still locked; the calendar, Sketch Studio and a scratch page hide the library too)
         bioBusy = true;
         bioBtn.disabled = true;
         err.hidden = true;
@@ -15207,7 +15260,8 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
     // Unlock with a remembered key, if there is one. A key that no longer
     // fits (the page was re-encrypted) is dropped and the form shows
     async function resume() {
-        if (!payload || !out.hidden || !window.crypto || !crypto.subtle) { root.classList.add("is-ready"); return; }
+        // Already open: the calendar, Sketch Studio or a scratch page may hide the library (out.hidden), the lock button says it
+        if (!payload || !lock.hidden || !window.crypto || !crypto.subtle) { root.classList.add("is-ready"); return; }
         root.classList.add("is-resuming");
         // The database starts now, beside finding the key and decrypting (it used to start only after both)
         LS.ready().catch(() => {});
@@ -15219,7 +15273,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             if (store && window.__lockIdle && window.__lockIdle.stale()) await forget();
             const key = await savedKey();
             pmark("lk:key");
-            if (key && out.hidden) {
+            if (key && lock.hidden) {
                 let plain = null;
                 try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(payload.iv) }, key, b64(payload.ct)); }
                 catch (e) { await forget(); } // the page was re-encrypted: this key no longer fits
@@ -15241,7 +15295,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         root.classList.add("is-ready"); // the form or the page may show now (no password flash before this)
         // No kept key: show the fingerprint button. It is never opened by itself: Windows Hello or the phone's passkey
         // sheet popping up on every visit was a nuisance, and could sit over a page another tab had already opened
-        if (out.hidden) bioDraw().catch(() => {});
+        if (lock.hidden) bioDraw().catch(() => {});
     }
 
     form.addEventListener("submit", async (e) => {
@@ -15342,13 +15396,13 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         if (e.key === "locked-lock:" + payload.s) {
             safe(() => sessionStorage.removeItem(TAB));
             relock();
-        } else if (e.key === "locked-kept:" + payload.s && out.hidden) {
+        } else if (e.key === "locked-kept:" + payload.s && lock.hidden) {
             resume(); // another tab kept the group unlocked for 7 or 30 days
         }
     });
     // A page left open past its expiry locks itself
     setInterval(async () => {
-        if (!store || out.hidden || !held) return;
+        if (!store || lock.hidden || !held) return;
         const v = await getRec(payload.s);
         if (!v || !(v.exp > Date.now())) { held = false; await delRec(payload.s); relock(); }
     }, 60e3);

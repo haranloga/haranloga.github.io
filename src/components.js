@@ -40,6 +40,17 @@ class ThemeToggle extends HTMLElement {
 }
 customElements.define("theme-toggle", ThemeToggle);
 
+// The color-scheme meta follows the theme, set first by the theme script in the page head. A browser's own dark mode
+// (Chrome's "Darken websites", Samsung Internet's dark mode) reads it: "dark" says the page is dark already, and
+// "only light" asks it to leave the light theme as it is.
+(() => {
+    const m = document.querySelector('meta[name="color-scheme"]');
+    if (!m) return;
+    const set = () => { const v = document.documentElement.getAttribute("data-theme") === "light" ? "only light" : "dark"; if (m.content !== v) m.content = v; };
+    set();
+    new MutationObserver(set).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+})();
+
 class QuoteLink extends HTMLElement {
     quotesIcon = `<%= render("./_icons/double-quotes-r.svg")%>`;
 

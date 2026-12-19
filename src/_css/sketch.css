@@ -57,8 +57,8 @@ kbd { font-family: var(--font-mono); }
 .sk { --sk-side: 260px; width: min(calc(var(--cal-vw, 100vw) - 2rem), 1440px); margin-left: calc(50% - min(var(--cal-vw, 100vw) / 2 - 1rem, 720px)); }
 html.sk-open body .site-main { padding-top: 0.6rem; }
 html.sk-open:not(.rp-open) .rp-tab { display: none; }
-.sk-home { display: grid; grid-template-columns: var(--sk-side) minmax(0, 1fr); gap: 0; min-height: calc(100vh - 160px - var(--tabs-h, 0px)); border: 1px solid var(--border); border-radius: 16px; background: var(--bg); }
-.sk-side { position: sticky; top: 70px; align-self: start; display: flex; flex-direction: column; gap: 0.75rem; height: calc(100vh - 80px - var(--tabs-h, 0px)); max-height: 100%; padding: 1rem 0.75rem 0.75rem; border-right: 1px solid var(--border); overflow: hidden; }
+.sk-home { display: grid; grid-template-columns: var(--sk-side) minmax(0, 1fr); gap: 0; min-height: calc(100vh - 160px - var(--tabs-h, 0px)); min-height: calc(100svh - 160px - var(--tabs-h, 0px)); border: 1px solid var(--border); border-radius: 16px; background: var(--bg); }
+.sk-side { position: sticky; top: 70px; align-self: start; display: flex; flex-direction: column; gap: 0.75rem; height: calc(100vh - 80px - var(--tabs-h, 0px)); height: calc(100svh - 80px - var(--tabs-h, 0px)); max-height: 100%; padding: 1rem 0.75rem 0.75rem; border-right: 1px solid var(--border); overflow: hidden; }
 .sk-side__top { display: flex; align-items: center; gap: 0.4rem; }
 .sk-brand { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
 .sk-new { width: 100%; height: 42px; }
@@ -173,6 +173,19 @@ html.sk-edit .app-tabs, html.sk-edit .st-chip, html.sk-edit .ink-fab, html.sk-ed
 .sk-x .excalidraw { --ui-font: var(--font-sans); height: 100%; }
 .sk-x .excalidraw.theme--dark { --color-primary: #6ea8ff; --color-primary-darker: #5b97f5; --color-primary-darkest: #4a86e8; --color-primary-light: rgba(110, 168, 255, 0.22); }
 .excalidraw-modal-container { z-index: 1000 !important; }
+/* A light drawing keeps its light toolbar and menus when a browser's own dark mode is on (Chrome's "Darken websites",
+   Samsung Internet's dark mode): only the canvas is left alone by them, so the canvas swatches would show other colours */
+.sk-x .excalidraw:not(.theme--dark) { color-scheme: only light; }
+/* The main menu fits its words in the site's font ("Dark mode" was cut short beside its shortcut); keys are hidden on a
+   touch screen with no mouse, and the menu stays above a browser's bottom toolbar */
+.sk-x .excalidraw .App-menu_top .dropdown-menu:not(.dropdown-menu--mobile) { width: max-content; min-width: 13.75rem; max-width: min(20rem, calc(100vw - 1.5rem)); }
+.sk-x .excalidraw .App-menu_top .dropdown-menu:not(.dropdown-menu--mobile) .dropdown-menu-container { width: auto; }
+.sk-x .excalidraw .dropdown-menu-container { max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); }
+@media (hover: none) and (pointer: coarse) { .sk-x .excalidraw .dropdown-menu-item__shortcut { display: none; } }
+/* The tip line under the toolbar hides while a menu is open, so it never runs behind it */
+.sk-x .excalidraw:has(.dropdown-menu) .HintViewer { visibility: hidden; }
+/* While drawing, a pull down or a swipe from the edge never reloads the page or goes back (Samsung Internet and Chrome) */
+html.sk-edit, html.sk-edit body { overscroll-behavior: none; }
 .sk-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.7rem; padding: 1.5rem; text-align: center; color: var(--fg-subtle); font-size: 0.92rem; line-height: 1.5; }
 .sk-loading--err b { color: var(--fg); font-size: 1rem; }
 .sk-spin { width: 26px; height: 26px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: sk-spin 0.75s linear infinite; }
@@ -203,7 +216,7 @@ html.sk-edit .app-tabs, html.sk-edit .st-chip, html.sk-edit .ink-fab, html.sk-ed
 /* ── Dialogs and menus ── */
 .sk-dlg { position: fixed; inset: 0; z-index: 1050; display: grid; place-items: center; padding: 1rem; }
 .sk-dlg__scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); opacity: 0; transition: opacity 0.15s ease; }
-.sk-dlg__box { position: relative; width: min(440px, 100%); max-height: calc(100vh - 2rem); overflow: auto; padding: 1.2rem; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg-elev); color: var(--fg); box-shadow: var(--shadow-lg); transform: translateY(8px) scale(0.985); opacity: 0; transition: transform 0.16s var(--ease-out, ease), opacity 0.15s ease; }
+.sk-dlg__box { position: relative; width: min(440px, 100%); max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.2rem; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg-elev); color: var(--fg); box-shadow: var(--shadow-lg); transform: translateY(8px) scale(0.985); opacity: 0; transition: transform 0.16s var(--ease-out, ease), opacity 0.15s ease; }
 .sk-dlg__box.is-wide { width: min(720px, 100%); }
 .sk-dlg.is-in .sk-dlg__scrim { opacity: 1; }
 .sk-dlg.is-in .sk-dlg__box { transform: none; opacity: 1; }

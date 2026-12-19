@@ -30,6 +30,7 @@ if (!_locked) {
 <meta name="apple-mobile-web-app-title" content="Library">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <% } %><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -98,7 +99,7 @@ if (!_locked) {
 <meta name="twitter:title" content="<%= _a(_title) %>">
 <meta name="twitter:description" content="<%= _a(description) %>">
 <meta name="twitter:image" content="<%= typeof image !== 'undefined' && image ? image : 'https://haranloga.github.io/img/band.png' %>">
-<script>!function(){var d=document.documentElement;d.classList.add("js");var q=/[?&]theme=(light|dark)/.exec(location.search);try{var t=(q&&q[1])||localStorage.getItem("theme")||"dark";d.setAttribute("data-theme",t)}catch(e){d.setAttribute("data-theme",q?q[1]:"dark")}}();</script>
+<script>!function(){var d=document.documentElement,t;d.classList.add("js");var q=/[?&]theme=(light|dark)\b/.exec(location.search);try{t=(q&&q[1])||localStorage.getItem("theme")||"dark"}catch(e){t=q?q[1]:"dark"}d.setAttribute("data-theme",t);var m=document.querySelector("meta[name=color-scheme]");if(m)m.content=t=="light"?"only light":"dark"}();</script>
 <% if (!_locked) { %><script type="speculationrules">{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.xml"}},{"not":{"href_matches":"/*\\?*"}}]},"eagerness":"moderate"}]}</script><% } %>
 <% if (_locked) { %><script type="speculationrules">{"prerender":[{"where":{"selector_matches":"a[rel~=next]"},"eagerness":"eager"},{"where":{"selector_matches":"html.pr-warm .pr-tab, html.pr-warm a.qb-seg__sp, .pr-now"},"eagerness":"immediate"},{"where":{"selector_matches":"a[rel~=prev], .bk-mpager a, .bk-chlist a, a.home-btn, .bk-crumbs a, .nb-bar__back, .qb-home"},"eagerness":"moderate"},{"where":{"and":[{"href_matches":"/locked/*"},{"not":{"href_matches":"/locked/*\\?*"}}]},"eagerness":"moderate"}]}</script><% } %>
 <script src="/components.js?v=<%= _v %>" defer></script>

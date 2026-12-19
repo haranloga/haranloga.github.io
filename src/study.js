@@ -2388,6 +2388,19 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
                 try { await LS.exportJson(); b.remove(); if (window.__toast) window.__toast("Encrypted backup downloaded. It opens only with your password."); } catch (err) { if (window.__toast) window.__toast((err && err.message) || "Could not make a copy."); }
             });
         })();
+        // Samsung Internet in dark mode recolours every site by default, even one with its own dark theme (it darkens
+        // light fills like today's date and a light drawing's menus, and leaves the canvas as it is). No page can
+        // switch that off, so the library says once how to: the site is dark already, so nothing is lost.
+        (() => {
+            const tools = $(".lib-tools");
+            if (!tools || !window.__samsungDark || !window.__samsungDark.tip()) return;
+            const b = document.createElement("div");
+            b.className = "lib-backup lib-sxdark";
+            b.setAttribute("role", "status");
+            b.innerHTML = `<span>If colours look wrong here, such as today's date in dark blue or dark menus on a light drawing, Samsung Internet's dark mode is recolouring this site. The site is dark already, so you can turn that off: open Samsung Internet's menu and switch Dark mode off, or, if your version has it, turn on the Labs choice that lets sites use their own dark theme.</span><span class="lib-backup__acts"><button type="button" class="lib-tool" data-sx="ok">Got it</button></span>`;
+            tools.after(b);
+            b.querySelector("[data-sx]").addEventListener("click", () => { window.__samsungDark.done(); b.remove(); });
+        })();
         // The phone tab bar's Cards, from a page with no deck: the notebooks with cards due
         if (location.hash === "#due") { st.status = "due"; draw(); requestAnimationFrame(() => { const sh = $(".lib-shelf"); if (sh) sh.scrollIntoView({ block: "start" }); }); }
         // Study reminders: the tools button and the Today tiles
@@ -13469,6 +13482,28 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         setTimeout(kill, 7000);
     }
     window.__toast = toast;
+    // Samsung Internet: its dark mode (on by default when the phone is dark) recolours pages whatever they ask.
+    // probe() tells a browser-made dark mode of the Chromium kind (the system colour Canvas is no longer white under
+    // color-scheme: light); tip() is true once per device, in Samsung Internet while it asks for dark pages.
+    window.__samsungDark = {
+        is: () => /SamsungBrowser\//.test(navigator.userAgent || ""),
+        probe() {
+            try {
+                const el = document.createElement("div");
+                el.style.cssText = "position:absolute;width:1px;height:1px;left:-9px;top:-9px;color-scheme:light;background-color:Canvas;pointer-events:none";
+                document.body.appendChild(el);
+                const c = getComputedStyle(el).backgroundColor;
+                el.remove();
+                return !/^rgba?\(255, 255, 255/.test(c);
+            } catch (e) { return false; }
+        },
+        tip() {
+            if (!this.is() || !window.matchMedia || !matchMedia("(prefers-color-scheme: dark)").matches) return false;
+            try { return !localStorage.getItem("sx-dark-tip"); } catch (e) { return false; }
+        },
+        done() { try { localStorage.setItem("sx-dark-tip", String(Date.now())); } catch (e) { /* private mode */ } },
+    };
+    if (window.__samsungDark.is()) document.documentElement.classList.add("sx-samsung");
     // A panel the message would land on (a diagram part's card or its sheet on a phone, a card docked under the diagram,
     // the note reader, the editor's tries, Ask AI): the message goes just above it, or under the site header when the panel is tall,
     // so it never covers the panel's buttons.

@@ -34,3 +34,12 @@ test("folders: the bar names Folders, and the view does not say it again", async
     expect(await page.locator(".cal-fv--home .cal-fv__h").evaluate((e) => e.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
     expect(errors).toEqual([]);
 });
+
+test("month agenda: an empty first day shows the hint once, the next empty day only says nothing is planned", async ({ page }) => {
+    const errors = watchErrors(page);
+    await open(page, "#cal=m/2031-05");
+    const none = page.locator(".cal-fagenda .cal-fa__none");
+    await expect(none).toHaveText(["Nothing planned. Tap + for a study block.", "Nothing planned."]);
+    await expectFits(page);
+    expect(errors).toEqual([]);
+});

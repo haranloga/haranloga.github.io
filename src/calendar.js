@@ -986,7 +986,7 @@
             const rel = same(day, t) ? "Today" : same(day, addD(t, 1)) ? "Tomorrow" : same(day, addD(t, -1)) ? "Yesterday" : fmt(day, { weekday: "long" });
             if (!items.length && i > 1) continue;
             n++;
-            h += `<section class="cal-fa__day${same(day, t) ? " is-today" : ""}"><button type="button" class="cal-fa__h" data-go="d/${k}"><b>${esc(rel.toUpperCase())}</b> ${esc(fmt(day, { day: "numeric", month: "short" }))}${wxMini(k)}${wxWarn(k).length ? `<span class="cal-wx__warnic" title="${esc(wxWarn(k).map((w) => w[2]).join(". "))}">⚠️</span>` : ""}</button>${items.length ? items.join("") : `<p class="cal-fa__none">Nothing planned. Tap + for a study block.</p>`}</section>`;
+            h += `<section class="cal-fa__day${same(day, t) ? " is-today" : ""}"><button type="button" class="cal-fa__h" data-go="d/${k}"><b>${esc(rel.toUpperCase())}</b> ${esc(fmt(day, { day: "numeric", month: "short" }))}${wxMini(k)}${wxWarn(k).length ? `<span class="cal-wx__warnic" title="${esc(wxWarn(k).map((w) => w[2]).join(". "))}">⚠️</span>` : ""}</button>${items.length ? items.join("") : `<p class="cal-fa__none">${n === 1 ? "Nothing planned. Tap + for a study block." : "Nothing planned."}</p>`}</section>`;
         }
         return `<div class="cal-fagenda" aria-label="Agenda">${h}</div>`;
     }

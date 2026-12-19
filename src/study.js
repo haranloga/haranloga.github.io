@@ -3221,7 +3221,7 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     // Maths: $...$ and \(...\) inline, $...$ and \[...\] displayed (KaTeX, see window.__math in components.js). A $ only opens
     // maths when a non-space follows it and closes before a non-space that is not a digit, so "$5 and $10" stays text; \$ is a dollar.
     // Code comes first, so maths in `code` stays code.
-    const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\\\$|\$\$([^$]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?![\s$])([^$\n]+?)(?<!\s)\$(?!\d)|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\\\$|\$\$([^$]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?![\s$])([^$\n]*?[^\s$])\$(?!\d)|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
     // Formulas made by mdInline are typeset once they are on the page (a preview made only to read its text never loads KaTeX)
     let mathQ = [], mathT = 0;
     const mathLater = (el) => {

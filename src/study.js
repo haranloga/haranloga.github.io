@@ -6859,42 +6859,173 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
     const IMG_OK = /^data:image\/png;base64,[A-Za-z0-9+\/=]{20,260000}$/;
     const ccKey = (book) => "ccards:" + book;
     const ccClean = (a) => (Array.isArray(a) ? a : []).filter((c) => c && typeof c.id === "string" && /^[a-z0-9]{4,10}$/.test(c.id) && typeof c.qt === "string").slice(0, 2000).map((c) => ({ id: c.id, qt: String(c.qt).slice(0, 2000), at: String(c.at || "").slice(0, 4000), img: IMG_OK.test(c.img || "") ? c.img : "", ib: c.ib === "q" ? "q" : "a", where: String(c.where || "").slice(0, 200), href: /^\/locked\/[A-Za-z0-9\/#%_.=-]*$/.test(c.href || "") ? c.href : "", ts: +c.ts || 0 }));
-    const nl2br = (s) => esc(s).replace(/\n/g, "<br>");
+    // My cards are written in light Markdown: ```fenced code```, `code`, **bold**, lists, tables and $maths$. Text saved before
+    // fences existed that is plainly code (a command, or lines of code) is shown as a code block, so it is never a run of <br>s.
+    const CODE_LINE = /^(\s{2,}\S|\$ |#!|[}\])];?$)|[;{}]$|^\s*(if|for|while|const|let|var|def|function|return|import|from|class|public|private|SELECT|INSERT|UPDATE|curl|sudo|git|docker|kubectl|npm|pip3?|python3?|node|ssh|ls|cd|cat|grep|echo|export|chmod|apt|yum)\b/;
+    const asCode = (t) => {
+        const s = String(t || "").replace(/\r\n?/g, "\n").trim();
+        if (!s || s.includes("```")) return s;
+        const lines = s.split("\n").filter((l) => l.trim());
+        const codey = lines.filter((l) => CODE_LINE.test(l)).length;
+        const one = lines.length === 1 && s.length <= 240 && /^(\$ |sudo |curl |git |docker |kubectl |npm |pip3? |python3? |node |ssh |grep |chmod |export |apt |yum )\S/.test(s);
+        return one || (lines.length >= 2 && codey / lines.length >= 0.6) ? "```\n" + s.replace(/^\$ /gm, "") + "\n```" : s;
+    };
+    const ccHtml = (t) => { const d = document.createElement("div"); mdRender(d, asCode(t)); return d.innerHTML; };
     const ccCard = (c) => {
-        const im = c.img ? '<img class="fc__img" alt="Your sketch" src="' + c.img + '">' : "";
-        return { id: c.id, k: "mine", q: "<p>" + nl2br(c.qt) + "</p>" + (c.ib === "q" ? im : ""), a: (c.at ? "<p>" + nl2br(c.at) + "</p>" : "") + (c.ib === "q" ? "" : im), where: c.where || "My cards", href: c.href || "" };
+        const im = c.img ? '<img class="fc__img" alt="Your picture" src="' + c.img + '">' : "";
+        return { id: c.id, k: "mine", q: ccHtml(c.qt) + (c.ib === "q" ? im : ""), a: (c.at ? ccHtml(c.at) : "") + (c.ib === "q" ? "" : im), where: c.where || "My cards", href: c.href || "", qt: c.qt, at: c.at, img: c.img, ib: c.ib };
     };
     window.__customCards = async (book) => (okSlug(book) ? ccClean(await encSafe(ccKey(book))) : []).map(ccCard);
     const pageTitle = () => { const h = document.querySelector("[data-locked-content] h1"); if (!h) return "My cards"; const k = h.cloneNode(true); k.querySelectorAll(".heading-anchor").forEach((x) => x.remove()); return k.textContent.trim().slice(0, 120) || "My cards"; };
     const bookHere = () => (location.pathname.match(/^\/locked\/([a-z0-9-]+)\//) || [])[1] || "";
-    // The dialog for writing a card by hand. o: { book, qt, at, img, ib, where, href }
+    // ── What makes a card worth keeping ──
+    // The standard every card is held to (the Card tips in the editor say the same in full): one idea per card, a question
+    // you answer from memory (not one you recognise), a short exact answer, and the context needed to answer it without
+    // guessing. cardIssues(qHtml, aHtml) names what breaks that, in plain words, for the editor's live checks and for
+    // Browse > Needs work. It reads text only, so it works on any card.
+    const CARD_TIPS = [
+        ["One idea per card", "If the answer has several parts, make several cards. Small cards are quicker to review and easier to remember."],
+        ["Make yourself recall", "Ask for the answer, not whether you recognise it: \"Write the command that counts the keys in the cache\" beats \"What does redis-cli DBSIZE do?\"."],
+        ["Ask why, how and what if", "Apply the idea to a new case, an edge case, a trade-off, or \"what breaks if...\". Avoid bare \"What is X?\" unless the definition itself is subtle."],
+        ["Short, exact answers", "Two or three sentences, or a few lines of code, so you can check yourself at a glance."],
+        ["Enough context, no giveaways", "Name the topic or the situation so there is only one right answer, and never put the answer's words in the question."],
+        ["Format code and add pictures", "Put code between ``` lines (```python on the first line colours it) and `inline code` in backticks. Paste or add a picture when a diagram says it better."],
+    ];
+    const cardIssues = (qHtml, aHtml) => {
+        const q = plainOf(qHtml || ""), a = plainOf(aHtml || ""), out = [];
+        const words = (t) => (t.match(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu) || []).length;
+        const aCode = /<pre[\s>]/.test(aHtml || ""), qCode = /<pre[\s>]|<code[\s>]/.test(qHtml || ""), items = ((aHtml || "").match(/<li[\s>]/g) || []).length;
+        const aw = words(aCode ? plainOf(String(aHtml).replace(/<pre[\s\S]*?<\/pre>/g, "")) : a);
+        if (!q) return ["The front is empty."];
+        if (!a && !/<img[\s>]/.test(aHtml || "")) out.push("The back has no answer.");
+        if (/^\s*(what\s+(is|are|was|were)\s+(a|an|the)?\s*\S+(\s+\S+){0,3}\s*\??\s*$|define\b|definition of\b|what does \S+ (stand for|mean)\b)/i.test(q)) out.push("It only asks for a definition. Ask how it is used, why it matters, or what breaks without it.");
+        if (/^\s*(is|are|does|do|did|can|could|should|will|would|was|were|has|have)\b/i.test(q) && !/\b(why|how|when|which|what)\b/i.test(q)) out.push("A yes or no question can be guessed. Ask why, when or how instead.");
+        if (aw > 60) out.push("The answer is long (" + aw + " words). Keep one idea per card and split the rest.");
+        if (items > 4) out.push("The answer lists " + items + " things. Split it, or ask for them in a set order with a cue.");
+        if (words(q) < 3 && !qCode && !/<img[\s>]/.test(qHtml || "")) out.push("The question is very short. Add the topic or situation so only one answer fits.");
+        if (LEANS.test(q)) out.push("The question points back with words like \"it\" or \"that\". Name the thing so the card stands on its own.");
+        const al = a.toLowerCase().replace(/[.\s]+$/, "");
+        if (al && words(al) <= 4 && al.length >= 3 && q.toLowerCase().includes(al)) out.push("The question gives the answer away.");
+        return out;
+    };
+    // A card's HTML as the light Markdown of My cards (to rewrite a card made from the notes as one of yours)
+    const htmlToMd = (html, lang) => {
+        const d = document.createElement("div");
+        d.innerHTML = html || "";
+        d.querySelectorAll(".fc__hint, button, script, style").forEach((x) => x.remove());
+        const walk = (n) => {
+            if (n.nodeType === 3) return n.textContent.replace(/\s+/g, " ");
+            if (n.nodeType !== 1) return "";
+            if (n.matches(".md-math[data-tex], .katex, .katex-display") && window.__math) return window.__math.texOf(n);
+            if (n.classList.contains("fc__cloze")) return "[…]";
+            const kids = () => [...n.childNodes].map(walk).join("");
+            switch (n.tagName) {
+                case "PRE": { const c = n.querySelector("code"), l = ((c && c.className.match(/language-([\w+#-]+)/)) || [])[1] || n.dataset.lang || lang || ""; return "\n```" + l + "\n" + n.textContent.replace(/\n+$/, "") + "\n```\n"; }
+                case "CODE": return "`" + n.textContent + "`";
+                case "STRONG": case "B": return "**" + kids().trim() + "**";
+                case "EM": case "I": return "*" + kids().trim() + "*";
+                case "BR": return "\n";
+                case "LI": return "\n" + (n.parentElement && n.parentElement.tagName === "OL" ? [...n.parentElement.children].indexOf(n) + 1 + ". " : "- ") + kids().trim();
+                case "UL": case "OL": return "\n" + kids() + "\n";
+                case "IMG": return "";
+                case "TR": return "\n| " + [...n.children].map((c) => walk(c).trim().replace(/\|/g, "\\|")).join(" | ") + " |" + (n.parentElement && n.parentElement.firstElementChild === n && n.closest("table").querySelector("tr") === n ? "\n|" + [...n.children].map(() => "---").join("|") + "|" : "");
+                case "TABLE": return "\n" + [...n.querySelectorAll("tr")].map(walk).join("") + "\n";
+                case "P": case "DIV": case "BLOCKQUOTE": case "H1": case "H2": case "H3": case "H4": case "H5": case "H6": case "FIGCAPTION": return "\n" + kids().trim() + "\n";
+                default: return kids();
+            }
+        };
+        return walk(d).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    };
+    // A picture for a card: any image file, scaled down until it fits as a PNG the card store accepts (IMG_OK)
+    const cardPng = async (blob) => {
+        const bmp = await createImageBitmap(blob);
+        let scale = Math.min(1, 1100 / Math.max(bmp.width, bmp.height));
+        for (let k = 0; k < 7; k++) {
+            const cv = document.createElement("canvas");
+            cv.width = Math.max(1, Math.round(bmp.width * scale)); cv.height = Math.max(1, Math.round(bmp.height * scale));
+            const g = cv.getContext("2d");
+            g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); // a transparent picture stays readable in dark mode
+            g.drawImage(bmp, 0, 0, cv.width, cv.height);
+            const url = cv.toDataURL("image/png");
+            if (IMG_OK.test(url)) { if (bmp.close) bmp.close(); return url; }
+            scale *= 0.72;
+        }
+        if (bmp.close) bmp.close();
+        return "";
+    };
+    // The dialog for writing or editing a card by hand.
+    // o: { book, id (edit that card of mine), from (the id of a card from the notes being rewritten), qt, at, img, ib, where, href, onSave(card) }
     window.__cardEditor = function (o) {
         if (!o || !okSlug(o.book) || document.querySelector(".ced")) return;
         const prev = document.activeElement;
         const el = document.createElement("div");
         el.className = "kb-help ldb ced";
-        el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="dialog" aria-modal="true" aria-labelledby="ced-h" tabindex="-1"><div class="kb-help__head"><h2 id="ced-h">Make a flashcard</h2><button type="button" class="fc__x" aria-label="Close">&times;</button></div><div class="ldb__body">
-<label class="ced__l" for="ced-q">Front (the question)</label><textarea id="ced-q" rows="3" maxlength="2000" placeholder="What do you want to remember?"></textarea>
-${o.img && o.ib === "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}">` : ""}
-<label class="ced__l" for="ced-a">Back (the answer)</label><textarea id="ced-a" rows="4" maxlength="4000" placeholder="The answer"></textarea>
-${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}">` : ""}
+        const head = o.id ? "Edit card" : o.from ? "Rewrite this card" : "Make a flashcard";
+        el.innerHTML = `<div class="pal__scrim"></div><div class="kb-help__box ldb__box" role="dialog" aria-modal="true" aria-labelledby="ced-h" tabindex="-1"><div class="kb-help__head"><h2 id="ced-h">${head}</h2><button type="button" class="fc__x" aria-label="Close">&times;</button></div><div class="ldb__body">
+${o.from ? '<p class="ced__note">Your version replaces this card in the deck. The original is set aside (suspended), not deleted: Browse &gt; Suspended brings it back.</p>' : ""}
+<details class="ced__tips"><summary>Card tips: how to write a card you will remember</summary><ol>${CARD_TIPS.map(([t, d]) => `<li><b>${esc(t)}.</b> ${esc(d)}</li>`).join("")}</ol></details>
+<label class="ced__l" for="ced-q">Front (the question)</label><textarea id="ced-q" rows="3" maxlength="2000" placeholder="Ask for one thing, from memory. Example: Why does an LRU cache miss every read when a loop touches one key more than it holds?"></textarea>
+<label class="ced__l" for="ced-a">Back (the answer)</label><textarea id="ced-a" rows="5" maxlength="4000" placeholder="A short, exact answer. Code goes between \`\`\` lines."></textarea>
+<div class="ced__pic"><button type="button" class="lib-tool" data-act="pic">Add a picture</button><select data-pside aria-label="Where the picture goes"><option value="a">on the back</option><option value="q">on the front</option></select><button type="button" class="cs-linkbtn" data-act="nopic">Remove picture</button><input type="file" accept="image/*" hidden data-pfile><span class="ced__hint">or paste one into either box</span></div>
+<ul class="ced__warn" aria-live="polite"></ul>
+<p class="ced__l">Preview</p><div class="ced__pv"><div class="fc__q"></div><div class="fc__a prose"></div></div>
 <div class="ldb__acts"><button type="button" class="lib-tool" data-act="save">Save card</button></div><p class="ldb__msg" role="status"></p></div></div>`;
         document.body.appendChild(el);
-        const q = el.querySelector("#ced-q"), a = el.querySelector("#ced-a"), m = el.querySelector(".ldb__msg");
-        q.value = o.qt || ""; a.value = o.at || "";
-        const close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); };
-        const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) el.querySelector('[data-act="save"]').click(); };
+        const q = el.querySelector("#ced-q"), a = el.querySelector("#ced-a"), m = el.querySelector(".ldb__msg"), warn = el.querySelector(".ced__warn");
+        const pvQ = el.querySelector(".ced__pv .fc__q"), pvA = el.querySelector(".ced__pv .fc__a"), side = el.querySelector("[data-pside]"), noPic = el.querySelector('[data-act="nopic"]');
+        let img = o.img || "", ib = o.ib === "q" ? "q" : "a", pvT = 0;
+        q.value = o.qt || ""; a.value = o.at || ""; side.value = ib;
+        const pic = () => (img ? '<img class="fc__img" alt="Your picture" src="' + img + '">' : "");
+        const preview = () => {
+            pvT = 0;
+            const qh = ccHtml(q.value) + (ib === "q" ? pic() : ""), ah = ccHtml(a.value) + (ib === "q" ? "" : pic());
+            pvQ.innerHTML = qh || '<p class="fc__hint">The question shows here.</p>';
+            pvA.innerHTML = ah || '<p class="fc__hint">The answer shows here.</p>';
+            if (window.__math) window.__math.typeset(el.querySelector(".ced__pv"));
+            const iss = q.value.trim() || a.value.trim() ? cardIssues(qh, ah) : [];
+            warn.innerHTML = iss.map((t) => "<li>" + esc(t) + "</li>").join("");
+            warn.hidden = !iss.length;
+            noPic.hidden = !img; side.hidden = !img;
+        };
+        const later = () => { if (!pvT) pvT = setTimeout(preview, 180); };
+        preview();
+        const setPic = async (blob) => {
+            m.textContent = "Adding the picture..."; m.classList.remove("is-bad");
+            const url = await cardPng(blob).catch(() => "");
+            if (!url) { m.textContent = "That picture is too large or not an image. Try a smaller one or a screenshot of part of it."; m.classList.add("is-bad"); return; }
+            img = url; m.textContent = ""; preview();
+        };
+        const close = () => { clearTimeout(pvT); el.remove(); document.removeEventListener("keydown", onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); };
+        const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); el.querySelector('[data-act="save"]').click(); } };
         document.addEventListener("keydown", onKey, true);
+        q.addEventListener("input", later); a.addEventListener("input", later);
+        [q, a].forEach((t) => t.addEventListener("paste", (e) => {
+            const f = [...((e.clipboardData && e.clipboardData.items) || [])].find((x) => x.kind === "file" && /^image\//.test(x.type));
+            if (!f) return;
+            e.preventDefault(); ib = t === q ? "q" : "a"; side.value = ib; setPic(f.getAsFile());
+        }));
+        side.addEventListener("change", () => { ib = side.value === "q" ? "q" : "a"; preview(); });
+        el.querySelector('[data-act="pic"]').addEventListener("click", () => el.querySelector("[data-pfile]").click());
+        el.querySelector("[data-pfile]").addEventListener("change", (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) setPic(f); });
+        noPic.addEventListener("click", () => { img = ""; preview(); });
         el.querySelector(".pal__scrim").addEventListener("click", close);
         el.querySelector(".fc__x").addEventListener("click", close);
         el.querySelector('[data-act="save"]').addEventListener("click", async () => {
-            const qt = q.value.trim();
-            if (!qt) { m.textContent = "Write the question first."; m.classList.add("is-bad"); q.focus(); return; }
-            if (!a.value.trim() && !o.img) { m.textContent = "Write the answer too."; m.classList.add("is-bad"); a.focus(); return; }
-            const r = await encUpdate(ccKey(o.book), (cur) => { const l = ccClean(cur); l.push({ id: "m" + inkId().slice(0, 7), qt, at: a.value.trim(), img: o.img || "", ib: o.ib === "q" ? "q" : "a", where: o.where || "", href: o.href || "", ts: Date.now() }); return l; }, (l) => !l.length);
-            if (!r) return;
+            const qt = q.value.trim(), at = a.value.trim();
+            if (!qt && !(img && ib === "q")) { m.textContent = "Write the question first."; m.classList.add("is-bad"); q.focus(); return; }
+            if (!at && !(img && ib === "a")) { m.textContent = "Write the answer too."; m.classList.add("is-bad"); a.focus(); return; }
+            const rec = { id: o.id || "m" + inkId().slice(0, 7), qt, at, img, ib, where: o.where || "", href: o.href || "", ts: Date.now() };
+            let saved = null;
+            const r = await encUpdate(ccKey(o.book), (cur) => {
+                const l = ccClean(cur), k = o.id ? l.findIndex((c) => c.id === o.id) : -1;
+                if (k >= 0) { rec.where = l[k].where || rec.where; rec.href = l[k].href || rec.href; l[k] = Object.assign({}, l[k], rec); } else l.push(rec);
+                saved = ccClean([k >= 0 ? l[k] : rec])[0];
+                return l;
+            }, (l) => !l.length);
+            if (!r) { m.textContent = "The card could not be saved. Unlock again and retry."; m.classList.add("is-bad"); return; }
             close();
-            if (window.__toast) window.__toast(o.book === "questions" ? "Card saved. It is in My question cards." : "Card saved. It is in this book's flashcards.");
+            if (o.onSave && saved) o.onSave(ccCard(saved));
+            if (window.__toast) window.__toast(o.id ? "Card updated." : o.from ? "Saved as your card. The original is set aside, not deleted." : o.book === "questions" ? "Card saved. It is in My question cards." : "Card saved. It is in this book's flashcards.");
         });
         el.querySelector(".ldb__box").focus();
         (q.value ? a : q).focus();
@@ -10995,7 +11126,8 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             else if (b.dataset.act === "card") {
                 const note = pop.querySelector("textarea").value.trim();
                 pop.hidden = true;
-                window.__cardEditor({ book: bookHere(), qt: note, at: h.q, ib: "a", where: pageTitle(), href: pageOf(path) + (pageOf(path) === path ? "#hl-" + h.id : "") });
+                const hq = h.code || (/\n/.test(h.q) && looksCode(h.q)) ? "```\n" + h.q.replace(/\n+$/, "") + "\n```" : h.q; // code stays code on the card
+                window.__cardEditor({ book: bookHere(), qt: note, at: hq, ib: "a", where: pageTitle(), href: pageOf(path) + (pageOf(path) === path ? "#hl-" + h.id : "") });
             }
         });
         pop.addEventListener("keydown", (e) => {
@@ -13531,9 +13663,10 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             ret: [0.8, 0.85, 0.9, 0.95].includes(+s.ret) ? +s.ret : 0.9,
             exam: /^\d{4}-\d{2}-\d{2}$/.test(s.exam || "") ? s.exam : "",
             kinds: { q: k.q !== 0, cmd: k.cmd !== 0, code: k.code !== 0, table: k.table !== 0, cloze: k.cloze !== 0, mine: k.mine !== 0 },
+            write: s.write === 1, // write the answer down before it shows (active recall)
         };
     };
-    const saveSettings = (set) => save("fc-settings", { newPerDay: set.newPerDay, revPerDay: set.revPerDay, ret: set.ret, exam: set.exam, kinds: Object.fromEntries(Object.entries(set.kinds).map(([a, b]) => [a, b ? 1 : 0])) });
+    const saveSettings = (set) => save("fc-settings", { newPerDay: set.newPerDay, revPerDay: set.revPerDay, ret: set.ret, exam: set.exam, write: set.write ? 1 : 0, kinds: Object.fromEntries(Object.entries(set.kinds).map(([a, b]) => [a, b ? 1 : 0])) });
     // ── Study reminders: a daily study time and the exam date in the calendar, and cards due on the app icon ──
     // No server: the calendar gets an .ics file or Google Calendar's own "add event" page; the icon count uses the
     // Badging API where the browser has it (installed app on Chrome and Edge for desktop; most Android launchers show
@@ -13711,6 +13844,11 @@ ${badgeLine}
 
     // Commands from a shell block: [{ c, d }], d = the # comment lines above (or after) the command
     const SHELL = ["bash", "sh", "zsh", "shell", "powershell", "ps1", "pwsh", "cmd", "bat", "fish"];
+    // A <details> whose summary is only a label (Hint, Solution, Show code, Mind map...) folds something away; it is not a question
+    const REVISE_H = /^(revise|revision|review|recap|quiz|check yourself|self-check|questions|flashcards|test yourself)$/i;
+    // A question that points back with "it", "that", "this"... instead of naming its subject
+    const LEANS = /^(why|how|what|when|which|who|where|is|are|does|do|can)\b[^?]{0,40}\b(that|this|these|those|it|its|they|them)\b(?!\s+(is|are)\s+(called|named)\b)/i;
+    const NOT_Q = /^(?:show |see |view |open )?(?:the |a |my )?(?:hints?|solutions?|answers?|code|example|examples|output|result|details|more|notes?|mind ?map|spoiler|walkthrough|approach|explanation|transcript|source|references?|read more|click to (?:expand|open|show)|expand)(?: \d+)?\s*[:.]?$/i;
     const shellPairs = (text) => {
         const out = [];
         let cur = "", note = [], skip = false;
@@ -13751,16 +13889,21 @@ ${badgeLine}
             if (!c.id || seen.has(c.id)) return;
             seen.add(c.id);
             const t = headText(h);
-            c.where = [where, t].filter(Boolean).join(" › ");
+            // A heading like "Revise" says nothing about the topic: the chapter's name is the context then
+            c.where = [where, REVISE_H.test(t) ? "" : t].filter(Boolean).join(" › ");
             c.href = base + (h ? "#" + (h.id || slugH(t)) : "");
             out.push(c);
         };
-        // 1. The revise questions
+        // 1. The revise questions. One that leans on the question before it ("Why does that method use less flour?") shows
+        // that question as its context, so it can be answered on its own
+        let prevQ = "", prevH = null;
         root.querySelectorAll("details").forEach((el) => {
             if (el.parentElement && el.parentElement.closest("details")) return;
+            // Folded mind maps, playgrounds and diagrams are not questions (a mind map once made a card of its own source)
+            if (el.matches(".mindmap-fold, .pg, .bk-map") || el.querySelector(".markmap, .mindmap, .pg, code.language-markmap, code.language-mermaid, code.language-playground")) return;
             const sum = el.querySelector(":scope > summary");
-            const qt = sum ? sum.textContent.trim() : "";
-            if (!qt) return;
+            const qt = sum ? sum.textContent.trim() : ""; // the card's id is a hash of this, so it stays as it was
+            if (!qt || NOT_Q.test(qt.replace(/\s+/g, " "))) return;
             const a = document.createElement("div");
             [...el.childNodes].forEach((n) => { if (n !== sum) a.appendChild(document.importNode(n, true)); });
             a.querySelectorAll("button, script, .heading-anchor").forEach((x) => x.remove());
@@ -13769,7 +13912,11 @@ ${badgeLine}
             const q = document.importNode(sum, true);
             q.querySelectorAll("mark.hl").forEach((m) => m.replaceWith(...m.childNodes));
             const qh = q.querySelector("code") ? q.innerHTML : q.innerHTML.replace(/`([^`<>]+)`/g, "<code>$1</code>");
-            put({ id: cardId(qt), k: "q", q: qh, a: a.innerHTML }, headOf(el));
+            const hd = headOf(el), flat = qt.replace(/\s+/g, " ");
+            const card = { id: cardId(qt), k: "q", q: qh, a: a.innerHTML };
+            if (prevQ && prevH === hd && LEANS.test(flat)) card.ctx = prevQ;
+            put(card, hd);
+            prevQ = flat; prevH = hd;
             if (window.__math && /class="katex/.test(qh + a.innerHTML)) window.__math.css(); // a card with a formula
         });
         // 2. Commands and code blocks
@@ -13780,8 +13927,15 @@ ${badgeLine}
             const text = code.textContent.replace(/\s+$/, "");
             const h = headOf(code);
             if (SHELL.includes(lang)) {
+                // Recall, not recognition: the task is the question and the command is the answer. The tool's name is a
+                // hint when the task does not name it. A task too short to ask for one command keeps the old way round.
+                // The id is the command's, as before, so earlier progress stays with the card.
                 shellPairs(text).slice(0, 12).forEach((p) => {
-                    put({ id: cardId("cmd:" + p.c), k: "cmd", q: "<p>What does this command do?</p><pre><code>" + esc(p.c) + "</code></pre>", a: "<p>" + esc(p.d) + "</p>" }, h);
+                    const id = cardId("cmd:" + p.c), cmd = "<pre><code>" + esc(p.c) + "</code></pre>";
+                    if (p.d.length < 12 || p.c.length > 90 || p.d.length > 170 || /https?:\/\//.test(p.d)) return put({ id, k: "cmd", lang: "shell", q: "<p>What does this command do? Say what each part is for.</p>" + cmd, a: "<p>" + esc(p.d) + "</p>" }, h);
+                    const tool = (p.c.match(/^(?:sudo\s+)?([A-Za-z][\w.+-]{1,30})/) || [])[1] || "";
+                    const hint = tool && !new RegExp("\\b" + tool.replace(/[.+]/g, "\\$&") + "\\b", "i").test(p.d) ? '<p class="fc__hint">Hint: it uses <code>' + esc(tool) + "</code></p>" : "";
+                    put({ id, k: "cmd", lang: "shell", q: "<p>Write the command for this:</p><blockquote><p>" + esc(p.d) + "</p></blockquote>" + hint, a: cmd }, h);
                 });
                 return;
             }
@@ -13792,8 +13946,13 @@ ${badgeLine}
             const prev = n.previousElementSibling;
             const lead = prev && /^(P|H[3-6]|LI|BLOCKQUOTE)$/.test(prev.tagName) ? prev.textContent.replace(/#$/, "").replace(/\s+/g, " ").trim() : "";
             if (lead.length < 32 || lead.length > 300) return;
-            const body = text.split("\n").slice(0, 16).join("\n");
-            put({ id: cardId("code:" + text.slice(0, 240)), k: "code", q: "<p>What is this " + esc(lang && lang !== "text" && lang !== "plain" ? lang : "code") + " for?</p><pre><code>" + esc(body) + "</code></pre>", a: "<p>" + esc(lead) + "</p>" }, h);
+            const lines = text.split("\n"), body = lines.slice(0, 16).join("\n") + (lines.length > 16 ? "\n…" : "");
+            const ln = esc(lang && lang !== "text" && lang !== "plain" ? lang : "code"), id = cardId("code:" + text.slice(0, 240)), pre = "<pre><code>" + esc(body) + "</code></pre>";
+            // Short code introduced by its purpose ("To cache a function's results:"): write it from that purpose (recall).
+            // Otherwise explain it in your own words (writing 16 lines from memory tests typing, not understanding, and a
+            // paragraph that only happens to sit above the code is no task to write it from). Same id as before either way.
+            if (lines.length <= 8 && text.length <= 420 && /:$/.test(lead)) put({ id, k: "code", lang, q: "<p>Write the " + ln + " that does this:</p><blockquote><p>" + esc(lead) + "</p></blockquote>", a: pre }, h);
+            else put({ id, k: "code", lang, q: "<p>Explain in your own words what this " + ln + " does and why:</p>" + pre, a: "<p>" + esc(lead) + "</p>" }, h);
         });
         // 3. Table rows
         root.querySelectorAll("table").forEach((tb) => {
@@ -13827,6 +13986,8 @@ ${badgeLine}
             if (/^(navigate|click|select|choose|enter|type|open|go to|verify|copy|paste|scroll|press|on the|in the|from the)\b/i.test(full)) return;
             if (/\b(click|select|choose|navigate to|open|enter|type|press|tab|button|menu|console)\s*$/i.test(full.slice(0, full.indexOf(term)))) return;
             if (term.length < 3 || term.length > 40 || full.length < 40 || full.length > 280 || full.length - term.length < 25) return;
+            if (full.toLowerCase().split(term.toLowerCase()).length > 2) return; // the term again elsewhere in the sentence gives the blank away
+            if (term.split(/\s+/).length > 4) return; // a blanked phrase is guessed, not recalled: blank a term
             const mark = [...copy.querySelectorAll("strong, b")].find((x) => x.textContent.trim() === term);
             if (!mark) return;
             const ans = copy.cloneNode(true);
@@ -13894,7 +14055,10 @@ ${badgeLine}
         document.body.appendChild(el);
         document.documentElement.classList.add("fc-open");
         const box = el.querySelector(".fc__box"), body = el.querySelector(".fc__body"), foot = el.querySelector(".fc__foot"), bar = el.querySelector(".fc__bar span"), nEl = el.querySelector(".fc__n");
-        let tab = "study", deck = [], i = 0, run = false, practice = false, shown = false, sess = { n: 0, ok: 0 }, undo = null, shownAt = 0, bq = { q: "", f: "all", k: "all", more: 200 };
+        let tab = "study", deck = [], i = 0, run = false, practice = false, shown = false, sess = { n: 0, ok: 0 }, undo = null, shownAt = 0, bq = { q: "", f: "all", k: "all", more: 200 }, typed = "";
+        // Cards that break the card standard (cardIssues): only cards written by hand are checked, since the generated
+        // kinds follow fixed recall patterns
+        const issuesOf = (c) => (c._iss || (c._iss = c.k === "q" || c.k === "mine" ? cardIssues(c.q, c.a).filter((t) => !(c.ctx && /points back/.test(t))) : []));
 
         const live = () => cards.filter((c) => set.kinds[c.k || "q"]);
         const reviewed = (c) => prog[c.id] && prog[c.id].t;
@@ -13949,6 +14113,7 @@ ${badgeLine}
 ${pc.length ? `<p class="fc__lbl">Practise by your last answer <small>tap to study just those now</small></p>
 <div class="fc__kinds fc__pract">${pc.map(([k, n, m]) => `<button type="button" class="fc__kind fc__pk" data-pract="${k}" data-g="${k}">${n} <b>${m}</b></button>`).join("")}</div>${graded ? "" : '<p class="fc__note fc__note--sm">Again, Hard, Good and Easy fill in as you answer cards from now on.</p>'}` : ""}
 ${set.exam ? `<p class="fc__note">Exam on ${esc(set.exam)}: reviews are packed to finish before then.</p>` : ""}
+${(() => { const n = live().filter((x) => issuesOf(x).length).length; return n ? `<p class="fc__note fc__needs">${n} card${n === 1 ? "" : "s"} could be clearer. <button type="button" class="cs-linkbtn" data-needs>See which and why</button></p>` : ""; })()}
 ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back tomorrow, or study ahead below." : "No cards for the types selected."}</p>` : ""}</div>`;
             foot.innerHTML = `${todo ? `<button type="button" class="btn btn-primary" data-do="start">Study ${todo} card${todo === 1 ? "" : "s"}</button>` : ""}${!todo && c.fresh ? '<button type="button" class="btn btn-primary" data-do="more">Study 10 more new cards</button>' : ""}${rs && rs.slug === slug ? `<button type="button" class="btn btn-ghost" data-do="resume">Continue where I left off (${Math.max(0, rs.ids.length - rs.i)} left)</button>` : ""}<button type="button" class="btn btn-ghost" data-do="all">Study all, ignore limits</button><button type="button" class="btn btn-ghost" data-do="weak">Weak cards</button>`;
             const f = foot.querySelector(".btn"); if (f) f.focus({ preventScroll: true });
@@ -13959,15 +14124,21 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             nEl.textContent = i + 1 + " of " + deck.length;
             bar.style.width = (100 * i) / deck.length + "%";
             const lc = p && p.l >= LEECH;
-            body.innerHTML = `<p class="fc__where"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span> ${esc(c.where)}${reviewed(c) ? "" : ' <span class="fc__new">New</span>'}${lc ? ' <span class="fc__leech" title="You keep missing this one: try a mnemonic or suspend it">Leech</span>' : ""}${practice && p && p.t && p.due > Date.now() ? ' <span class="fc__new" title="Not due yet: your answer is noted, and its review date stays the same">Practice</span>' : ""}</p><div class="fc__q">${c.q}</div>${shown ? `<div class="fc__a prose">${c.a || "<p>(No answer written.)</p>"}</div>` : ""}`;
-            body.querySelectorAll("pre > code").forEach((x) => { if (!x.children.length) codeColor.colorEl(x, c.k === "cmd" ? "shell" : ""); });
+            const yours = shown && typed.trim() ? `<div class="fc__yours"><p class="fc__side">Your answer</p><p>${esc(typed.trim()).replace(/\n/g, "<br>")}</p></div>` : "";
+            const write = !shown && set.write ? `<label class="fc__side" for="fc-mine">Your answer</label><textarea id="fc-mine" class="fc__mine" rows="3" placeholder="Write it from memory, then show the answer to compare">${esc(typed)}</textarea>` : "";
+            body.innerHTML = `<div class="fc__card${shown ? " is-shown" : ""}"><p class="fc__where"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span>${reviewed(c) ? "" : ' <span class="fc__new">New</span>'}${lc ? ' <span class="fc__leech" title="You keep missing this one: try a mnemonic or suspend it">Leech</span>' : ""}${practice && p && p.t && p.due > Date.now() ? ' <span class="fc__new" title="Not due yet: your answer is noted, and its review date stays the same">Practice</span>' : ""} <span class="fc__src">${esc(c.where)}</span></p>${c.ctx ? `<p class="fc__ctx"><span>Follows on from</span> ${esc(c.ctx)}</p>` : ""}<div class="fc__q">${c.q}</div>${write}${shown ? `${yours}<p class="fc__side fc__side--a">Answer</p><div class="fc__a prose">${c.a || "<p>(No answer written.)</p>"}</div>` : ""}</div>`;
+            const mine = body.querySelector(".fc__mine");
+            if (mine) mine.addEventListener("input", () => { typed = mine.value; });
+            body.querySelectorAll("pre > code, pre:not(:has(> code))").forEach((x) => { if (!x.children.length) codeColor.colorEl(x, c.lang || (c.k === "cmd" ? "shell" : "")); });
+            if (window.__math && body.querySelector(".md-math[data-tex]")) window.__math.typeset(body);
+            body.querySelectorAll(".fc__card img").forEach((im) => { im.loading = "lazy"; im.decoding = "async"; });
             if (shown) {
                 const ch = choices(p && p.t ? p : null, Date.now(), set);
-                foot.innerHTML = `<div class="fc__rate">${ch.map((o) => `<button type="button" class="btn fc__r${o.g}" data-do="r${o.g}"><span>${["Again", "Hard", "Good", "Easy"][o.g - 1]} <kbd>${o.g}</kbd></span><small>${fmtIv(o.days)}</small></button>`).join("")}</div><div class="fc__tools"><button type="button" class="cs-linkbtn" data-do="notes">Open in notes ↗ <kbd>O</kbd></button><button type="button" class="cs-linkbtn" data-do="suspend">Suspend <kbd>S</kbd></button>${undo ? '<button type="button" class="cs-linkbtn" data-do="undo">Undo <kbd>Z</kbd></button>' : ""}</div>`;
+                foot.innerHTML = `<div class="fc__rate">${ch.map((o) => `<button type="button" class="btn fc__r${o.g}" data-do="r${o.g}"><span>${["Again", "Hard", "Good", "Easy"][o.g - 1]} <kbd>${o.g}</kbd></span><small>${fmtIv(o.days)}</small></button>`).join("")}</div><div class="fc__tools"><button type="button" class="cs-linkbtn" data-do="notes">Open in notes ↗ <kbd>O</kbd></button><button type="button" class="cs-linkbtn" data-do="suspend">Suspend <kbd>S</kbd></button><button type="button" class="cs-linkbtn" data-do="improve">${c.k === "mine" ? "Edit card" : "Rewrite card"} <kbd>E</kbd></button>${undo ? '<button type="button" class="cs-linkbtn" data-do="undo">Undo <kbd>Z</kbd></button>' : ""}</div>`;
                 box.focus({ preventScroll: true });
             } else {
                 foot.innerHTML = `<button type="button" class="btn btn-primary" data-do="show">Show answer <kbd>Space</kbd></button><div class="fc__tools"><button type="button" class="cs-linkbtn" data-do="notes">I don't know it: open in notes ↗ <kbd>O</kbd></button>${undo ? '<button type="button" class="cs-linkbtn" data-do="undo">Undo <kbd>Z</kbd></button>' : ""}</div>`;
-                foot.querySelector(".btn").focus({ preventScroll: true });
+                if (mine && set.write) mine.focus({ preventScroll: true }); else foot.querySelector(".btn").focus({ preventScroll: true });
                 shownAt = Date.now();
             }
         }
@@ -14005,7 +14176,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             if (g === 1) { ins = Math.min(deck.length, i + 4); deck.splice(ins, 0, c); }
             persist();
             undo = { c, was, l0, lk, wasNew: !p0, i, ins, ok: g > 1, early };
-            i++; shown = false;
+            i++; shown = false; typed = "";
             draw();
         }
         function doUndo() {
@@ -14022,7 +14193,22 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         function suspend() {
             const c = deck[i]; if (!c) return;
             prog[c.id] = Object.assign({}, prog[c.id] || {}, { x: 1 });
-            deck.splice(i, 1); shown = false; undo = null; persist(); draw();
+            deck.splice(i, 1); shown = false; typed = ""; undo = null; persist(); draw();
+        }
+        // Fix a card that falls short: a card of mine is edited in place (same id, so its schedule stays); any other card is
+        // rewritten as a card of mine, and the original is suspended (set aside, never deleted; Unsuspend brings it back)
+        function improve(c, after) {
+            if (!c || !window.__cardEditor) return;
+            const swap = (nc) => {
+                const k = cards.findIndex((x) => x.id === (c.k === "mine" ? c.id : nc.id));
+                if (k >= 0) cards[k] = nc; else cards.push(nc);
+                byId.set(nc.id, nc);
+                deck = deck.map((x) => (x.id === c.id ? nc : x));
+                if (c.k !== "mine") { prog[c.id] = Object.assign({}, prog[c.id] || {}, { x: 1 }); persist(); }
+                if (after) after(); else render();
+            };
+            if (c.k === "mine") window.__cardEditor({ book: slug, id: c.id, qt: c.qt, at: c.at, img: c.img, ib: c.ib, where: c.where, href: c.href, onSave: swap });
+            else window.__cardEditor({ book: slug, from: c.id, qt: htmlToMd(c.q, c.lang), at: htmlToMd(c.a, c.lang), where: c.where, href: c.href, onSave: swap });
         }
         function openNotes() {
             const c = deck[i] || cards.find((x) => x.id === (opts.cur || ""));
@@ -14054,12 +14240,12 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         function browse() {
             nEl.textContent = cards.length + " cards";
             const q = bq.q.toLowerCase();
-            const rows = cards.filter((c) => (bq.k === "all" || (c.k || "q") === bq.k) && (bq.f === "all" || stateOf(c) === bq.f) && (!q || (c._t || (c._t = plainOf(c.q) + " " + plainOf(c.a) + " " + c.where).toLowerCase()).includes(q)));
+            const rows = cards.filter((c) => (bq.k === "all" || (c.k || "q") === bq.k) && (bq.f === "all" || (bq.f === "needs" ? issuesOf(c).length > 0 : stateOf(c) === bq.f)) && (!q || (c._t || (c._t = plainOf(c.q) + " " + plainOf(c.a) + " " + c.where).toLowerCase()).includes(q)));
             foot.innerHTML = "";
-            body.innerHTML = `<div class="fc__bt"><input type="search" class="fc__search" placeholder="Search cards" value="${esc(bq.q)}" aria-label="Search cards"><select data-bf aria-label="State">${["all", "new", "due", "learning", "mature", "leech", "suspended"].map((s) => `<option value="${s}"${bq.f === s ? " selected" : ""}>${s === "all" ? "All states" : s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select><select data-bk aria-label="Type"><option value="all">All types</option>${Object.keys(KINDS).map((k) => `<option value="${k}"${bq.k === k ? " selected" : ""}>${KINDS[k]}</option>`).join("")}</select></div><p class="fc__note">${rows.length} card${rows.length === 1 ? "" : "s"}</p><div class="fc__rows">${rows.slice(0, bq.more).map((c) => {
+            body.innerHTML = `<div class="fc__bt"><input type="search" class="fc__search" placeholder="Search cards" value="${esc(bq.q)}" aria-label="Search cards"><select data-bf aria-label="State">${["all", "needs", "new", "due", "learning", "mature", "leech", "suspended"].map((s) => `<option value="${s}"${bq.f === s ? " selected" : ""}>${s === "all" ? "All states" : s === "needs" ? "Needs work" : s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select><select data-bk aria-label="Type"><option value="all">All types</option>${Object.keys(KINDS).map((k) => `<option value="${k}"${bq.k === k ? " selected" : ""}>${KINDS[k]}</option>`).join("")}</select></div><p class="fc__note">${rows.length} card${rows.length === 1 ? "" : "s"}${bq.f === "needs" ? ". Rewrite makes your own, better version; the original is set aside, not deleted." : ""}</p><div class="fc__rows">${rows.slice(0, bq.more).map((c) => {
                 const p = prog[c.id], st = stateOf(c);
-                const info = !reviewed(c) ? "New" : st === "suspended" ? "Suspended" : (p.due <= Date.now() ? "Due now" : "Due " + when(p.due)) + " · " + (p.l || 0) + " lapse" + (p.l === 1 ? "" : "s");
-                return `<div class="fc__row" data-id="${c.id}"><div class="fc__row__t"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span> ${esc(plainOf(c.q).slice(0, 140))}<small>${esc(c.where)} · ${info}</small></div><div class="fc__row__b">${c.href ? '<button type="button" class="cs-linkbtn" data-rowdo="open">Open ↗</button>' : ""}${c.k === "mine" ? '<button type="button" class="cs-linkbtn" data-rowdo="cdel">Delete</button>' : ""}<button type="button" class="cs-linkbtn" data-rowdo="sus">${st === "suspended" ? "Unsuspend" : "Suspend"}</button>${reviewed(c) ? '<button type="button" class="cs-linkbtn" data-rowdo="reset">Reset</button>' : ""}</div></div>`;
+                const info = st === "suspended" ? "Suspended" : !reviewed(c) ? "New" : (p.due <= Date.now() ? "Due now" : "Due " + when(p.due)) + " · " + (p.l || 0) + " lapse" + (p.l === 1 ? "" : "s");
+                return `<div class="fc__row" data-id="${c.id}"><div class="fc__row__t"><span class="fc__badge" data-k="${c.k || "q"}">${KINDS[c.k || "q"]}</span> ${esc(plainOf(c.q).slice(0, 140))}<small>${esc(c.where)} · ${info}</small>${issuesOf(c).length ? `<small class="fc__iss">${issuesOf(c).map(esc).join(" ")}</small>` : ""}</div><div class="fc__row__b">${c.href ? '<button type="button" class="cs-linkbtn" data-rowdo="open">Open ↗</button>' : ""}<button type="button" class="cs-linkbtn" data-rowdo="fix">${c.k === "mine" ? "Edit" : "Rewrite"}</button>${c.k === "mine" ? '<button type="button" class="cs-linkbtn" data-rowdo="cdel">Delete</button>' : ""}<button type="button" class="cs-linkbtn" data-rowdo="sus">${st === "suspended" ? "Unsuspend" : "Suspend"}</button>${reviewed(c) ? '<button type="button" class="cs-linkbtn" data-rowdo="reset">Reset</button>' : ""}</div></div>`;
             }).join("")}</div>${rows.length > bq.more ? '<p class="fc__more"><button type="button" class="btn btn-ghost" data-rowdo="more">Show more</button></p>' : ""}`;
         }
         // Stats
@@ -14097,6 +14283,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
 <p class="fc__hint">Higher means more reviews. 90% is a good balance.</p>
 <label>Exam date <input type="date" value="${esc(set.exam)}" data-set="exam"></label>
 <p class="fc__hint">With a date set, no card is scheduled later than about half the time left, so everything comes round before the exam. Clear it afterwards.</p>
+<label class="fc__chk"><span>Write my answer before it shows<small class="fc__hint">Typing or jotting the answer first makes you recall it, not just recognise it.</small></span><input type="checkbox" data-setb="write"${set.write ? " checked" : ""}></label>
 <p class="fc__lbl">Card types</p><div class="fc__kinds">${Object.keys(KINDS).map((k) => `<button type="button" class="fc__kind${set.kinds[k] ? " is-on" : ""}" data-kind="${k}" aria-pressed="${set.kinds[k]}">${KINDS[k]}</button>`).join("")}</div>
 <p class="fc__lbl">Backup</p>
 <div class="fc__btns"><button type="button" class="btn btn-ghost" data-act="export">Export progress</button><button type="button" class="btn btn-ghost" data-act="import">Import progress</button><button type="button" class="btn btn-ghost" data-act="anki">Export cards for Anki</button></div>
@@ -14145,6 +14332,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             else if (d === "overview") { run = false; render(); }
             else if (d === "notes") openNotes();
             else if (d === "suspend") suspend();
+            else if (d === "improve") improve(deck[i], () => draw());
             else if (d === "undo") doUndo();
             else if (d === "close") close();
         };
@@ -14156,6 +14344,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         el.addEventListener("click", (e) => {
             const t = e.target;
             const tb = t.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; return render(); }
+            if (t.closest("[data-needs]")) { tab = "browse"; bq.f = "needs"; bq.more = 200; return render(); }
             const pb = t.closest("[data-pract]");
             if (pb) return act("pract:" + pb.dataset.pract);
             const kb = t.closest("[data-kind]");
@@ -14176,6 +14365,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
                 if (w === "open") { opts.cur = c.id; deck = [c]; i = 0; openNotes(); return; }
                 if (w === "sus") { const p = prog[c.id] || {}; if (p.x) delete p.x; else p.x = 1; if (!reviewed(c) && !p.x) delete prog[c.id]; else prog[c.id] = p; persist(); return browse(); }
                 if (w === "reset") { delete prog[c.id]; persist(); return browse(); }
+                if (w === "fix") return improve(c, () => browse());
                 if (w === "cdel") {
                     if (!window.confirm("Delete this card? Its review history goes too.")) return;
                     Promise.resolve(window.__deleteCustomCard(slug, c.id)).then(() => {
@@ -14196,6 +14386,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             const t = e.target;
             if (t.matches("[data-bf]")) { bq.f = t.value; bq.more = 200; browse(); }
             else if (t.matches("[data-bk]")) { bq.k = t.value; bq.more = 200; browse(); }
+            else if (t.matches("[data-setb]")) { set[t.dataset.setb] = t.checked; saveSettings(set); set = fcSettings(); }
             else if (t.matches("[data-set]")) {
                 const k = t.dataset.set;
                 set[k] = k === "ret" ? +t.value : k === "exam" ? t.value : clampN(Number.isFinite(parseInt(t.value, 10)) ? parseInt(t.value, 10) : set[k], 0, k === "revPerDay" ? 5000 : 500);
@@ -14206,7 +14397,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         el.querySelector(".pal__scrim").addEventListener("click", () => close());
         const onKey = (e) => {
             const t = e.target;
-            if (t && t.closest && t.closest(".ai-card, .hl-pop, .hl-tool")) return; // keys meant for Ask AI or a note beside the two-pane flashcards
+            if (t && t.closest && t.closest(".ai-card, .hl-pop, .hl-tool, .ced")) return; // keys meant for Ask AI, a note beside the two-pane flashcards, or the card editor on top
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return close(); }
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
@@ -14215,6 +14406,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
             else if (live2 && shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); act("r" + e.key); }
             else if (live2 && (e.key === "o" || e.key === "O")) { e.preventDefault(); e.stopPropagation(); openNotes(); }
             else if (live2 && (e.key === "s" || e.key === "S")) { e.preventDefault(); e.stopPropagation(); suspend(); }
+            else if (live2 && shown && (e.key === "e" || e.key === "E")) { e.preventDefault(); e.stopPropagation(); act("improve"); }
             else if (tab === "study" && (e.key === "z" || e.key === "Z")) { e.preventDefault(); e.stopPropagation(); doUndo(); }
             else if (e.key === "Tab") {
                 const f = [...box.querySelectorAll("button, a[href], input, select")].filter((x) => !x.hidden && x.offsetParent !== null);

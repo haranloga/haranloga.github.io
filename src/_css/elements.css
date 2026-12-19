@@ -6030,3 +6030,19 @@ html.ce-dock .ce-tools [data-a="more"] { order: 9; position: sticky; right: 0; f
 .cdh__here { align-self: flex-start; }
 @media (pointer: coarse) { .cdh__go, .cdh__here { min-height: 44px; } }
 .cdh[hidden] { display: none; }
+
+/* Code pad: the code editor on any locked page (study.js codePad, __ncCode with opt.pad). No question, no problem
+   links, no approach or solution chips: just the code, Run and the AI help */
+.ce--pad .ce-views [data-view="problem"], .ce--pad .ce-qbox, .ce--pad .ce-swap, .ce--pad .ce-ext,
+.ce--pad .ce-chip[data-ct="approach"], .ce--pad .ce-chip[data-ct="answer"] { display: none !important; }
+/* Languages the browser can't run: Run is the AI dry run, and there are no tests to show */
+.ce-runb--ai .ce-testsb { display: none; }
+.ce-runb--ai .ce-exec { background: color-mix(in oklab, var(--accent) 16%, var(--bg-elev)); }
+.ce-runb--ai .ce-exec__t::after { content: " (AI)"; font-weight: 500; opacity: 0.8; }
+.cp-btn { flex: none; margin-right: 0.15rem; }
+html.ce-on .cp-btn { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 55%, var(--border)); }
+/* Try it sits left of Copy on a code block */
+.code-try-btn { right: 4.1rem; }
+.code-try-btn:hover { color: var(--accent); }
+.ce-pins--pad { margin-top: 2rem; }
+.ce-pins--pad::before { content: "From my Code pad"; display: block; margin-bottom: 0.4rem; font-size: var(--fs-sm); font-weight: 650; color: var(--fg-muted); }

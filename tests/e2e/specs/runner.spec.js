@@ -89,7 +89,7 @@ test("Python: tests pass and fail, a test that never ends stops, and step throug
     expect(errors).toEqual([]);
 });
 
-test("JavaScript and TypeScript run their tests; Java has no Run", async ({ page }) => {
+test("JavaScript and TypeScript run their tests; Java gets the AI dry run instead", async ({ page }) => {
     const errors = watchErrors(page);
     await openEditor(page);
     await page.locator(".ce-lang").selectOption("javascript");
@@ -107,8 +107,13 @@ test("JavaScript and TypeScript run their tests; Java has no Run", async ({ page
     await run(page);
     await expect(page.locator(".cr-sum")).toHaveText(/All 2 passed/, { timeout: 60000 });
 
+    // Java can't run in the browser: Run becomes "Run (AI)", a dry run in the AI help, and there are no tests to show
     await page.locator(".ce-lang").selectOption("java");
-    await expect(page.locator(".ce-runb")).toBeHidden();
+    await expect(page.locator(".ce-runb")).toHaveClass(/ce-runb--ai/);
+    await expect(page.locator(".ce-testsb")).toBeHidden();
+    await page.locator(".ce-lang").selectOption("python");
+    await expect(page.locator(".ce-runb")).not.toHaveClass(/ce-runb--ai/);
+    await expect(page.locator(".ce-testsb")).toBeVisible();
     expect(errors).toEqual([]);
 });
 

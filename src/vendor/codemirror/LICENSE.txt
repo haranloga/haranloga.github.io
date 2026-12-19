@@ -3,11 +3,13 @@ All of it is under the MIT License below.
 
 - @codemirror/autocomplete 6.20.4
 - @codemirror/commands 6.11.2
+- @codemirror/lang-cpp 6.0.3
 - @codemirror/lang-go 6.0.1
 - @codemirror/lang-java 6.0.3
 - @codemirror/lang-javascript 6.2.5
 - @codemirror/lang-python 6.2.1
 - @codemirror/lang-rust 6.0.2
+- @codemirror/lang-sql 6.10.0
 - @codemirror/language 6.13.1
 - @codemirror/lint 6.9.8
 - @codemirror/search 6.7.3
@@ -15,11 +17,12 @@ All of it is under the MIT License below.
 - @codemirror/streamparser 6.0.0
 - @codemirror/view 6.44.3
 - @lezer/common 1.5.7
+- @lezer/cpp 1.1.6
 - @lezer/go 1.0.3
 - @lezer/highlight 1.2.5
 - @lezer/java 1.2.4
 - @lezer/javascript 1.5.8
-- @lezer/lr 1.4.13
+- @lezer/lr 1.4.14
 - @lezer/python 1.1.22
 - @lezer/rust 1.0.3
 - @marijn/find-cluster-break 1.0.4

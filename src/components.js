@@ -735,6 +735,16 @@ function enhanceProse(scope) {
             });
         });
         pre.appendChild(btn);
+        // Try it: opens the block in the Code pad (locked pages, languages the editor knows), next to Copy
+        if (/^\/locked\//.test(location.pathname) && window.__codePad && window.__codePad.langOf(pre) && !pre.closest(".ce, .ai-card, .fc, .hl-pop")) {
+            const tb = document.createElement("button");
+            tb.type = "button";
+            tb.className = "code-copy-btn code-try-btn";
+            tb.textContent = "Try it";
+            tb.title = "Open this code in the Code pad to run it and ask the AI about it";
+            tb.addEventListener("click", () => window.__codePad.send(codeText(code.textContent), pre));
+            pre.appendChild(tb);
+        }
     });
 
     // A table wider than the text scrolls inside its own box instead of making the page wider than the screen

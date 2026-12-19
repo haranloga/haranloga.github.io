@@ -29,3 +29,11 @@ More detail for chapter 3, with a list:
 
 Corrupted packets are passed up as good data, so the error surfaces far from its cause. The checksum lets the receiver drop them at once.
 </details>
+
+## Throughput
+
+The time to send a file is $t = \frac{s}{b}$ for size $s$ and bandwidth $b$, and it costs \$0 on a LAN.
+
+$$
+T_{\text{total}} = \sum_{i=1}^{n} \frac{s_i}{b}
+$$

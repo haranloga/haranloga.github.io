@@ -54,3 +54,34 @@ Zero. Each new key evicts exactly the one that comes back next, so every read mi
 
 The two writes can reach the database and the cache in opposite orders, so the cache keeps the older value. Versioned writes or deleting the key instead of setting it avoid it.
 </details>
+
+## Hit rate playground
+
+Drag the hit rate and see the average read time:
+
+```playground
+{
+  "title": "Average read time",
+  "hint": "Average time $t = h\\,f + (1 - h)\\,m$ for hit rate $h$.",
+  "controls": [
+    {"id": "tier", "type": "choice", "label": "Cache", "options": ["memory", "disk"]},
+    {"id": "h", "type": "slider", "label": "Hit rate", "min": 0, "max": 1, "step": 0.01, "value": 0.9, "pct": true},
+    {"id": "s", "type": "steps", "label": "Step", "options": ["Hits", "Misses", "Average"]},
+    {"id": "u", "type": "choice", "label": "Disk kind", "options": ["SSD", "HDD"], "show": "tier == 1"}
+  ],
+  "let": {
+    "fast": "pick(tier, 1, 10)",
+    "t": "h * fast + (1 - h) * 50",
+    "w": "softmax([2, 1, 0])",
+    "M": "causal(3)"
+  },
+  "views": [
+    {"type": "bars", "title": "Share of reads", "value": "[h, 1 - h]", "labels": ["hit", "miss"], "pct": true, "max": 1},
+    {"type": "plot", "title": "Map", "x": "hits", "y": "misses", "points": [{"at": "[h, 1 - h]", "label": "\u0027now\u0027", "guides": true}]},
+    {"type": "matrix", "title": "Mask", "value": "mask([[1,2,3],[4,5,6],[7,8,9]], M)", "mask": "M", "masked": "blocked"},
+    {"type": "table", "head": ["Step", "Value"], "rows": [["\u0027weights\u0027", "pct(w)"]], "highlight": "s", "tones": "[[\u0027on\u0027]]"},
+    {"type": "flow", "items": [{"label": "Request", "value": "\u0027read\u0027"}, {"label": "Cache", "value": "pick(tier, \u0027memory\u0027, \u0027disk\u0027)"}, {"label": "Result", "value": "h > 0.5 ? \u0027mostly hits\u0027 : \u0027mostly misses\u0027"}]},
+    {"type": "text", "wide": true, "text": ["Average read: **{round(t, 1)} ms** at {pct(h, 0)} hits."]}
+  ]
+}
+```

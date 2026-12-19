@@ -32,7 +32,7 @@ window.__publicTitle = function (root) {
 //    moves those entries across. Older versions kept everything in
 //    localStorage, and that is moved across the same way, once.
 const LS = (() => {
-    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|ncchat:|aichat:|rough:|qb:|cal:|calact:|calprac:|calpen:|scratch-list$|fc-settings$|recent-pages$|speak:)/;
+    const DATA = /^(library-|book-|exam-|hl:|ink[:-]|read-pos$|cards(-log|-day)?:|ccards:|nc(note)?:|ncode:|ncchat:|aichat:|rough:|qb:|cal:|calact:|calprac:|calpen:|scratch-list$|fc-settings$|recent-pages$|speak:|sk[a-z]{0,2}:|sketch-(?:list|prefs|lib)$)/;
     const OPS = new Set(["dump", "put", "info", "export", "import", "restore", "snap", "peek"]);
     const TAB = Math.random().toString(36).slice(2, 10);
     const raw = {
@@ -1123,6 +1123,54 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         recent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3h3"/><path d="M12 8v4.2l2.8 1.8"/></svg>',
         qs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M10.2 8.6a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1M12 13.4v.1"/></svg>',
     };
+    // The Folders tab's chooser: a small sheet over the tab bar with the calendar's folders, Sketch Studio and every
+    // sketch folder (names from the store's cache, only while unlocked). Arrow keys, Home/End, Esc and a tap outside
+    // work; focus goes back to the tab. The calendar choice is a link the calendar's own click handler takes, so it
+    // behaves exactly like the old tab (back to the page you came from, the folders view when the calendar is open).
+    function foldersPick(tab) {
+        const old = document.querySelector(".fp");
+        if (old) { old.__close(); return; }
+        const ic = (p) => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + "</svg>";
+        const calI = ic('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>');
+        const skI = ic('<path d="M4 20l1.2-4.2L15.6 5.4a2 2 0 0 1 2.8 0l.2.2a2 2 0 0 1 0 2.8L8.2 18.8z"/><path d="M13.5 7.5l3 3"/>');
+        const fdI = ic('<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>');
+        const St = window.__sketchStore, fl = St && St.ready() ? St.folders().slice(0, 40) : [];
+        const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+        const sec = document.createElement("div");
+        sec.className = "fp";
+        sec.innerHTML = `<div class="fp__scrim" data-x></div><div class="fp__sheet" role="dialog" aria-modal="true" aria-label="Folders"><div class="fp__h">Open folders</div><div class="fp__list" role="menu">` +
+            `<a class="fp__i" role="menuitem" href="/locked/#cal=f" data-t="folders" data-cal-link>${calI}<span><b>Calendar folders</b><small>Notes and pages kept in the calendar</small></span></a>` +
+            `<a class="fp__i" role="menuitem" href="/locked/#sketch" data-sketch-link>${skI}<span><b>Sketch Studio</b><small>Plans, diagrams and sketches</small></span></a>` +
+            (fl.length ? `<div class="fp__sub">Sketch folders</div>` + fl.map((x) => `<a class="fp__i fp__i--f" role="menuitem" href="/locked/#sketch=f:${esc(x.id)}" data-sketch-link><span class="fp__dot" style="--c:${/^#[0-9a-f]{6}$/i.test(x.color || "") ? x.color : "currentColor"}">${fdI}</span><span><b>${esc(x.name)}</b><small>${x.n === 1 ? "1 sketch" : (x.n || 0) + " sketches"}</small></span></a>`).join("") : "") +
+            `</div></div>`;
+        const items = () => [...sec.querySelectorAll(".fp__i")];
+        const close = (keep) => { if (!sec.isConnected) return; sec.remove(); tab.setAttribute("aria-expanded", "false"); document.removeEventListener("keydown", onKey, true); window.removeEventListener("hashchange", onHash); window.removeEventListener("pagehide", onHash); if (!keep && tab.isConnected) tab.focus({ preventScroll: true }); };
+        const onHash = () => close(true);
+        const onKey = (e) => {
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+            if (e.key === "Tab") { const l = items(), i = l.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === l.length - 1) { e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); } return; }
+            const l = items(), i = l.indexOf(document.activeElement);
+            let j = -1;
+            if (e.key === "ArrowDown") j = (i + 1) % l.length; else if (e.key === "ArrowUp") j = (i - 1 + l.length) % l.length; else if (e.key === "Home") j = 0; else if (e.key === "End") j = l.length - 1;
+            if (j >= 0) { e.preventDefault(); l[j].focus(); }
+        };
+        sec.__close = close;
+        sec.addEventListener("click", (e) => {
+            if (e.target.closest("[data-x]")) { close(); return; }
+            const a = e.target.closest(".fp__i");
+            if (!a) return;
+            // let the link (and the calendar's own handler for its link) go, then put the sheet away
+            setTimeout(() => close(true), 0);
+            if (a.hasAttribute("data-sketch-link") && location.pathname === "/locked/" && window.__sketchOpen && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); window.__sketchOpen(a.getAttribute("href").replace(/^[^#]*#/, "")); }
+        });
+        document.body.appendChild(sec);
+        tab.setAttribute("aria-expanded", "true");
+        document.addEventListener("keydown", onKey, true);
+        window.addEventListener("hashchange", onHash);
+        window.addEventListener("pagehide", onHash);
+        requestAnimationFrame(() => { sec.classList.add("is-in"); const f = items()[0]; if (f) f.focus({ preventScroll: true }); });
+    }
+    window.__foldersPick = () => { const t = document.querySelector(".app-tabs__fold"); if (t) foldersPick(t); };
     window.__appTabs = () => {
         document.querySelectorAll(".app-tabs").forEach((x) => x.remove());
         const home = location.pathname === "/locked/";
@@ -1134,11 +1182,12 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         nav.setAttribute("aria-label", "Library tabs");
         const qb = /^\/locked\/questions\//.test(location.pathname);
         const cardsBtn = `<button type="button" class="app-tabs__b" data-t="cards" aria-haspopup="dialog">${I.cards}<span>Cards</span>${due ? `<b class="app-tabs__n" aria-label="${due} due">${due > 99 ? "99+" : due}</b>` : ""}</button>`;
-        nav.innerHTML = `<a class="app-tabs__b" href="/locked/#cal=t" data-t="today" data-cal-link>${I.today}<span>Today</span></a><a class="app-tabs__b${home ? " is-here" : " pr-tab"}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><a class="app-tabs__b${qb ? " is-here" : /^\/locked\/speaking\//.test(location.pathname) ? "" : " pr-tab"}" href="/locked/questions/" aria-label="Questions"${qb ? ' aria-current="page"' : ""}>${I.qs}<span data-s="Q bank">Questions</span></a><a class="app-tabs__b app-tabs__cal" href="/locked/#cal">${I.cal}<span>Calendar</span></a><a class="app-tabs__b app-tabs__fold" href="/locked/#cal=f" data-t="folders" data-cal-link>${I.folders}<span>Folders</span></a>${cardsBtn}<button type="button" class="app-tabs__b" data-t="recent" aria-haspopup="dialog">${I.recent}<span>Recent</span></button><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>`;
+        nav.innerHTML = `<a class="app-tabs__b" href="/locked/#cal=t" data-t="today" data-cal-link>${I.today}<span>Today</span></a><a class="app-tabs__b${home ? " is-here" : " pr-tab"}" href="/locked/"${home ? ' aria-current="page"' : ""}>${I.lib}<span>Library</span></a><a class="app-tabs__b${qb ? " is-here" : /^\/locked\/speaking\//.test(location.pathname) ? "" : " pr-tab"}" href="/locked/questions/" aria-label="Questions"${qb ? ' aria-current="page"' : ""}>${I.qs}<span data-s="Q bank">Questions</span></a><a class="app-tabs__b app-tabs__cal" href="/locked/#cal">${I.cal}<span>Calendar</span></a><button type="button" class="app-tabs__b app-tabs__fold" data-t="folders" aria-haspopup="dialog" aria-expanded="false">${I.folders}<span>Folders</span></button>${cardsBtn}<button type="button" class="app-tabs__b" data-t="recent" aria-haspopup="dialog">${I.recent}<span>Recent</span></button><button type="button" class="app-tabs__b" data-t="find">${I.find}<span>Search</span></button>`;
         nav.addEventListener("click", (e) => {
             const b = e.target.closest("[data-t]");
             if (!b) return;
-            if (b.dataset.t === "today" || b.dataset.t === "folders") return; // calendar links (the calendar's own click handler opens today's page or the folders)
+            if (b.dataset.t === "today") return; // a calendar link (the calendar's own click handler opens today's page)
+            if (b.dataset.t === "folders") { foldersPick(b); return; }
             if (b.dataset.t === "find" && window.__openPalette) window.__openPalette();
             else if (b.dataset.t === "recent" && window.__recent) window.__recent.open();
             else if (b.dataset.t === "cards" && window.__cardsHub) window.__cardsHub();
@@ -1280,6 +1329,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
         }
         // Drawn again while the calendar is open: the tab for what it shows (a calendar view, or the folders) stays marked
         if (document.documentElement.classList.contains("cal-open")) nav.querySelector(document.documentElement.classList.contains("cal-fv-on") ? ".app-tabs__fold" : ".app-tabs__cal").setAttribute("aria-current", "page");
+        else if (document.documentElement.classList.contains("sk-open")) nav.querySelector(".app-tabs__fold").setAttribute("aria-current", "page"); // Sketch Studio is reached from Folders
         document.body.appendChild(nav);
         document.body.classList.add("has-tabs");
         window.__warmTabs();
@@ -1954,7 +2004,7 @@ ${bk ? `<p class="kb-help__sub">Automatic copies on this device</p><ul class="ld
 <div class="lib-stat"><span class="lib-stat__n">${sum((n) => n.questions)}</span><span class="lib-stat__l">Revise questions</span></div>
 <button type="button" class="lib-stat lib-stat--due" data-due-tile><span class="lib-stat__n" data-due-count>0</span><span class="lib-stat__l">Due for review</span></button>
 </div>
-<div class="lib-tools"><a class="lib-tool lib-tool--cal" href="#cal" data-cal-link>Calendar</a><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/speaking/" data-speaking-link hidden>Speaking Lab</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-recent>Recent pages</button><button type="button" class="lib-tool" data-marks>My marks</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-reminders>Study reminders</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
+<div class="lib-tools"><a class="lib-tool lib-tool--cal" href="#cal" data-cal-link>Calendar</a><a class="lib-tool lib-tool--sk" href="#sketch" data-sketch-link>Sketch Studio</a><a class="lib-tool" href="/locked/questions/" data-qbank-link hidden>Question bank</a><a class="lib-tool" href="/locked/speaking/" data-speaking-link hidden>Speaking Lab</a><a class="lib-tool" href="/locked/cheatsheet/">Cheat sheet</a><a class="lib-tool" href="/locked/cheatsheet/#exam">Exam mode</a><button type="button" class="lib-tool" data-offline-all>Save all for offline</button><button type="button" class="lib-tool" data-notes-search>Search my notes</button><button type="button" class="lib-tool" data-recent>Recent pages</button><button type="button" class="lib-tool" data-marks>My marks</button><button type="button" class="lib-tool" data-scratch>Scratch pages</button><button type="button" class="lib-tool" data-reminders>Study reminders</button><button type="button" class="lib-tool" data-data-dialog>Data and backup</button><button type="button" class="lib-tool" data-install-app hidden>Install app</button></div>
 </section>
 <section class="lib-today" id="today" aria-labelledby="lib-today-h">
 <div class="lib-today__head"><h2 class="lib-h" id="lib-today-h">Today</h2><button type="button" class="lib-today__set" data-target-set>My target</button></div>
@@ -2242,6 +2292,10 @@ ${d.text.trim() ? `<span class="lib-hit__snip">${mark(snippet(d.text.trim(), ter
         if (/^#cal(=|$)/.test(location.hash) && window.__calOpen) window.__calOpen(location.hash.slice(1));
         const onCal = () => { if (!scBtn || !scBtn.isConnected) return window.removeEventListener("hashchange", onCal); if (/^#cal(=|$)/.test(location.hash) && !document.querySelector(".cal") && window.__calOpen) window.__calOpen(location.hash.slice(1)); };
         window.addEventListener("hashchange", onCal);
+        // Sketch Studio opens inside the library too (#sketch...), from its button, the Folders tab and Ctrl+K
+        if (/^#sketch(=|$)/.test(location.hash) && window.__sketchOpen) window.__sketchOpen(location.hash.slice(1));
+        // one listener for the life of the page (not one per drawing of the library, which left a gap while it was redrawn)
+        if (!window.__skHashOn) { window.__skHashOn = true; window.addEventListener("hashchange", () => { if (/^#sketch(=|$)/.test(location.hash) && location.pathname === "/locked/" && window.__sketchOpen) window.__sketchOpen(location.hash.slice(1)); }); }
         const onScr = () => { if (!scBtn || !scBtn.isConnected) return window.removeEventListener("hashchange", onScr); if (/^#scratch=/.test(location.hash) && window.__scratchOpen) window.__scratchOpen(location.hash.slice(9)); };
         window.addEventListener("hashchange", onScr);
         (async () => {
@@ -3065,10 +3119,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
     const mdCells = (l) => { let t = l.trim(); if (t.startsWith("|")) t = t.slice(1); if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1); return t.replace(/\\\|/g, "\u0002").split("|").map((c) => c.trim().replace(/\u0002/g, "|")); }; // a \| inside a cell stays a bar
     // Blocks: {code, lang} | {table: [[cell]], head: bool} | {k: "h"|"li"|"p"|"q", text, mark, depth, pre}
     // pre is the line's own marker ("1. ", "- ", "## ", "> "), kept so a pasted note stays the same Markdown
+    // A displayed formula written over several lines ($ or \[ on a line of its own, then its LaTeX, then $ or \]) as one line
+    const mathLines = (t) => t.replace(/^[ \t]*(\$\$|\\\[)[ \t]*\n([\s\S]*?)\n[ \t]*(\$\$|\\\])[ \t]*$/gm, (m, o, tex, c) => ((o === "$$") === (c === "$$") && tex.trim() ? "$$" + tex.replace(/\s*\n\s*/g, " ").trim() + "$$" : m));
     function mdBlocks(t) {
         const out = [], segs = String(t || "").split(/```([^\n]*)\n([\s\S]*?)(?:```|$)/g);
         for (let k = 0; k < segs.length; k += 3) {
-            const lines = segs[k].split("\n");
+            const lines = mathLines(segs[k]).split("\n");
             for (let i = 0; i < lines.length; i++) {
                 const raw = lines[i], l = raw.trim();
                 if (!l || MD_HR.test(l)) continue;
@@ -3110,6 +3166,12 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
                 continue;
             }
             if (!l || MD_HR.test(l)) { out.push({ k: "gap", raw, fixed: 1 }); continue; }
+            if (l === "$$" || l === "\\[") {
+                const close = l === "$$" ? "$$" : "\\]";
+                let j = i + 1;
+                while (j < lines.length && lines[j].trim() !== close) j++;
+                if (j < lines.length) { out.push({ k: "p", raw: lines.slice(i, j + 1).join("\n") }); i = j; continue; }
+            }
             if (l.includes("|") && i + 1 < lines.length && MD_TSEP.test(lines[i + 1]) && lines[i + 1].includes("-")) {
                 const grp = ++g;
                 out.push({ k: "th", raw, grp }, { k: "sep", raw: lines[i + 1], grp, fixed: 1 });
@@ -3155,8 +3217,25 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         });
         return out.join("\n").replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, "\n\n").trim();
     }
-    // Inline: **bold**, __bold__, *italic*, _italic_, ~~struck~~, `code`, [words](link). Unmatched ** or __ are dropped, not shown
-    const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    // Inline: **bold**, __bold__, *italic*, _italic_, ~~struck~~, `code`, [words](link). Unmatched ** or __ are dropped, not shown.
+    // Maths: $...$ and \(...\) inline, $...$ and \[...\] displayed (KaTeX, see window.__math in components.js). A $ only opens
+    // maths when a non-space follows it and closes before a non-space that is not a digit, so "$5 and $10" stays text; \$ is a dollar.
+    // Code comes first, so maths in `code` stays code.
+    const MD_INL = /(`+)([^`]|[^`][\s\S]*?[^`])\1|\\\$|\$\$([^$]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?![\s$])([^$\n]+?)(?<!\s)\$(?!\d)|\*\*(\S(?:[\s\S]*?\S)?)\*\*|__(\S(?:[\s\S]*?\S)?)__|\*([^\s*](?:[^*]*?[^\s*])?)\*|_([^\s_](?:[^_]*?[^\s_])?)_|~~(\S(?:[\s\S]*?\S)?)~~|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    // Formulas made by mdInline are typeset once they are on the page (a preview made only to read its text never loads KaTeX)
+    let mathQ = [], mathT = 0;
+    const mathLater = (el) => {
+        mathQ.push({ el, tries: 0 });
+        if (mathT) return;
+        const flush = () => {
+            mathT = 0;
+            const on = mathQ.filter((x) => x.el.isConnected);
+            mathQ = mathQ.filter((x) => !x.el.isConnected && ++x.tries < 3);
+            if (on.length && window.__math) on.forEach((x) => window.__math.typeset(x.el));
+            if (mathQ.length) mathT = setTimeout(flush, 400);
+        };
+        mathT = setTimeout(flush, 0);
+    };
     function mdInline(el, t) {
         const text = String(t || "");
         let at = 0, m;
@@ -3164,14 +3243,20 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
         MD_INL.lastIndex = 0;
         while ((m = MD_INL.exec(text))) {
             const wordy = (c) => /[A-Za-z0-9]/.test(c || "");
-            if ((m[4] != null || m[6] != null) && (wordy(text[m.index - 1]) || wordy(text[m.index + m[0].length]))) { MD_INL.lastIndex = m.index + 1; continue; } // snake_case is not italic
+            if ((m[8] != null || m[10] != null) && (wordy(text[m.index - 1]) || wordy(text[m.index + m[0].length]))) { MD_INL.lastIndex = m.index + 1; continue; } // snake_case is not italic
             plain(text.slice(at, m.index));
             let node;
+            const tex = m[3] != null ? m[3] : m[4] != null ? m[4] : m[5] != null ? m[5] : m[6];
             if (m[2] != null) { node = document.createElement("code"); node.textContent = m[2].trim() || m[2]; }
-            else if (m[3] != null || m[4] != null) { node = document.createElement("strong"); mdInline(node, m[3] != null ? m[3] : m[4]); }
-            else if (m[5] != null || m[6] != null) { node = document.createElement("em"); mdInline(node, m[5] != null ? m[5] : m[6]); }
-            else if (m[7] != null) { node = document.createElement("s"); mdInline(node, m[7]); }
-            else { node = document.createElement("span"); mdInline(node, m[8]); }
+            else if (m[0] === "\\$") node = document.createTextNode("$");
+            else if (tex != null) {
+                if (!tex.trim() || !window.__math) node = document.createTextNode(m[0]);
+                else { node = window.__math.span(tex.trim(), m[3] != null || m[4] != null); mathLater(node); }
+            }
+            else if (m[7] != null || m[8] != null) { node = document.createElement("strong"); mdInline(node, m[7] != null ? m[7] : m[8]); }
+            else if (m[9] != null || m[10] != null) { node = document.createElement("em"); mdInline(node, m[9] != null ? m[9] : m[10]); }
+            else if (m[11] != null) { node = document.createElement("s"); mdInline(node, m[11]); }
+            else { node = document.createElement("span"); mdInline(node, m[12]); }
             el.appendChild(node);
             at = m.index + m[0].length;
             MD_INL.lastIndex = at;
@@ -3778,6 +3863,57 @@ ${it.kind === "book" && it.chapters.length ? `<section class="ex-card"><div clas
             return r !== null;
         },
     };
+    // Sketch Studio (src/sketch.js, "Sketch Studio" in CLAUDE.md): drawings, folders, versions and images, every value
+    // encrypted with the library key and in DATA, so backup, re-keying and sync carry all of it. Keys:
+    //   sketch-list                folders and pages ({folders, pages}, items {id, t, ...}; a removal keeps {id, del, t})
+    //   sketch-prefs               view, sort and open folders      sketch-lib  your own shape library
+    //   sk:<page>                  the drawing ({els, app}); els keep a time t per element and {id, del, t} for removals
+    //   skt:<page>                 its small picture       skvi:<page>  its versions' list
+    //   skv:<page>:<version>       one saved version       skf:<page>:<file>  one image
+    // get() answers {ok, data}: ok is false when a value exists but cannot be opened (another password), and sketch.js
+    // then edits nothing, so nothing is saved over it.
+    const SK_KEY = /^(?:sketch-(?:list|prefs|lib)|sk[tq]?:[a-z0-9]{6,24}|skvi:[a-z0-9]{6,24}|skv:[a-z0-9]{6,24}:[a-z0-9]{6,24}|skf:[a-z0-9]{6,24}:[\w-]{1,80})$/;
+    let skTitles = [], skFolders = [], skHooked = false; // [{id, title, where}] for Ctrl+K, filled whenever sketch.js reads or saves the list; forgotten on lock
+    const skOpen = async (raw, key) => JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(raw.iv) }, key, b64(raw.ct))));
+    window.__sketchStore = {
+        ready: () => !!palKey,
+        ok: (k) => SK_KEY.test(String(k)),
+        get: async (k) => {
+            if (!SK_KEY.test(String(k)) || !palKey) return { ok: false, data: null };
+            const raw = load(k, null);
+            if (!raw) return { ok: true, data: null };
+            if (!raw.iv || !raw.ct) return { ok: false, data: null };
+            try { return { ok: true, data: await skOpen(raw, palKey) }; } catch (e) { return { ok: false, data: null }; }
+        },
+        // fn gets the stored value (null when there is none) and returns the new one, or null to remove it; the answer is
+        // what was saved ({ok, data}); ok is false when it could not be (locked, another password, storage)
+        update: (k, fn) => {
+            if (!SK_KEY.test(String(k)) || !palKey) return Promise.resolve({ ok: false, data: null });
+            let gone = false;
+            return encUpdate(k, (cur) => { const n = fn(cur); gone = n == null; return n; }, (n) => n == null).then((r) => (r === null && !gone ? { ok: false, data: null } : { ok: true, data: r }));
+        },
+        set: (k, v) => window.__sketchStore.update(k, () => v),
+        remove: (k) => { if (SK_KEY.test(String(k))) safe(() => LS.removeItem(k)); },
+        // Writes with a key passed in: used just before the library locks, when the page's own key is about to go
+        writeWith: async (k, v, key) => {
+            if (!SK_KEY.test(String(k)) || !key) return false;
+            const raw = load(k, null);
+            if (raw && raw.iv && raw.ct) { try { await skOpen(raw, key); } catch (e) { return false; } } // never over a value under another password
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(v)));
+            save(k, { v: 1, iv: toB64(iv), ct: toB64(ct) });
+            return true;
+        },
+        keys: (pre) => (safe(() => LS.keys()) || []).filter((k) => k.startsWith(pre) && SK_KEY.test(k)),
+        size: (k) => { const r = safe(() => LS.getItem(k)); return r ? r.length : 0; },
+        watch: (fn) => (LS.watch ? LS.watch((k, remote) => { if (k && SK_KEY.test(k)) fn(k, remote); }) : () => {}),
+        onLock: (f) => { lockHooks.add(f); return () => lockHooks.delete(f); },
+        preLock: (f) => { preLock.add(f); return () => preLock.delete(f); },
+        titles: (l) => { if (!skHooked) { skHooked = true; lockHooks.add(() => { skTitles = []; skFolders = []; }); } if (Array.isArray(l) && palKey) skTitles = l.filter((x) => x && typeof x.id === "string").slice(0, 2000).map((x) => ({ id: x.id, title: String(x.title || "Untitled").slice(0, 120), where: String(x.where || "").slice(0, 120) })); return skTitles; },
+        folders: (l) => { if (Array.isArray(l) && palKey) skFolders = l.filter((x) => x && typeof x.id === "string").slice(0, 400).map((x) => ({ id: x.id, name: String(x.name || "Folder").slice(0, 80), color: String(x.color || ""), n: +x.n || 0 })); return skFolders; },
+        sync: () => (window.__sync ? window.__sync.state() : Promise.resolve(null)),
+        syncNow: () => (window.__sync && window.__sync.now ? window.__sync.now() : Promise.resolve(null)),
+    };
     // The calendar's weather (calendar.js, wxLoad): the last forecast and the place it is for, encrypted with the library
     // key and kept on this device only (wx: is not in DATA, so backup and sync never carry where you are)
     window.__wxStore = {
@@ -4018,8 +4154,14 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         rust: { name: "Rust", ext: "rs", unit: "    ", c: "//", start: "impl Solution {\n    pub fn solve() {\n        \n    }\n}\n" },
         javascript: { name: "JavaScript", ext: "js", unit: "  ", c: "//", start: "function solve() {\n  \n}\n" },
         typescript: { name: "TypeScript", ext: "ts", unit: "  ", c: "//", start: "function solve(): void {\n  \n}\n" },
+        c: { name: "C", ext: "c", unit: "    ", c: "//", start: "#include <stdio.h>\n\nint main(void) {\n    \n    return 0;\n}\n" },
+        cpp: { name: "C++", ext: "cpp", unit: "    ", c: "//", start: "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    \n    return 0;\n}\n" },
+        sql: { name: "SQL", ext: "sql", unit: "    ", c: "--", start: "SELECT 1;\n" },
     };
     const CE_KW = {
+        c: "int long short char float double void unsigned signed const static struct union enum typedef sizeof return if else for while do switch case break continue default goto NULL include define printf scanf malloc calloc realloc free strlen strcpy strcmp memcpy memset stdio stdlib string main",
+        cpp: "int long short char float double void bool auto const static struct class public private protected virtual override template typename namespace using std return if else for while do switch case break continue default new delete nullptr true false this vector map unordered_map set unordered_set pair string queue stack deque priority_queue sort begin end push_back pop_back size empty insert erase find count cout cin endl include main",
+        sql: "SELECT FROM WHERE AND OR NOT IN IS NULL LIKE BETWEEN ORDER BY GROUP HAVING LIMIT OFFSET AS JOIN INNER LEFT RIGHT FULL OUTER ON UNION ALL DISTINCT INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE PRIMARY KEY FOREIGN REFERENCES INDEX VIEW DROP ALTER ADD COUNT SUM AVG MIN MAX CASE WHEN THEN ELSE END WITH OVER PARTITION ROW_NUMBER RANK COALESCE EXISTS",
         python: "def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield pass break continue global nonlocal self len range enumerate zip sorted reversed min max sum abs list dict set tuple str int float bool heapq heappush heappop heapify collections defaultdict Counter deque bisect bisect_left bisect_right math inf append pop popleft appendleft extend items keys values get setdefault",
         java: "public private protected static final class interface extends implements return if else for while do switch case break continue new null true false int long double boolean char String void this super try catch finally throw throws List ArrayList LinkedList Map HashMap TreeMap Set HashSet TreeSet Deque ArrayDeque Queue PriorityQueue Stack Arrays Collections Integer Long Character Math length size add get put remove contains containsKey getOrDefault isEmpty peek poll offer push pop",
         go: "func package import return if else for range switch case break continue var const type struct interface map chan go defer nil true false int int64 float64 string bool byte rune len cap append make new copy delete panic sort strings strconv math",
@@ -4035,6 +4177,9 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
     const CE_TOK = (() => {
         const js = "async await break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new of return static super switch throw try typeof var void while with yield";
         const L = {
+            c: { kw: "auto break case const continue default do else enum extern for goto if inline register restrict return signed sizeof static struct switch typedef union unsigned volatile while", c: "NULL true false", t: "int long short char float double void bool size_t FILE", v: "", def: "struct enum union", cls: "struct enum union", com: "//", blk: 1, ch: 1, pre: 1 },
+            cpp: { kw: "alignas auto break case catch class const constexpr continue decltype default delete do else enum explicit export extern for friend goto if inline mutable namespace new noexcept operator private protected public register return signed sizeof static static_cast struct switch template this throw try typedef typename union unsigned using virtual volatile while override final", c: "nullptr true false NULL", t: "int long short char float double void bool size_t string vector map set pair auto", v: "this", def: "class struct enum namespace", cls: "class struct enum namespace new", com: "//", blk: 1, ch: 1, pre: 1 },
+            sql: { kw: "select from where and or not in is like between order by group having limit offset as join inner left right full outer cross on union all distinct insert into values update set delete create table primary key foreign references index view drop alter add column case when then else end with over partition exists asc desc default constraint unique check", c: "null true false", t: "int integer bigint smallint decimal numeric real float double varchar char text date time timestamp boolean", v: "", def: "", cls: "", com: "--", blk: 1, ci: 1 },
             python: { kw: "and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield", c: "True False None", t: "int float str bool list dict set tuple object bytes frozenset complex type", v: "self cls", def: "def class", cls: "class", com: "#", tri: 1, dec: 1 },
             java: { kw: "abstract assert break case catch class continue default do else enum extends final finally for if implements import instanceof interface native new package private protected public record return static super switch synchronized throw throws transient try var void volatile while yield", c: "true false null", t: "int long double float boolean char byte short", v: "this", def: "class interface enum record", cls: "class interface enum record new", com: "//", blk: 1, ch: 1, dec: 1 },
             go: { kw: "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var", c: "true false nil iota", t: "int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 complex64 complex128 string bool byte rune error any", v: "", def: "func", cls: "type struct", com: "//", blk: 1, raw: 1 },
@@ -4045,7 +4190,8 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         const out = {};
         for (const k of Object.keys(L)) {
             const l = L[k], parts = [];
-            parts.push(l.com === "#" ? "#[^\\n]*" : "\\/\\/[^\\n]*");
+            parts.push(l.com === "#" ? "#[^\\n]*" : l.com === "--" ? "--[^\\n]*" : "\\/\\/[^\\n]*");
+            if (l.pre) parts.push("(?:^|\\n)[ \\t]*#[ \\t]*\\w+"); // a C/C++ preprocessor line start (#include, #define)
             if (l.blk) parts.push("\\/\\*[\\s\\S]*?(?:\\*\\/|$)");
             if (l.tri) parts.push("[rRbBuUfF]{0,2}(?:\"\"\"[\\s\\S]*?(?:\"\"\"|$)|'''[\\s\\S]*?(?:'''|$))");
             parts.push((l.tri ? "[rRbBuUfF]{0,2}" : "") + "\"(?:[^\"\\\\\\n]|\\\\.)*\"?");
@@ -4056,7 +4202,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (l.dec) parts.push("@[A-Za-z_][\\w.]*");
             parts.push("[A-Za-z_$][\\w$]*" + (l.mac ? "(?:!(?=[(\\[{]))?" : ""));
             parts.push("[-+*/%=<>!&|^~?:]+|[()[\\]{}.,;]");
-            out[k] = { re: parts.join("|"), kw: ceSet(l.kw), c: ceSet(l.c), t: ceSet(l.t), v: ceSet(l.v), def: ceSet(l.def), cls: ceSet(l.cls), com: l.com };
+            out[k] = { re: parts.join("|"), kw: ceSet(l.kw), c: ceSet(l.c), t: ceSet(l.t), v: ceSet(l.v), def: ceSet(l.def), cls: ceSet(l.cls), com: l.com, ci: !!l.ci };
         }
         return out;
     })();
@@ -4072,12 +4218,13 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             at = m.index + s.length;
             const c0 = s[0];
             let cls = "";
-            if (s.startsWith(L.com) || (s.startsWith("/*") && L.com === "//")) cls = "m";
+            if (s.startsWith(L.com) || (s.startsWith("/*") && L.com !== "#")) cls = "m";
+            else if (/^\n?[ \t]*#[ \t]*\w/.test(s) && L.com === "//") cls = "d";
             else if (/^[rRbBuUfF]{0,2}["'`]/.test(s) && !/^[A-Za-z_$][\w$]*$/.test(s)) cls = "s";
             else if (/^\.?\d/.test(s)) cls = "n";
             else if (c0 === "@") cls = "d";
             else if (/^[A-Za-z_$]/.test(s)) {
-                const w = s.replace(/!$/, "");
+                const w = L.ci ? s.toLowerCase() : s.replace(/!$/, "");
                 callRe.lastIndex = at;
                 const call = callRe.test(code);
                 if (s.endsWith("!")) cls = "f"; // a Rust macro
@@ -4142,7 +4289,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         const d = doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
         const seen = new Set();
         const tabs = (Array.isArray(d.tabs) ? d.tabs : []).filter((t) => t && typeof t.id === "string" && /^[a-z0-9]{3,16}$/.test(t.id) && !seen.has(t.id) && seen.add(t.id)).slice(0, CE_MAX)
-            .map((t) => ({ id: t.id, lang: CE_LANGS[t.lang] ? t.lang : "python", name: String(t.name || "").replace(/\s+/g, " ").trim().slice(0, 40), code: String(t.code == null ? "" : t.code).slice(0, CE_CODE_MAX), t: +t.t || 0, tests: typeof t.tests === "string" && t.tests ? t.tests.slice(0, 20000) : undefined, ao: typeof t.ao === "boolean" ? t.ao : undefined, tries: ceTries(t.tries) }));
+            .map((t) => ({ id: t.id, lang: CE_LANGS[t.lang] ? t.lang : "python", name: String(t.name || "").replace(/\s+/g, " ").trim().slice(0, 40), code: String(t.code == null ? "" : t.code).slice(0, CE_CODE_MAX), t: +t.t || 0, tests: typeof t.tests === "string" && t.tests ? t.tests.slice(0, 20000) : undefined, ao: typeof t.ao === "boolean" ? t.ao : undefined, tries: ceTries(t.tries), src: typeof t.src === "string" && t.src ? t.src.slice(0, 3000) : undefined }));
         return { v: 1, act: tabs.some((t) => t.id === d.act) ? d.act : tabs[0] ? tabs[0].id : "", tabs };
     };
     // Code as it comes from a paste or handwriting: Windows line ends, no-break and zero-width spaces, curly quotes
@@ -4248,7 +4395,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (to <= from) { const e = lineEnd(n); if (from < e && code[from] !== " " && code[from] !== "\t") to = from + 1; else { to = Math.min(from, e); const s = lines[n - 1].replace(/\s+$/, ""); from = Math.max(starts[n - 1], starts[n - 1] + s.length - 1); to = Math.max(from + 1, starts[n - 1] + s.length); if (!s) { from = starts[n - 1]; to = from; } } }
             out.push({ from, to, line: n, msg, typing: typing === true ? 1 : +typing || 0 });
         };
-        const NAME = { python: "Python", javascript: "JavaScript", typescript: "TypeScript", java: "Java", go: "Go", rust: "Rust" }[lang] || "code";
+        const NAME = { python: "Python", javascript: "JavaScript", typescript: "TypeScript", java: "Java", go: "Go", rust: "Rust", c: "C", cpp: "C++", sql: "SQL" }[lang] || "code";
         const strict = lang === "python" || lang === "javascript" || lang === "typescript";
         const errs = (perr || []).slice().sort((a, b) => a[0] - b[0]);
         // brackets and strings
@@ -4342,13 +4489,18 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
     let cmLoading = null;
     const cmLoad = () => {
         if (window.CM && window.CM.EditorView) return Promise.resolve(window.CM);
-        return cmLoading || (cmLoading = new Promise((ok, no) => {
+        // The site's version on the address (like the runner's), so a new build never meets an old cached copy; a failed
+        // download is tried once more after a moment before the editor falls back to the Write box
+        const me = document.querySelector('script[src*="/components.js"]');
+        const v = me && me.src.indexOf("?") > 0 ? me.src.slice(me.src.indexOf("?")) : "";
+        const one = () => new Promise((ok, no) => {
             const s = document.createElement("script");
-            s.src = "/vendor/codemirror/cm.js";
-            s.onload = () => (window.CM ? ok(window.CM) : no(new Error("cm")));
-            s.onerror = () => { cmLoading = null; no(new Error("cm")); };
+            s.src = "/vendor/codemirror/cm.js" + v;
+            s.onload = () => (window.CM && window.CM.EditorView ? ok(window.CM) : no(new Error("cm")));
+            s.onerror = () => { s.remove(); no(new Error("cm")); };
             document.head.appendChild(s);
-        }));
+        });
+        return cmLoading || (cmLoading = one().catch(() => new Promise((w) => setTimeout(w, 1200)).then(one)).catch((e) => { cmLoading = null; throw e; }));
     };
     // The problem's own words for the assistant: the Question part if the page has one, else the start of the page
     const ceProblem = (main) => {
@@ -4385,6 +4537,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         next: { label: "Next line", inline: 1, ask: (x) => (x.blank ? `I am on line ${x.line}, which is still empty: it is where I will write my next line${x.prev ? ", after line " + x.prev : ", the first line of code"}${x.after ? " and before line " + x.after : ""}. Give a hint for only the line I should write here, on line ${x.line}.` : `I am on line ${x.line}. Give a hint for only the NEXT line I should write after line ${x.line}.`) + ` If one of my lines just above it is a wrong or half-written try at that same line, it should take that line's place. Reply in exactly this form, as plain text with no code fences and no other text:\nHINT: what the next line should do, in one or two sentences, without code.\nLINE: the single line of ${x.L} code itself, with the indentation it needs.\nREPLACES: the number of my line that this line should take the place of, only if that line is a wrong or half-written try at it; otherwise none.\nWHY: if it replaces a line, one short sentence on what was wrong with mine; otherwise none.` },
         line: { label: "Explain line", inline: 1, ask: (x) => `Explain what line ${x.line} does (\`${x.lineText.trim().slice(0, 200)}\`) in one or two sentences, and say in one more sentence if it looks wrong or has an edge case problem, as a hint.` },
         walk: { label: "Explain my code", ask: (x) => `Walk through my code line by line, briefly: one short sentence per meaningful line or small block, written as "Line N: ...". Then trace the first example from the problem through it in two or three sentences, saying what it returns. Point out any line that looks wrong as a hint, without rewriting the code.` },
+        dry: { label: "Dry run", ask: (x) => `Act as the ${x.L} compiler and runtime and dry run my code exactly as written${x.input ? ", with the input given above" : x.pad ? ", with no input (or, if it needs input, a small sample input you choose and state first)" : ", with the problem's first example as the input"}. Trace it step by step before you answer. Reply in this order: 1) **Compiles:** yes, or each compile or syntax error as the real ${x.L} tool would report it, with its line number. 2) **Output:** exactly what it prints or returns, in one fenced block (write "(nothing printed)" if nothing). If it would crash, say where and with which error, as the real runtime would. 3) **Where it can go wrong:** up to four short points naming the line: runtime errors, wrong results on edge-case inputs (empty, one item, negatives, very large), undefined behaviour or off by one. Say plainly that this is a prediction. If the output depends on something you can't know (random numbers, the time, files, a database you can't see), say so in one sentence.` },
         cx: { label: "Complexity", ask: (x) => `Give the time and space complexity of the code in the editor (not of the best solution), each as Big O with a one sentence reason that points at the lines responsible. Then say in one sentence whether a better complexity is possible, as a hint, without code.` },
         review: { label: "Check my code", ask: (x) => `Check my code for bugs and missed edge cases (empty input, one element, duplicates, negatives, overflow, off by one). First trace the problem's examples through it. List only real problems, up to four, as hints that name the line, without writing the fix. If it is correct, say so plainly, and suggest one tricky test case to try by hand.` },
         answer: { label: "Show solution", ask: (x) => `Give a clean, correct ${x.L} solution with short comments, then its time and space complexity. Keep my approach if it can work. Before you answer, check the solution against every example in the problem; then in one sentence say what it returns for the first example.` },
@@ -4421,13 +4574,14 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
     // {v, ch: {tab: [{id, ts, r: "q"|"a", t, by, sub, x, lang} | {id, ts, del}]}, pins: [{id, ts, t, c, k, o, af} | {id, ts, del}]}.
     // Lists of records with ids, so sync joins two devices' messages instead of keeping one side. A removed one is kept as
     // {id, ts, del} so another device's copy does not bring it back.
-    const CHAT_TABS = ["approach", "next", "line", "walk", "cx", "review", "answer", "ask"];
+    const CHAT_TABS = ["approach", "next", "line", "walk", "dry", "cx", "review", "answer", "ask"];
     const PIN_TEXT_MAX = 12000, PIN_NAMES = ["Yellow", "Green", "Blue", "Pink", "Purple"];
     const CHAT_EMPTY = {
         approach: "The approach as a hint: the pattern and the key idea, not the code.",
         next: "A hint for the line after the one your cursor is on. The line itself stays hidden until you ask for it.",
         line: "What the line your cursor is on does, and whether it has a problem.",
         walk: "Your code explained line by line, with the first example traced through it.",
+        dry: "The AI runs your code in its head: what it prints for an input you give (type it in the box first), compile errors, and where it can go wrong. A prediction, not a real run.",
         cx: "The time and space complexity of your code, and whether it can be better.",
         review: "Bugs and missed edge cases in your code, as hints.",
         answer: "A full, correct solution. Trying a hint first usually sticks better.",
@@ -4435,8 +4589,8 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
     };
     const chatKeyOf = (b, s2) => "ncchat:" + b + ":" + s2;
     // Notes on the problem page are grouped by the chat they came from ("code" is your own code, added from the editor)
-    const PIN_GROUPS = ["approach", "next", "line", "walk", "cx", "review", "answer", "ask", "code"];
-    const pinGroupName = (k) => ({ approach: "Approach", next: "Next line", line: "Explain line", walk: "Explain my code", cx: "Complexity", review: "Check my code", answer: "Solution", ask: "Questions", code: "My code" })[k] || "AI help";
+    const PIN_GROUPS = ["approach", "next", "line", "walk", "dry", "cx", "review", "answer", "ask", "code"];
+    const pinGroupName = (k) => ({ approach: "Approach", next: "Next line", line: "Explain line", walk: "Explain my code", dry: "Dry run", cx: "Complexity", review: "Check my code", answer: "Solution", ask: "Questions", code: "My code" })[k] || "AI help";
     const CHAT_ID = /^[a-z0-9]{4,20}$/;
     const chatMsg = (m) => {
         if (!m || typeof m !== "object" || typeof m.id !== "string" || !CHAT_ID.test(m.id)) return null;
@@ -4528,8 +4682,12 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
 
     window.__code = { open: () => false, close: () => {}, langs: CE_LANGS, clean: ceClean, norm: ceNorm, parseNext: ceParseNext };
     let ceNow = null; // the open editor, if any
-    window.__ncCode = (main, book, c) => {
-        if (!ncPractice(book) || !main || !c || !okSlug(c.slug)) return;
+    // A code block's or an answer's fence name to an editor language (py -> python, c++ -> cpp, ...)
+    const CE_FENCE = { py: "python", python: "python", python3: "python", java: "java", go: "go", golang: "go", rust: "rust", rs: "rust", js: "javascript", javascript: "javascript", jsx: "javascript", node: "javascript", mjs: "javascript", ts: "typescript", typescript: "typescript", tsx: "typescript", c: "c", h: "c", cpp: "cpp", "c++": "cpp", cc: "cpp", cxx: "cpp", hpp: "cpp", sql: "sql", mysql: "sql", postgres: "sql", postgresql: "sql", sqlite: "sql", plsql: "sql", tsql: "sql" };
+    window.__ncCode = (main, book, c, opt) => {
+        // opt.pad: the Code pad, one per page of notes (book "pad-<book>", slug the chapter): no question, no problem links
+        const PAD = !!(opt && opt.pad);
+        if (!(PAD || ncPractice(book)) || !main || !c || !okSlug(c.slug)) return;
         const key = ceKey(book, c.slug);
         const root = document.documentElement;
         let st = null, view = null, CM = null, states = new Map(), comp = null, wrapComp = null, unitComp = null, fsComp = null, attrComp = null, runComp = null;
@@ -4538,17 +4696,17 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         // The problem on LeetCode and NeetCode: a link the page itself gives wins; LeetCode falls back to its usual address,
         // NeetCode shows only when the page links to it (its problem names differ from LeetCode's)
         const pageLink = (host) => { for (const l of main.querySelectorAll("a[href]")) { try { const u = new URL(l.href); if (u.protocol === "https:" && (u.hostname === host || u.hostname.endsWith("." + host)) && /\/(problems|solutions)\/[\w-]+/.test(u.pathname)) return u.origin + u.pathname; } catch (e) { /* not a link */ } } return ""; };
-        const lcLink = pageLink("leetcode.com") || (book === QB_BOOK ? "" : lcUrl(c.slug)); // a bank question's id is no LeetCode name
+        const lcLink = PAD ? "" : pageLink("leetcode.com") || (book === QB_BOOK ? "" : lcUrl(c.slug)); // a bank question's id is no LeetCode name
         // NeetCode: the page's own link when it has one, otherwise NeetCode's write-up for the same LeetCode problem
-        const lcSlug = (lcLink.match(/\/problems\/([\w-]+)/) || [])[1], ncLink = pageLink("neetcode.io") || (lcSlug ? "https://neetcode.io/solutions/" + lcSlug + "/" : "");
+        const lcSlug = (lcLink.match(/\/problems\/([\w-]+)/) || [])[1], ncLink = PAD ? "" : pageLink("neetcode.io") || (lcSlug ? "https://neetcode.io/solutions/" + lcSlug + "/" : "");
         const extLinks = `<span class="ce-ext">${ncLink ? `<a class="ce-ib ce-ext__a" href="${esc(ncLink)}" target="_blank" rel="noopener noreferrer" aria-label="Open on NeetCode (new tab)" title="Open on NeetCode"><span class="ce-ext__b ce-ext__b--nc" aria-hidden="true">NC</span></a>` : ""}${lcLink ? `<a class="ce-ib ce-ext__a" href="${esc(lcLink)}" target="_blank" rel="noopener noreferrer" aria-label="Open on LeetCode (new tab)" title="Open on LeetCode"><span class="ce-ext__b ce-ext__b--lc" aria-hidden="true">LC</span></a>` : ""}</span>`;
         // Symbol keys: characters every language uses, one tap each, in one row that scrolls sideways
         const CE_SYMS = [["(", "Open bracket"], [")", "Close bracket"], ["[", "Open square bracket"], ["]", "Close square bracket"], ["{", "Open brace"], ["}", "Close brace"], [":", "Colon"], [";", "Semicolon"], [",", "Comma"], [".", "Dot"], ["=", "Equals"], ["\"", "Double quote"], ["'", "Single quote"], ["<", "Less than"], [">", "Greater than"], ["+", "Plus"], ["-", "Minus"], ["*", "Star"], ["/", "Slash"], ["%", "Percent"], ["_", "Underscore"], ["!", "Exclamation mark"], ["&", "Ampersand"], ["|", "Bar"], ["#", "Hash"], ["?", "Question mark"], ["@", "At sign"], ["\\", "Backslash"], ["`", "Backtick"], ["~", "Tilde"], ["^", "Caret"], ["$", "Dollar"]];
         const symsOn = () => safe(() => localStorage.getItem("ce-syms")) !== "0";
         const panel = document.createElement("section");
-        panel.className = "ce";
+        panel.className = PAD ? "ce ce--pad" : "ce";
         panel.hidden = true;
-        panel.setAttribute("aria-label", "Code editor");
+        panel.setAttribute("aria-label", PAD ? "Code pad" : "Code editor");
         panel.innerHTML = `<div class="ce-grip" role="separator" aria-orientation="vertical" aria-label="Resize the editor" tabindex="0"></div>
 <div class="ce-head"><div class="ce-views" role="tablist" aria-label="View"><button type="button" role="tab" data-view="problem">Question</button><button type="button" role="tab" data-view="code" aria-selected="true">Code</button><button type="button" role="tab" data-view="ai">AI help</button></div><span class="ce-title">${esc(clip(String(c.title || ""), 60))}</span>${extLinks}<button type="button" class="ce-swap" data-a="swap" aria-pressed="false" title="Swap the places of the question and the AI help"><svg class="ce-swap__i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h10M10 2.5 12.5 5 10 7.5M13.5 11h-10M6 8.5 3.5 11 6 13.5"/></svg><span class="ce-swap__t">Swap</span></button><button type="button" class="ce-ib ce-x" data-a="close" aria-label="Close the editor" title="Close (Esc)">&times;</button></div>
 <div class="ce-code"><div class="ce-tabsbar"><div class="ce-tabs" role="tablist" aria-label="Solutions"></div><button type="button" class="ce-ib ce-add" data-a="add" aria-label="New solution" title="New solution">+</button><span class="ce-runb" role="group" aria-label="Run"><button type="button" class="ce-tb ce-exec" data-a="exec" title="Run the tests on this device (Ctrl+Enter)"><svg class="ce-exec__i" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor"/></svg><span class="ce-exec__t">Run</span></button><button type="button" class="ce-tb ce-testsb" data-a="tests" aria-pressed="false" title="Tests, output and step through">Tests</button></span></div>
@@ -4570,6 +4728,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
 <div class="ce-qbox" aria-label="The question"><div class="ce-qhead"><span class="ce-aihead__t ce-qhead__t">${esc(clip(String(c.title || "Question"), 80))}</span><button type="button" class="ce-dx" data-a="dclose" aria-label="Back to the code" title="Back to the code"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg></button></div><div class="ce-qbox__b prose"></div></div>
 <div class="ce-scrim" data-a="dclose" aria-hidden="true"></div>`;
         const $ = (s) => panel.querySelector(s);
+        if (PAD) { const pc = $("[data-a=pincode]"); if (pc) pc.textContent = "Add code to my notes"; $(".ce-ask textarea").placeholder = "Ask about your code, or type the input for a dry run"; }
         // The status bar: where the cursor is, then the save state or a short message ("Ln 3, Col 2 · Saved")
         let stMsg = "";
         let indMsg = "", indT = 0; // the indentation warning on the status line (indCheck)
@@ -4688,6 +4847,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             $(".ce-scrim").hidden = !side;
         };
         const setView = (v) => {
+            if (PAD && v === "problem") v = "code";
             const was = mode;
             mode = v;
             panel.dataset.view = v;
@@ -4776,9 +4936,9 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             $(".ce-lang").value = cur() ? cur().lang : "python";
             { const u = cur() ? CE_LANGS[cur().lang].unit : "    "; panel.style.setProperty("--ce-iu", (u === "\t" ? 4 : u.length) + "ch"); }
             $(".ce-add").disabled = st.tabs.length >= CE_MAX;
-            { const rb = $(".ce-runb"); if (rb) rb.hidden = !(cur() && RUNNABLE[cur().lang]); }
+            { const rb = $(".ce-runb"); if (rb) { const ok = !!(cur() && RUNNABLE[cur().lang]); rb.hidden = !cur(); rb.classList.toggle("ce-runb--ai", !ok); const ex = rb.querySelector(".ce-exec"); if (ex) ex.title = ok ? "Run the tests on this device (Ctrl+Enter)" : "AI dry run: predicted output and where it can go wrong (Ctrl+Enter)"; } }
         };
-        const extsFor = (lang) => [CM.lang[lang](), CM.EditorState.languageData.of(() => [{ autocomplete: CE_KW[lang].split(" ").map((w) => ({ label: w, type: "keyword" })) }])];
+        const extsFor = (lang) => [CM.lang[lang] ? CM.lang[lang]() : [], CM.EditorState.languageData.of(() => [{ autocomplete: CE_KW[lang].split(" ").map((w) => ({ label: w, type: "keyword" })) }])];
         const fs = () => Math.min(24, Math.max(11, +safe(() => localStorage.getItem("ce-fs")) || (innerWidth < 600 ? 14 : 15)));
         const wrapOn = () => { const v = safe(() => localStorage.getItem("ce-wrap")); return v ? v === "1" : innerWidth < 600; };
         const theme = (n) => CM.EditorView.theme({ "&": { fontSize: n + "px" } });
@@ -4932,11 +5092,20 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             }
             return crLoad;
         };
+        // Languages the browser can't run (Java, Go, Rust, C, C++, SQL): Run asks the AI for a dry run, with what is typed
+        // in the AI box as the program's input
+        const aiRun = () => {
+            if (!wide()) setView("ai"); else if (!aiOpen && !swapped) setAi(true, true);
+            setTab("dry");
+            const nb = askBox.value.trim();
+            if (nb) { askBox.value = ""; grow(); }
+            runTab("dry", nb);
+        };
         const crRun = () => {
             const t = cur();
             if (!t) return;
             if (cr && cr.busy) { cr.stop(); return; }
-            if (!RUNNABLE[t.lang]) { if (window.__toast) window.__toast(CE_LANGS[t.lang].name + " can't run in the browser. Run works for Python, JavaScript and TypeScript."); return; }
+            if (!RUNNABLE[t.lang]) { aiRun(); return; }
             crGet().then((r) => r.run(), () => {});
         };
         const makeState = (t) => {
@@ -5455,7 +5624,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             wFlush();
             const t = cur(), L = CE_LANGS[t.lang].name, code = t.code, rows = code.split("\n");
             const ln = writeMode || !view ? wCaret() : view.state.doc.lineAt(view.state.selection.main.head);
-            const x = { L, line: ln.number, lineText: ln.text, blank: !ln.text.trim(), prev: 0, after: 0 };
+            const x = { L, line: ln.number, lineText: ln.text, blank: !ln.text.trim(), prev: 0, after: 0, input: !!(o && o.input), pad: !!PAD };
             if (x.blank) { for (let n = ln.number - 1; n >= 1; n--) if ((rows[n - 1] || "").trim()) { x.prev = n; break; } for (let n = ln.number + 1; n <= rows.length; n++) if (rows[n - 1].trim()) { x.after = n; break; } }
             // Long code: the lines around the cursor, with their real numbers, and a word that the rest was left out
             let shown = code.trim() ? ceLines(code) : "(empty so far)";
@@ -5470,8 +5639,9 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 shown = ceLines(code, a, b) + "\n(My code is long: these are lines " + (a + 1) + " to " + b + " of " + rows.length + ", around my cursor. The rest was left out.)";
                 if (!longSaid) { longSaid = true; if (window.__toast) window.__toast("Your code is long, so the AI gets lines " + (a + 1) + " to " + b + ", around your cursor."); }
             }
-            const prob = ceProblem(main), short = cePasted(main) ? "" : ceShort(prob, lcSlug, (typeof task === "object" && task.inline) || (o && o.follow));
             const ask = typeof task === "string" ? task : task.ask(x);
+            if (PAD) return { x, prompt: `You are a coding tutor helping me practise code from my study notes ("${String(c.title || "").slice(0, 120)}") in ${L}. Teach me; give hints before answers unless I ask for the answer. The code may be a fragment from the notes rather than a full program: if it can't run on its own, say what it needs in one sentence.\n\nWhere this code comes from in my notes:\n"""\n${t.src ? t.src.slice(0, 3000) : "(I wrote or pasted it myself)"}\n"""\n\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${shown}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L).replace(/the problem's examples and constraints/g, "small example inputs")}\n${CE_STYLE}` };
+            const prob = ceProblem(main), short = cePasted(main) ? "" : ceShort(prob, lcSlug, (typeof task === "object" && task.inline) || (o && o.follow));
             return { x, prompt: `You are a coding tutor helping me practise "${String(c.title || "").slice(0, 120)}" in ${L}. Teach me; give hints before answers unless I ask for the answer.\n\nProblem:\n"""\n${prob}\n"""\n${short}\nMy ${L} code now (line numbers added, not part of the code):\n"""\n${shown}\n"""\n${extra || ""}\nTask: ${ask}\n${CE_RULES(L)}\n${CE_STYLE}` };
         };
         let longSaid = false;
@@ -5482,6 +5652,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         // tab's earlier messages along. Pins are answers (or parts of one) added to the problem page in a coloured box.
         const chatK = chatKeyOf(book, c.slug);
         let chat = chatClean(null), chatTab = CHAT_TABS.includes(safe(() => localStorage.getItem("ce-chat-tab"))) ? localStorage.getItem("ce-chat-tab") : "approach", chatBad = false;
+        if (PAD && (chatTab === "approach" || chatTab === "answer")) chatTab = "dry";
         const lives = {}; // tab -> { ctl, q, text, by, wait } while an answer streams in
         const chatLoad = async () => { if (!palKey) return; try { chat = chatClean(await encRead(chatK)); chatBad = false; } catch (e) { chat = chatClean(null); chatBad = true; } drawChat(); drawPins(); };
         const chatSave = (fn) => {
@@ -5491,7 +5662,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         const chatAdd = (k, msgs) => chatSave((x) => { (x.ch[k] = x.ch[k] || []).push(...msgs); });
         const mid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         const tLabel = (k) => (k === "ask" ? "Ask" : CE_TASKS[k].label);
-        const runLabel = (k) => ({ approach: "Get the approach", next: "Hint for the next line", line: "Explain the line I'm on", walk: "Explain my code", cx: "Work out the complexity", review: "Check my code", answer: "Show the full solution" })[k] || "";
+        const runLabel = (k) => ({ approach: "Get the approach", next: "Hint for the next line", line: "Explain the line I'm on", walk: "Explain my code", dry: "Dry run my code", cx: "Work out the complexity", review: "Check my code", answer: "Show the full solution" })[k] || "";
         const ago = (ts) => { const d = new Date(ts), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" }); };
         // One message as elements: a question bubble, or an answer with Copy and Add to question
         const msgEl = (m, k) => {
@@ -5500,10 +5671,10 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             e.className = "ce-msg";
             e.dataset.id = m.id || ""; e.dataset.k = k;
             const again = m.id && k !== "next" && k !== "line" ? `<button type="button" data-m="retry" title="Ask this again with the code as it is now. The other messages stay">Retry</button>` : "";
-            e.innerHTML = `<p class="ce-msg__h"></p><div class="ce-msg__b"></div><div class="ce-msg__row"><button type="button" data-m="copy">Copy</button><button type="button" data-m="pin">Add to question</button>${again}</div>`;
+            e.innerHTML = `<p class="ce-msg__h"></p><div class="ce-msg__b"></div><div class="ce-msg__row"><button type="button" data-m="copy">Copy</button><button type="button" data-m="pin">${PAD ? "Add to notes" : "Add to question"}</button>${again}</div>`;
             e.querySelector(".ce-msg__h").textContent = [m.sub, m.by, m.ts ? ago(m.ts) : ""].filter(Boolean).join(" · ");
             codeCopyBtns(mdRender(e.querySelector(".ce-msg__b"), m.t));
-            e.querySelectorAll(".ce-msg__b .md-code").forEach((w) => { const pb = document.createElement("button"); pb.type = "button"; pb.className = "md-code__put"; pb.dataset.m = "put"; pb.textContent = "Put in code"; pb.title = "Put this code into your editor at the right place, with a preview first"; w.appendChild(pb); });
+            if (k !== "dry") e.querySelectorAll(".ce-msg__b .md-code").forEach((w) => { const pb = document.createElement("button"); pb.type = "button"; pb.className = "md-code__put"; pb.dataset.m = "put"; pb.textContent = "Put in code"; pb.title = "Put this code into your editor at the right place, with a preview first"; w.appendChild(pb); });
             e.dataset.text = m.t;
             if (m.x) { // the next line itself stays hidden until asked for
                 const sb = document.createElement("button"); sb.type = "button"; sb.dataset.m = "line"; sb.textContent = "Show the line";
@@ -5562,7 +5733,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (atEnd) log.scrollTop = log.scrollHeight;
         };
         const setTab = (k, auto) => {
-            if (!CHAT_TABS.includes(k)) return;
+            if (!CHAT_TABS.includes(k) || (PAD && (k === "approach" || k === "answer"))) return;
             chatTab = k; safe(() => localStorage.setItem("ce-chat-tab", k));
             drawn = "";
             drawChat();
@@ -5611,8 +5782,8 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
                 prompt = ctx(t, (extra || "") + (h ? `Our conversation so far in "${tLabel(k)}" (my code may have changed since; the code above is my code now):\n"""\n${h}\n"""\n` : ""), { follow: !!h }).prompt;
                 qText = q; sub = h ? "Follow-up" : tLabel(k);
             } else {
-                const r = ctx(CE_TASKS[k], (extra || "") + (note ? `What I want you to keep in mind:\n"""\n${note.slice(0, 1200)}\n"""\n` : ""));
-                prompt = r.prompt; qText = runLabel(k) + (note ? "\n" + note : ""); sub = tLabel(k) + " · code as of " + ago(Date.now());
+                const r = ctx(CE_TASKS[k], (extra || "") + (note ? (k === "dry" ? `The input to give my program (its stdin, or the arguments or values to call it with):\n"""\n${note.slice(0, 4000)}\n"""\n` : `What I want you to keep in mind:\n"""\n${note.slice(0, 1200)}\n"""\n`) : ""), { input: k === "dry" && !!note });
+                prompt = r.prompt; qText = runLabel(k) + (note ? "\n" + (k === "dry" ? "Input: " : "") + note : ""); sub = tLabel(k) + " · code as of " + ago(Date.now());
             }
             const lv = lives[k] = { ctl, q: o.redo ? "" : qText, text: "", by: "", sub, wait: "Thinking...", redo: o.redo || null };
             if (mode === "code" && !wide()) setView("ai");
@@ -5642,7 +5813,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             const a = l[i], qm = i > 0 && l[i - 1].r === "q" ? l[i - 1] : null;
             const redo = { aId, ts: a.ts, qTs: qm ? qm.ts : a.ts };
             const task = k !== "ask" && (!qm || qm.t.split("\n")[0] === runLabel(k));
-            if (task) return askChat(k, "", "", { note: qm ? qm.t.split("\n").slice(1).join("\n") : "", redo });
+            if (task) return askChat(k, "", "", { note: qm ? qm.t.split("\n").slice(1).join("\n").replace(k === "dry" ? /^Input: / : /^$/, "") : "", redo });
             if (qm) return askChat(k, qm.t, "", { redo });
         };
         const runTab = (k, note) => {
@@ -5705,7 +5876,6 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         // The AI is asked where the code belongs in the code as it is now, and which of my lines it corrects. A preview
         // shows the lines that go and the lines that come; Apply makes it one undo step. A next-line hint goes straight
         // under its line (or over a half-written or wrong version of it), with Undo beside it.
-        const CE_FENCE = { py: "python", python: "python", python3: "python", java: "java", go: "go", golang: "go", rust: "rust", rs: "rust", js: "javascript", javascript: "javascript", jsx: "javascript", node: "javascript", mjs: "javascript", ts: "typescript", typescript: "typescript", tsx: "typescript" };
         const CE_BIG = 12000; // longer code: the AI sees the lines around the spot, not all of it
         let placeCtl = null, placeCur = null, placeLast = null, placeT = 0;
         const codeNow = () => { const t = cur(); if (!t) return ""; if (writeMode || !view) { clearTimeout(taT); taSync(); } return t.code; };
@@ -6009,6 +6179,8 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         pinsBox.hidden = true;
         // Below the question (after its examples and constraints), before the page's own next section
         const pinSpot = () => {
+            // The pad's notes go at the end of the page's text, under their own title
+            if (PAD) { const pr = main.querySelector(".prose") || main; pinsBox.classList.add("ce-pins--pad"); if (pinsBox.parentElement !== pr || pinsBox.nextElementSibling) pr.appendChild(pinsBox); return; }
             const q = [...main.querySelectorAll("h2, h3")].find((h) => /^(question|problem|description|statement)\b/i.test(h.textContent.trim()));
             if (!q) { const bar = main.querySelector(".nc-pbar"); if (bar) bar.after(pinsBox); else main.prepend(pinsBox); return; }
             const lvl = +q.tagName[1];
@@ -6107,7 +6279,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             const k = msg.dataset.k, text = msg.dataset.text || "";
             if (!text) return;
             const sel = window.getSelection && window.getSelection(), body = msg.querySelector(".ce-msg__b");
-            const selText = sel && !sel.isCollapsed && body.contains(sel.anchorNode) && body.contains(sel.focusNode) ? sel.toString().trim() : "";
+            const selText = sel && !sel.isCollapsed && body.contains(sel.anchorNode) && body.contains(sel.focusNode) ? (window.__math ? window.__math.selText(sel) : sel.toString()).trim() : "";
             log.querySelectorAll(".ce-msg.is-picking").forEach((m) => pickClose(m));
             msg.classList.add("is-picking");
             body.textContent = "";
@@ -6223,7 +6395,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (!panel.isConnected) document.body.append(panel, fab);
             panel.hidden = false;
             root.classList.add("ce-on");
-            safe(() => localStorage.setItem("ce-open", "1"));
+            if (!PAD) safe(() => localStorage.setItem("ce-open", "1"));
             const w = +vGet("w");
             if (w) root.style.setProperty("--ce-w", Math.min(Math.max(w, 380), Math.round(innerWidth * 0.72)) + "px"); else root.style.removeProperty("--ce-w");
             const ah = +vGet("ah");
@@ -6347,7 +6519,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             closed = true; if (ceNow === api) ceNow = null;
             panel.hidden = true; fab.hidden = true;
             root.classList.remove("ce-on", "ce-dock", "ce-stack", "ce-side", "ce-drawer", "ce-full", "ce-peek", "ce-swapped", "ce-float-off", "ce-kb");
-            if (!keepPref) safe(() => localStorage.removeItem("ce-open"));
+            if (!keepPref && !PAD) safe(() => localStorage.removeItem("ce-open"));
             if (unwatch) { unwatch(); unwatch = null; }
             window.dispatchEvent(new Event("resize"));
             const b = main.querySelector(".ce-open");
@@ -6365,8 +6537,34 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
             if (window.__coderun) window.__coderun.release();
             panel.remove(); fab.remove();
         };
-        const api = { open, close, wipe, panel, get state() { return st; }, get view() { return view; }, setWrite, keyPress, askLine, askPanel, persist, switchTo, changeLang };
-        window.__code.open = (f) => open(f); window.__code.close = () => close(); window.__code.now = () => api;
+        // Code from the page (Try it on a code block, a selection): shown in a tab of its own, or in the empty one.
+        // The same code already in a tab just shows that tab.
+        const put = async (code, lang, src) => {
+            await open(true);
+            if (!st || closed || !cur()) return false;
+            wFlush();
+            code = ceNorm(String(code || "")).replace(/\s+$/, "") + "\n";
+            if (!code.trim()) return false;
+            if (!CE_LANGS[lang]) lang = cur().lang;
+            const same = st.tabs.find((x) => x.code.trim() === code.trim());
+            if (same) { switchTo(same.id); if (src && !same.src) { same.src = src; touch(same); } return true; }
+            const t0 = cur();
+            if (isStarter(t0)) {
+                changeLang(lang);
+                if (view && !writeMode) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: code }, selection: { anchor: 0 }, userEvent: "input.paste", scrollIntoView: true });
+                else { t0.code = code; states.delete(t0.id); showTab(); }
+                if (src) t0.src = src;
+                touch(t0);
+            } else {
+                const t = addTab(lang, code);
+                if (!t) return false;
+                if (src) { t.src = src; touch(t); }
+            }
+            if (mode !== "code" && !wide()) setView("code");
+            return true;
+        };
+        const api = { open, close, wipe, panel, put, pad: PAD, get closed() { return closed; }, get state() { return st; }, get view() { return view; }, setWrite, keyPress, askLine, askPanel, persist, switchTo, changeLang };
+        if (!PAD) { window.__code.open = (f) => open(f); window.__code.close = () => close(); window.__code.now = () => api; }
         lockHooks.add(wipe);
         preLock.add((k) => { wFlush(); keepState(); flushWith(k).catch(() => {}); });
         // ── Events ──
@@ -6654,7 +6852,7 @@ ${opt.practice ? "" : `<div class="nc-pbar__rate" role="group" aria-label="How d
         // The saved chats and the notes on the page load with the page, open editor or not; another device's or tab's changes come in too
         const chatWatch = LS.watch ? LS.watch((k) => { if (k === chatK && !Object.keys(lives).length) chatLoad(); }) : null;
         lockHooks.add(() => { if (chatWatch) chatWatch(); });
-        const start = () => { chatLoad(); const once = safe(() => sessionStorage.getItem("ce-once")) === "1"; if (once) safe(() => sessionStorage.removeItem("ce-once")); if (once || safe(() => localStorage.getItem("ce-open")) === "1") open(false); };
+        const start = () => { chatLoad(); if (PAD) return; const once = safe(() => sessionStorage.getItem("ce-once")) === "1"; if (once) safe(() => sessionStorage.removeItem("ce-once")); if (once || safe(() => localStorage.getItem("ce-open")) === "1") open(false); };
         if (document.prerendering) document.addEventListener("prerenderingchange", start, { once: true }); else start();
         return api;
     };
@@ -6747,6 +6945,66 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
     window.__scratchList = async () => scrClean(await encSafe(SCR));
     const scrUpdate = (fn) => encUpdate(SCR, (cur) => { const l = scrClean(cur); const r = fn(l); return scrClean(r || l); }, (l) => !l.length);
     window.__scratchNew = async (title) => { const id = "s" + inkId(); const r = await scrUpdate((l) => { l.unshift({ id, title: String(title || "").trim() || "Untitled", t: Date.now(), hgt: 6, bg: "dots" }); return l; }); return r ? id : ""; };
+    // ── Code pad: the code editor from any locked page, one per page of notes ──
+    // ncode:pad-<book>:<chapter> holds its tabs (ncchat: its AI chats), encrypted and synced like a problem's. On a
+    // problem page the problem's own editor is used instead. Ways in: the </> button in the header, Ctrl+`, Ctrl+K
+    // "Code pad", #codepad, Try it on a code block, and Code pad on a selection inside a code block.
+    const codePad = (() => {
+        let api = null;
+        const clean = (x, d) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 70) || d;
+        const where = () => { const p = location.pathname.replace(/^\/locked\/?/, "").split("/").filter(Boolean); return { book: "pad-" + clean(p[0], "library"), slug: clean(p[1], "home") }; };
+        const title = () => { const h = document.querySelector("main h1, .prose h1"); return clip((h ? h.textContent : document.title || "My notes").replace(/\s+/g, " ").trim(), 70); };
+        const problem = () => { const a = window.__code && window.__code.now ? safe(() => window.__code.now()) : null; return a && !a.pad && a.panel ? a : null; };
+        const get = () => {
+            const pr = problem();
+            if (pr) return pr;
+            if (api) return api;
+            if (!palKey) { if (window.__toast) window.__toast("Unlock first to use the Code pad."); return null; }
+            const w = where(), main = document.querySelector("main") || document.body;
+            api = window.__ncCode(main, w.book, { slug: w.slug, title: "Code pad · " + title() }, { pad: true }) || null;
+            return api;
+        };
+        let hooked = false; // lockHooks is made later in this file, so it is joined at the first unlock
+        const langOf = (pre) => {
+            const code = pre && pre.querySelector("code"), cls = ((code && code.className) || "") + " " + ((pre && pre.className) || "");
+            const m2 = cls.match(/(?:^|\s)language-([\w+#-]+)/) || [], dl = (pre && (pre.dataset.lang || (code && code.dataset.lang))) || "";
+            return CE_FENCE[String(m2[1] || dl).toLowerCase()] || "";
+        };
+        // Where the code comes from: the page, its section heading and the words just above the block
+        const srcOf = (pre) => {
+            if (!pre) return "Page: " + title();
+            let h = null, para = "";
+            for (let n = pre.previousElementSibling, k = 0; n && k < 6; n = n.previousElementSibling, k++) {
+                if (/^H[1-6]$/.test(n.tagName)) { h = n; break; }
+                if (!para && /^(P|UL|OL|BLOCKQUOTE)$/.test(n.tagName)) para = n.textContent;
+            }
+            if (!h) { const all = [...document.querySelectorAll("main h2, main h3")].filter((x) => x.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING); h = all[all.length - 1] || null; }
+            return ["Page: " + title(), h ? "Section: " + h.textContent.replace(/\s+/g, " ").trim() : "", para ? "Just above the code: " + clip(para.replace(/\s+/g, " ").trim(), 1200) : ""].filter(Boolean).join("\n");
+        };
+        const send = (code, pre, lang) => { const a = get(); if (!a) return; a.put(code, lang || langOf(pre), srcOf(pre)); };
+        const toggle = () => { const a = get(); if (!a) return; if (a.closed) a.open(true); else a.close(); };
+        // The </> button in the site header, after Library home, while unlocked
+        let btn = null;
+        const drawBtn = () => {
+            if (!hooked && palKey) { hooked = true; lockHooks.add(() => { api = null; drawBtn(); }); }
+            if (!palKey) { if (btn) btn.remove(); btn = null; return; }
+            setTimeout(() => { if (!palKey || api || problem()) return; const w = where(); if (safe(() => LS.keys().includes("ncchat:" + w.book + ":" + w.slug))) get(); }, 1200);
+            if (btn && btn.isConnected) return;
+            const home = document.querySelector(".site-nav .home-btn");
+            if (!home) return;
+            btn = document.createElement("button");
+            btn.type = "button"; btn.className = "theme-toggle cp-btn";
+            btn.setAttribute("aria-label", "Code pad (Ctrl+`)"); btn.title = "Code pad (Ctrl+`)";
+            btn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>';
+            btn.addEventListener("click", toggle);
+            home.after(btn);
+        };
+        document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "`" || e.code === "Backquote")) { e.preventDefault(); toggle(); } });
+        const onHash = () => { if (location.hash === "#codepad" && palKey) { history.replaceState(null, "", location.pathname + location.search); const a = get(); if (a) a.open(true); } };
+        window.addEventListener("hashchange", onHash);
+        return { get, send, toggle, open: () => { const a = get(); if (a) a.open(true); }, drawBtn, onHash, langOf };
+    })();
+    window.__codePad = codePad;
     window.__scratchOpen = async function (id) {
         if (!/^[a-z0-9]{4,16}$/.test(id || "") || document.querySelector(".scr") || !palKey) return false;
         const meta = (await window.__scratchList()).find((s) => s.id === id);
@@ -7614,6 +7872,35 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
         return true;
     };
 
+    // Sketch Studio opens inside the library (#sketch, #sketch=<page>, #sketch=f:<folder>); the page is src/sketch.js,
+    // fetched here the first time, which then loads Excalidraw from /vendor/excalidraw/ (see "Sketch Studio" in CLAUDE.md)
+    const skJs = () => {
+        let sc = document.querySelector("script[data-sk-js]");
+        if (sc && sc.dataset.ok === "0") { sc.remove(); sc = null; } // failed before (offline): try again
+        if (sc) return sc;
+        const me = document.querySelector('script[src*="/components.js"]');
+        const v = me && me.src.indexOf("?") > 0 ? me.src.slice(me.src.indexOf("?")) : "";
+        sc = document.createElement("script");
+        sc.src = "/sketch.js" + v;
+        sc.dataset.skJs = "1";
+        sc.addEventListener("load", () => { sc.dataset.ok = "1"; });
+        sc.addEventListener("error", () => { sc.dataset.ok = "0"; });
+        document.head.appendChild(sc);
+        return sc;
+    };
+    window.__sketchOpen = function (spec) {
+        if (!palKey) return false;
+        const host = document.querySelector("[data-locked-content]");
+        if (!host) return false;
+        const go = () => { if (window.__sketch) window.__sketch(host, String(spec || "sketch")); };
+        if (window.__sketch) { go(); return true; }
+        const sc = skJs();
+        const failed = () => { if (window.__toast) window.__toast("Sketch Studio could not load. Check the connection and try again."); if (/^#sketch/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search); };
+        if (sc.dataset.ok === "1") go();
+        else if (sc.dataset.ok === "0") failed();
+        else { sc.addEventListener("load", go, { once: true }); sc.addEventListener("error", failed, { once: true }); }
+        return true;
+    };
     // ── Search across my notes: highlights, notes, cards, sticky notes and scratch pages ──
     // Matching happens in memory after each item is opened with the key. No readable
     // index is ever written to the device, so what is stored stays encrypted.
@@ -7641,7 +7928,8 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
                 if (doc && typeof doc === "object" && !Array.isArray(doc)) Object.keys(doc).forEach((slug) => { const x = doc[slug]; if (!okSlug(slug) || !x || typeof x.a !== "string") return; const p = ncPage(book, slug); const cx = [x.tc && "Time " + x.tc, x.sc && "Space " + x.sc].filter(Boolean).join(", "); if (x.a.trim() || cx) out.push({ kind: "Approach", text: x.a || cx, note: x.a ? cx : "", page: nameOf(p), href: p }); if (typeof x.p === "string" && x.p.trim()) out.push({ kind: "Problem", text: x.p.slice(0, 4000), note: "", page: nameOf(p), href: p }); });
             } else if (k.startsWith("ncode:")) {
                 const m2 = k.match(/^ncode:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
-                if (doc) ceClean(doc).tabs.forEach((t) => { if (t.code.trim()) out.push({ kind: "Code", text: t.code.slice(0, 4000), note: (t.name || CE_LANGS[t.lang].name), page: nameOf(ncPage(m2[1], m2[2])), href: ncPage(m2[1], m2[2]) }); });
+                const padP = m2 && /^pad-/.test(m2[1]) ? (m2[1] === "pad-library" ? "/locked/" : "/locked/" + m2[1].slice(4) + "/" + (m2[2] === "home" ? "" : m2[2] + "/")) : "";
+                if (doc) ceClean(doc).tabs.forEach((t) => { if (t.code.trim()) out.push({ kind: "Code", text: t.code.slice(0, 4000), note: (t.name || CE_LANGS[t.lang].name) + (padP ? " · Code pad" : ""), page: padP ? nameOf(padP) : nameOf(ncPage(m2[1], m2[2])), href: padP ? padP + "#codepad" : ncPage(m2[1], m2[2]) }); });
             } else if (k.startsWith("ncchat:")) {
                 const m2 = k.match(/^ncchat:([a-z0-9-]+):([a-z0-9-]+)$/), doc = m2 ? await encSafe(k) : null;
                 if (doc) {
@@ -7681,6 +7969,18 @@ ${o.img && o.ib !== "q" ? `<img class="fc__img" alt="Your sketch" src="${o.img}"
             }
         }
         (await window.__scratchList()).forEach((s) => out.push({ kind: "Scratch page", text: s.title, note: "", page: "Library", href: "/locked/#scratch=" + s.id }));
+        // Sketch Studio: each sketch's name and tags, and the words written in it (opened here in memory, like the rest)
+        {
+            const sl = await encSafe("sketch-list"), pages = sl && Array.isArray(sl.pages) ? sl.pages.filter((p) => p && typeof p.id === "string" && !p.del) : [];
+            const fname = new Map((sl && Array.isArray(sl.folders) ? sl.folders : []).filter((x) => x && !x.del).map((x) => [x.id, String(x.name || "")]));
+            for (const p of pages.slice(0, 2000)) {
+                const where = "Sketch Studio" + (fname.get(p.folder) ? " \u203a " + fname.get(p.folder) : ""), href = "/locked/#sketch=" + p.id;
+                out.push({ kind: "Sketch", text: String(p.title || "Untitled"), note: Array.isArray(p.tags) ? p.tags.join(", ") : "", page: where, href });
+                const d = /^[a-z0-9]{6,24}$/.test(p.id) ? await encSafe("sk:" + p.id) : null;
+                const words = d && Array.isArray(d.els) ? d.els.filter((e) => e && !e.del && e.type === "text" && typeof e.text === "string" && e.text.trim()).map((e) => e.text.trim()) : [];
+                if (words.length) out.push({ kind: "In a sketch", text: words.join(" \u00b7 ").slice(0, 4000), note: String(p.title || "Untitled"), page: where, href });
+            }
+        }
         return out;
     }
     // The saved code's matching line and the one after it, with its line number, so a hit reads like the code itself
@@ -9628,9 +9928,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const tool = document.createElement("div");
         tool.className = "hl-tool";
         tool.hidden = true;
-        tool.innerHTML = '<button type="button" data-act="hl">Highlight</button><button type="button" data-act="note">Add note</button><button type="button" data-act="ai">Ask AI</button><button type="button" data-act="todo" title="Add the selected words to the to-do list in the calendar">To-do</button>';
+        tool.innerHTML = '<button type="button" data-act="hl">Highlight</button><button type="button" data-act="note">Add note</button><button type="button" data-act="ai">Ask AI</button><button type="button" data-act="todo" title="Add the selected words to the to-do list in the calendar">To-do</button><button type="button" data-act="pad" hidden title="Open the selected code in the Code pad">Code pad</button>';
         document.body.appendChild(tool);
-        const aiBtn = tool.querySelector("[data-act=ai]");
+        const aiBtn = tool.querySelector("[data-act=ai]"), padBtn = tool.querySelector("[data-act=pad]");
         const pop = document.createElement("div");
         pop.className = "hl-pop";
         pop.hidden = true;
@@ -9657,12 +9957,13 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             if (!box.isConnected) return cleanup();
             const sel = window.getSelection();
             tool.classList.remove("is-over");
+            padBtn.hidden = true; // only for code picked on the page (below)
             if (!sel || sel.isCollapsed || !sel.rangeCount) return hideTool();
             const r = sel.getRangeAt(0);
             // Anything on the page can be asked about, even what cannot be highlighted: code, tables, maps, questions, flashcards
             const elOf = (n) => (n && n.nodeType === 1 ? n : n && n.parentElement);
             const askOnly = () => {
-                const root = elOf(r.commonAncestorContainer), txt = sel.toString().trim();
+                const root = elOf(r.commonAncestorContainer), txt = (window.__math ? window.__math.selText(sel) : sel.toString()).trim();
                 aiBtn.textContent = "Ask AI";
                 // Words picked in an answer of the open chat: a follow-up about them, in the same chat
                 if (root && txt && asking && !ai.hidden && root.closest(".ai-card .ai-ans, .ai-card .ai-q")) {
@@ -9688,6 +9989,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
                 const pn = root.closest(".ce-pin[data-pin]"), pb = pn && pn.closest(".ce-pins");
                 const pin = pn && pb && pb.__pinApi && box.contains(pn) ? { id: pn.dataset.pin, api: pb.__pinApi } : null;
                 pending = { ask: true, text: txt, el: box.contains(root) ? code || root : null, rect: rectOf(r), af: nb && box.contains(nb) ? nb.dataset.for : root.closest(".hl-cpop") ? cpopId : "", dg: fig && dgs.get(fig) || null, pin };
+                padBtn.hidden = !(code && box.contains(code) && window.__codePad && txt.trim());
                 tool.classList.add("is-code");
                 tool.hidden = false;
                 placeTool(r);
@@ -9700,7 +10002,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             aiBtn.textContent = "Ask AI";
             const q = tn.text.slice(s, e);
             if (!q.trim() || q.length > 3000) return hideTool();
-            pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn, rect: rectOf(r), shown: sel.toString(), at: r.startContainer };
+            pending = { s: s + (q.length - q.trimStart().length), e: e - (q.length - q.trimEnd().length), tn, rect: rectOf(r), shown: (window.__math ? window.__math.selText(sel) : sel.toString()), at: r.startContainer };
             tool.hidden = false;
             placeTool(r);
         };
@@ -9710,6 +10012,14 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         tool.addEventListener("click", (e) => {
             const b = e.target.closest("button");
             if (!b || !pending) return;
+            // Code pad: the selected lines of a code block open in the pad, in that block's language
+            if (b.dataset.act === "pad") {
+                const txt = String(pending.text || ""), pre = pending.el && pending.el.closest ? pending.el.closest("pre") : null;
+                hideTool();
+                const sl = window.getSelection(); if (sl) sl.removeAllRanges();
+                if (window.__codePad) window.__codePad.send(txt, pre);
+                return;
+            }
             // To-do: the selected words go on today's to-do list in the calendar, with a link back to this page
             if (b.dataset.act === "todo") {
                 const txt = String(pending.ask ? pending.text || pending.quote || "" : pending.shown || pending.tn.text.slice(pending.s, pending.e)).trim();
@@ -9932,7 +10242,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const aiSents = (l) => {
             const parts = l.replace(/([.!?])\s+/g, "$1\u0001").split("\u0001"), out = [];
             // a mark is still open when, after taking out every complete `code`, **bold** and *italic*, a backtick, ** or an opening * is left
-            const open = (s) => /`|\*\*|(^|\s)\*\S/.test(s.replace(/`[^`]*`/g, "").replace(/\*\*\S(?:.*?\S)?\*\*/g, "").replace(/\*[^\s*](?:[^*]*?[^\s*])?\*/g, ""));
+            const open = (s) => { const t = s.replace(/`[^`]*`/g, "").replace(/\\\$/g, ""); return /`|\*\*|(^|\s)\*\S/.test(t.replace(/\*\*\S(?:.*?\S)?\*\*/g, "").replace(/\*[^\s*](?:[^*]*?[^\s*])?\*/g, "")) || (t.match(/\$/g) || []).length % 2 === 1 || (t.match(/\\\(/g) || []).length > (t.match(/\\\)/g) || []).length || (t.match(/\\\[/g) || []).length > (t.match(/\\\]/g) || []).length; };
             parts.forEach((p) => { if (out.length && open(out[out.length - 1])) out[out.length - 1] += " " + p; else out.push(p); });
             return out;
         };
@@ -10479,10 +10789,10 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             const prompt = me.dg && (cq === me.dg.q || part) ? `You are helping someone study.${seeing}${cxt}${dgd}\n\n`
                 + (part ? `They picked one part of the diagram to ask about:\n\"\"\"\n${part}\n\"\"\"\nTalk about that part, in the setting of the whole diagram and the interview question.\n\n` : "")
                 + (hist.length ? `Our conversation about the diagram so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
-                + `\nGround the answer in the selected text and their page, and add only standard, well established knowledge. Answer directly and with confidence. Only when something truly cannot be known from what you have, say so in one short line instead of guessing; never make up names, numbers, APIs or sources.\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Write steps as numbered lines like "1. ...". You may use **bold** for a key term and short bullet lists. No headings, no tables, and do not use dashes as punctuation.`
+                + `\nGround the answer in the selected text and their page, and add only standard, well established knowledge. Answer directly and with confidence. Only when something truly cannot be known from what you have, say so in one short line instead of guessing; never make up names, numbers, APIs or sources.\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Write steps as numbered lines like "1. ...". You may use **bold** for a key term and short bullet lists. Write any maths in LaTeX: $...$ inside a sentence, $$...$$ on a line of its own for a bigger formula. No headings, no tables, and do not use dashes as punctuation.`
                 : `You are helping someone study.${seeing}${cxt}${dgd}${me.el && me.el.closest && me.el.closest("pre, code") ? " The selection is from a code block." : ""}${fromNote ? " The selected text is from an AI note they saved earlier." : ""} Selected text:\n"""\n${cq}\n"""\n${pcx}\n`
                 + (hist.length ? `Our conversation about it so far:\n"""\n${hist.join("\n\n")}\n"""\n\nTheir new message: ${task}\nAnswer that, keeping to what they ask. Stay consistent with what you said before, unless it was wrong: then say so plainly and correct it.` : `Task: ${task}`)
-                + `\nGround the answer in the selected text and their page, and add only standard, well established knowledge. Answer directly and with confidence. Only when something truly cannot be known from what you have, say so in one short line instead of guessing; never make up names, numbers, APIs or sources.\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. You may use **bold** for a key term, short bullet lists and a small table when they help. No headings, and do not use dashes as punctuation.`;
+                + `\nGround the answer in the selected text and their page, and add only standard, well established knowledge. Answer directly and with confidence. Only when something truly cannot be known from what you have, say so in one short line instead of guessing; never make up names, numbers, APIs or sources.\nReply in plain language, up to about 250 words. Start with the idea in one or two sentences. Where it helps, add a short concrete example, and write steps as numbered lines like "1. ...". Put any code in a fenced code block. You may use **bold** for a key term, short bullet lists and a small table when they help. Write any maths in LaTeX: $...$ inside a sentence, $$...$$ on a line of its own for a bigger formula. No headings, and do not use dashes as punctuation.`;
             const r = await window.__aiStream(prompt, { signal: run.ctl.signal, onPart: (t, by) => { run.text = t; run.by = by; if (here()) liveSoon(); }, onStatus: (s) => { run.wait = s; if (here()) liveSoon(); } });
             delete aiRuns[cv];
             let msg = "", am = null;
@@ -11427,7 +11737,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
             S.persisted().then((ok) => (ok ? true : S.persist())).catch(() => {});
         } catch (e) { /* storage blocked */ }
     };
-    window.__studyUnlocked = (key, salt, older) => { if (window.__calSeen) window.__calSeen(); if (window.__offlineAuto && location.pathname !== "/locked/") setTimeout(() => { if (palKey === key) window.__offlineAuto.run(); }, 20000); if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; palOlder = typeof older === "function" ? older : null; keepSafe(); try { window.dispatchEvent(new Event("sync-state")); } catch (e) { /* old browser */ } if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
+    window.__studyUnlocked = (key, salt, older) => { if (window.__calSeen) window.__calSeen(); if (window.__offlineAuto && location.pathname !== "/locked/") setTimeout(() => { if (palKey === key) window.__offlineAuto.run(); }, 20000); if (salt !== palSalt) palData = null; palKey = key; palSalt = salt; palOlder = typeof older === "function" ? older : null; keepSafe(); setTimeout(() => { if (palKey === key && window.__codePad) { window.__codePad.drawBtn(); window.__codePad.onHash(); } }, 0); try { window.dispatchEvent(new Event("sync-state")); } catch (e) { /* old browser */ } if (window.__sync) setTimeout(() => window.__sync.state().then((s) => { if (s.ready && palKey === key) window.__sync.now().catch(() => {}); }), 1500); };
     window.__studyLocked = () => { const was = palKey; [...preLock].forEach((f) => { try { f(was); } catch (e) { /* already gone */ } }); palKey = null; palData = null; palSalt = ""; palOlder = null; closePal(); [...lockHooks].forEach((f) => { try { f(); } catch (e) { /* already gone */ } }); };
     window.__paletteReady = () => !!palKey;
     // ── Recent pages: the pages opened lately on this device, newest first, for the Recent tab and Ctrl+K ──
@@ -12640,7 +12950,7 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         setInterval(() => { if (document.visibilityState === "visible") draw(); }, 30000);
         setTimeout(draw, 0);
     })();
-    const KIND = { act: "Go to", here: "This page", nb: "Notebook", book: "Book", ch: "Chapter", sec: "Section", txt: "In a book", qq: "Question", qa: "Answer", note: "My notes", fold: "Folder", cal: "Calendar", code: "Code" };
+    const KIND = { act: "Go to", here: "This page", nb: "Notebook", book: "Book", ch: "Chapter", sec: "Section", txt: "In a book", qq: "Question", qa: "Answer", note: "My notes", fold: "Folder", cal: "Calendar", code: "Code", sk: "Sketch" };
     const headText = (h) => [...h.childNodes].filter((n) => !(n.classList && n.classList.contains("heading-anchor"))).map((n) => n.textContent).join("").trim();
     function entries(lib) {
         const E = [];
@@ -12657,6 +12967,9 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         E.push({ k: "act", t: "Recent pages", sub: "The pages you opened lately on this device, newest first", run: () => window.__recent && window.__recent.open() });
         E.push({ k: "act", t: "My marks", sub: "Every page you wrote or drew on, with a small picture", run: () => window.__openMarks && window.__openMarks() });
         E.push({ k: "act", t: "Scratch pages", sub: "Blank pages to draw and write on", run: () => window.__openScratchList && window.__openScratchList() });
+        E.push({ k: "act", t: "Sketch Studio", sub: "Plans, diagrams and sketches in folders, with versions", href: "/locked/#sketch" });
+        skTitles.forEach((x) => E.push({ k: "sk", t: x.title, sub: x.where, href: "/locked/#sketch=" + x.id }));
+        E.push({ k: "act", t: "Code pad", sub: "Write and run code next to this page, with all the AI help (Ctrl+`)", run: () => window.__codePad && window.__codePad.open() });
         E.push({ k: "act", t: "Study reminders", sub: "A daily study time and your exam date in your calendar", run: () => window.__openReminders && window.__openReminders() });
         E.push({ k: "act", t: "Keyboard shortcuts", sub: "Press ? any time", run: () => openHelp() });
         E.push({ k: "act", t: "Lock", sub: "Lock now and forget the key on this device", run: () => window.__lockedLockNow && window.__lockedLockNow() });
@@ -12833,13 +13146,15 @@ ${scr ? "" : '<span class="ink-grip" title="Drag to move the pen tools. Double t
         const assets = [...document.querySelectorAll('link[rel="stylesheet"][href^="/"], link[rel="preload"][href^="/"], script[src^="/"]')].map((x) => x.getAttribute("href") || x.getAttribute("src"));
         assets.push("/vendor/markmap/d3.min.js", "/vendor/markmap/markmap-view.js");
         assets.push("/vendor/sqlite/db-worker.js"); // the engine (sqlite3.mjs, .wasm) the service worker keeps itself, in a cache named by its version
-        if (/^\/locked\/neetcode/.test(location.pathname)) assets.push("/vendor/codemirror/cm.js"); // the code editor on practice problems
         const gv = (assets.find((a) => /^\/components\.js\?v=/.test(a)) || "").split("?v=")[1];
+        assets.push("/vendor/codemirror/cm.js" + (gv ? "?v=" + gv : "")); // the code editor (problems and the Code pad on every page), the address cmLoad asks for
         assets.push("/glossary.json" + (gv ? "?v=" + gv : "")); // the same address glossary.load asks for
+        assets.push("/playground.js" + (gv ? "?v=" + gv : "")); // interactive figures in notes, the address enhanceProse loads
+        assets.push("/katex.css"); // maths in notebooks and books with math: true
+        assets.push("/katex.js" + (gv ? "?v=" + gv : "")); // maths in AI notes and figures, typeset in the browser (window.__math)
         if (location.pathname === "/locked/" || key === "library") assets.push("/calendar.js" + (gv ? "?v=" + gv : "")); // the calendar, opened inside the library
         // The whole library: the question bank, the Speaking Lab and the code editor work offline too
         if (key === "library") ["/qbank.js", "/speaking.js", "/vendor/meganotes/speaking-lab.js", "/vendor/meganotes/lang-lab.js"].forEach((a) => assets.push(a + (gv ? "?v=" + gv : "")));
-        if (key === "library") assets.push("/vendor/codemirror/cm.js");
         let same = 0, changed = 0, added = 0, failed = 0, gone = 0, stop = "";
         try {
             const pc = await caches.open(PAGES), ac = await caches.open(ASSETS);
@@ -13455,12 +13770,13 @@ ${badgeLine}
             q.querySelectorAll("mark.hl").forEach((m) => m.replaceWith(...m.childNodes));
             const qh = q.querySelector("code") ? q.innerHTML : q.innerHTML.replace(/`([^`<>]+)`/g, "<code>$1</code>");
             put({ id: cardId(qt), k: "q", q: qh, a: a.innerHTML }, headOf(el));
+            if (window.__math && /class="katex/.test(qh + a.innerHTML)) window.__math.css(); // a card with a formula
         });
         // 2. Commands and code blocks
         root.querySelectorAll("pre > code").forEach((code) => {
-            if (code.closest("details, .bk-map, .markmap")) return;
+            if (code.closest("details, .bk-map, .markmap, .pg")) return;
             const lang = ((code.className.match(/language-([a-z0-9_+-]+)/) || [])[1] || "").toLowerCase();
-            if (lang === "markmap" || lang === "mermaid") return;
+            if (lang === "markmap" || lang === "mermaid" || lang === "playground") return;
             const text = code.textContent.replace(/\s+$/, "");
             const h = headOf(code);
             if (SHELL.includes(lang)) {
@@ -14360,7 +14676,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // page group); a page under another password keeps its own key
         const m = location.pathname.match(/^\/locked\/[a-z0-9-]+\//);
         if (!m) return;
-        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k.startsWith("ncode:" + m[0].split("/")[2] + ":") || k.startsWith("ncchat:" + m[0].split("/")[2] + ":") || k.startsWith("aichat:" + m[0]) || k === "scratch-list" || /^cal(act|prac|pen)?:([\d-]{4,10}|periods|notes|me)$/.test(k) || k.startsWith("ink:/locked/calendar/") || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
+        const names = safe(() => LS.keys().filter((k) => k.startsWith("hl:" + m[0]) || k.startsWith("ink:" + m[0]) || k === "ccards:" + m[0].split("/")[2] || k === "ncnote:" + m[0].split("/")[2] || k.startsWith("ncode:" + m[0].split("/")[2] + ":") || k.startsWith("ncchat:" + m[0].split("/")[2] + ":") || k.startsWith("ncode:pad-" + m[0].split("/")[2] + ":") || k.startsWith("ncchat:pad-" + m[0].split("/")[2] + ":") || k.startsWith("aichat:" + m[0]) || k === "scratch-list" || /^cal(act|prac|pen)?:([\d-]{4,10}|periods|notes|me)$/.test(k) || k.startsWith("ink:/locked/calendar/") || k.startsWith("ink:/locked/scratch/") || k.startsWith("ink:/locked/rough/") || k.startsWith("rough:" + m[0]))) || [];
         for (const name of names) {
             const v = safe(() => JSON.parse(LS.getItem(name)));
             if (!v || !v.iv || !v.ct) continue;
@@ -15382,7 +15698,7 @@ ${todo === 0 ? `<p class="fc__note">${c.all ? "You're done for today. Come back 
         // focus line: a tap (or click) anywhere in a paragraph, code block, list item or table lights it. A slow tap counts
         // too; a drag (a scroll) or a selection does not. The tap still does what it does there (a glossary word, a note).
         if (S.focus && S.ftap && held < 700 && moved < 16 && !t.tg.closest(PICK_SKIP)) {
-            const sel = window.getSelection && window.getSelection(), picked = sel && !sel.isCollapsed ? sel.toString().trim() : "";
+            const sel = window.getSelection && window.getSelection(), picked = sel && !sel.isCollapsed ? (window.__math ? window.__math.selText(sel) : sel.toString()).trim() : "";
             if (picked.length < 2) { // not while words are being selected
                 const b = t.tg.closest(".rd-blk");
                 if (b && col && col.contains(b) && pick(b)) return;

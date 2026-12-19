@@ -380,7 +380,7 @@ const codeColor = (() => {
             const end = Math.min(list.length, i + 25);
             for (; i < end; i++) {
                 const c = list[i], lang = labelOf(c);
-                if (/^(?:markmap|terminal|mermaid)$/.test(lang)) continue;
+                if (/^(?:markmap|terminal|mermaid|playground)$/.test(lang)) continue;
                 const coloured = !!c.querySelector("span");
                 if (coloured && !(lang !== "http" && HTTP_START.test(firstLine(c.textContent)))) continue;
                 colorEl(c, lang);
@@ -400,7 +400,7 @@ window.__codeColor = codeColor;
 // search and copying work as before. Turned off with the card's "Hide term pop-ups" (localStorage gl-off).
 const glossary = (() => {
     let terms = null, re = null, loading = null, card = null, cur = null, pinned = false, tOpen = 0, tClose = 0;
-    const SKIP = "pre, code, kbd, samp, a, button, input, textarea, select, label, svg, script, style, h1, h2, h3, h4, h5, h6, .gl, .hl-ai, .ce-pins, .hl-tool, .hl-pop, .katex, .mindmap, .mock-bar, .nb-bar, .bk-foot, .locked__answers, .locked__cards, .ai-card, .fc, [contenteditable]";
+    const SKIP = "pre, code, kbd, samp, a, button, input, textarea, select, label, svg, script, style, h1, h2, h3, h4, h5, h6, .gl, .hl-ai, .ce-pins, .hl-tool, .hl-pop, .katex, .mindmap, .pg, .mock-bar, .nb-bar, .bk-foot, .locked__answers, .locked__cards, .ai-card, .fc, [contenteditable]";
     const isOff = () => { try { return localStorage.getItem("gl-off") === "1"; } catch (e) { return false; } };
     const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     function build(data) {
@@ -611,13 +611,118 @@ document.addEventListener("copy", (e) => {
     e.preventDefault();
 });
 
+// Playgrounds: a ```playground block (JSON) becomes an interactive figure, drawn by
+// /playground.js, which is loaded only when a page has one (see that file)
+function playgrounds(scope) {
+    if (!scope.querySelector("pre > code.language-playground")) return;
+    if (window.__playground) { window.__playground.render(scope); return; }
+    const sc = document.querySelector('script[src*="/components.js"]');
+    const v = sc ? (sc.getAttribute("src").match(/[?&]v=([\w]+)/) || [])[1] : "";
+    const s = document.createElement("script");
+    s.src = "/playground.js" + (v ? "?v=" + v : "");
+    s.onload = () => { if (window.__playground) window.__playground.render(scope); };
+    document.head.appendChild(s);
+}
+
+// Maths in the browser. Pages built with "math: true" arrive already typeset and only need /katex.css. Maths written
+// after the build (AI notes and answers, "$...$" in a figure) is a <span class="md-math" data-tex="..."> showing its
+// LaTeX as text; window.__math.typeset() loads /katex.js once and swaps each one for a formula. KaTeX builds the
+// formula with DOM calls (no innerHTML) and runs with trust off, so a formula cannot add links, styles or scripts.
+// Offline or on an error the LaTeX stays as text, so nothing is lost.
+const math = (() => {
+    let p = null;
+    const css = () => {
+        if (document.querySelector('link[href="/katex.css"]')) return;
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = "/katex.css";
+        document.head.appendChild(link);
+    };
+    const load = () => {
+        if (window.katex) return Promise.resolve(window.katex);
+        if (p) return p;
+        css();
+        const sc = document.querySelector('script[src*="/components.js"]');
+        const v = sc ? (sc.getAttribute("src").match(/[?&]v=([\w]+)/) || [])[1] : "";
+        p = new Promise((res, rej) => {
+            const s = document.createElement("script");
+            s.src = "/katex.js" + (v ? "?v=" + v : "");
+            s.onload = () => (window.katex ? res(window.katex) : rej(new Error("KaTeX did not load")));
+            s.onerror = () => { p = null; rej(new Error("KaTeX did not load")); }; // offline: try again next time
+            document.head.appendChild(s);
+        });
+        return p;
+    };
+    const one = (k, el) => {
+        const tex = el.dataset.tex || "";
+        el.dataset.done = "1";
+        if (!tex.trim() || tex.length > 2000) return;
+        try {
+            const box = document.createElement("span");
+            k.render(tex, box, { displayMode: el.dataset.d === "1", throwOnError: true, trust: false, strict: "ignore", maxSize: 20, maxExpand: 300, output: "htmlAndMathml" });
+            el.replaceChildren(...box.childNodes);
+            el.classList.add("md-math--ok");
+            el.setAttribute("title", tex.length > 200 ? tex.slice(0, 200) + "..." : tex);
+        } catch (e) {
+            el.classList.add("md-math--raw"); // not valid LaTeX: keep it as written
+        }
+    };
+    const typeset = (root) => {
+        const r = root || document, sel = ".md-math[data-tex]:not([data-done])";
+        const list = (r.matches && r.matches(sel) ? [r] : []).concat([...r.querySelectorAll(sel)]);
+        if (!list.length) return Promise.resolve(0);
+        return load().then((k) => { list.forEach((el) => one(k, el)); return list.length; }, () => 0);
+    };
+    // A span for one formula (its LaTeX shows as text until it is typeset)
+    const span = (tex, display) => {
+        const el = document.createElement("span");
+        el.className = "md-math" + (display ? " md-math--d" : "");
+        el.dataset.tex = tex;
+        if (display) el.dataset.d = "1";
+        el.textContent = display ? "$$" + tex + "$$" : "$" + tex + "$";
+        return el;
+    };
+    // The text of a piece of a page with each formula as its LaTeX ($...$), not the letters KaTeX draws it with
+    const texOf = (k) => {
+        const m = k.closest(".md-math[data-tex]");
+        if (m) return m.dataset.d ? "$$" + m.dataset.tex + "$$" : "$" + m.dataset.tex + "$";
+        const a = k.querySelector('annotation[encoding="application/x-tex"]');
+        const t = a ? a.textContent.trim() : "";
+        return t ? (k.classList.contains("katex-display") || k.closest(".katex-display") ? "$$" + t + "$$" : "$" + t + "$") : "";
+    };
+    const outer = (n) => {
+        const e = n && (n.nodeType === 1 ? n : n.parentElement);
+        return e && (e.closest(".md-math[data-tex]") || e.closest(".katex-display") || e.closest(".katex"));
+    };
+    // A selection as text: a formula picked even in part counts whole and comes out as its LaTeX
+    const selText = (sel) => {
+        if (!sel || sel.isCollapsed || !sel.rangeCount) return "";
+        const r = sel.getRangeAt(0).cloneRange();
+        const root = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
+        const a = outer(r.startContainer), b = outer(r.endContainer);
+        if (!a && !b && !(root && (root.querySelector(".katex, .md-math") || outer(root)))) return sel.toString();
+        if (a) r.setStartBefore(a);
+        if (b) r.setEndAfter(b);
+        const d = document.createElement("div");
+        d.append(r.cloneContents());
+        [...d.querySelectorAll(".md-math[data-tex], .katex-display, .katex")].forEach((k) => { if (d.contains(k) && !k.parentElement.closest(".md-math[data-tex], .katex-display, .katex")) k.replaceWith(document.createTextNode(texOf(k))); });
+        d.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, div, pre, blockquote, tr, br").forEach((x) => x.after(document.createTextNode("\n")));
+        return d.textContent.replace(/\n{3,}/g, "\n\n");
+    };
+    return { load, css, typeset, span, selText, texOf };
+})();
+window.__math = math;
+
 function enhanceProse(scope) {
+    playgrounds(scope);
+    // Maths in pages unlocked after load (notebooks and books with math: true)
+    if (scope !== document && scope.querySelector(".katex")) math.css();
     codeColor.colorBlocks(scope);
     if (/^\/locked\//.test(location.pathname)) glossary.mark(scope);
     // Copy buttons on code blocks
     scope.querySelectorAll(".prose pre").forEach((pre) => {
         const code = pre.querySelector("code");
-        if (!code || code.classList.contains("language-markmap")) return;
+        if (!code || code.classList.contains("language-markmap") || code.classList.contains("language-playground")) return;
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "code-copy-btn";
@@ -630,6 +735,16 @@ function enhanceProse(scope) {
             });
         });
         pre.appendChild(btn);
+        // Try it: opens the block in the Code pad (locked pages, languages the editor knows), next to Copy
+        if (/^\/locked\//.test(location.pathname) && window.__codePad && window.__codePad.langOf(pre) && !pre.closest(".ce, .ai-card, .fc, .hl-pop")) {
+            const tb = document.createElement("button");
+            tb.type = "button";
+            tb.className = "code-copy-btn code-try-btn";
+            tb.textContent = "Try it";
+            tb.title = "Open this code in the Code pad to run it and ask the AI about it";
+            tb.addEventListener("click", () => window.__codePad.send(codeText(code.textContent), pre));
+            pre.appendChild(tb);
+        }
     });
 
     // A table wider than the text scrolls inside its own box instead of making the page wider than the screen
@@ -656,7 +771,7 @@ function enhanceProse(scope) {
 
         scope.querySelectorAll(".prose pre").forEach((pre) => {
             const code = pre.querySelector("code");
-            if (!code || code.classList.contains("language-markmap")) return;
+            if (!code || code.classList.contains("language-markmap") || code.classList.contains("language-playground")) return;
             const lineCount = code.innerText.replace(/\n$/, "").split("\n").length;
             if (lineCount <= LINES_BEFORE_COLLAPSE) return;
 

@@ -130,7 +130,7 @@ function frontMatter(raw) {
         if (!kv) die(`Front matter line ${n + 2} is not "key: value": ${line}`);
         const [, k, v0] = kv;
         const v = v0.replace(/^(["'])(.*)\1$/, "$2");
-        if (!["title", "shelf", "tags", "status", "summary", "source", "date", "section"].includes(k)) die(`Unknown front matter key "${k}". Use title, shelf, tags, status, summary, source, date, section.`);
+        if (!["title", "shelf", "tags", "status", "summary", "source", "date", "section", "math"].includes(k)) die(`Unknown front matter key "${k}". Use title, shelf, tags, status, summary, source, date, section, math.`);
         meta[k] = v;
     });
     const cap = (k, n) => { if (meta[k] && meta[k].length > n) die(`Front matter ${k} is too long (max ${n} characters).`); };
@@ -141,7 +141,7 @@ function frontMatter(raw) {
     const tags = (meta.tags || "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
     if (tags.length > 12 || tags.some((t) => t.length > 30)) die("Front matter tags: at most 12, each up to 30 characters.");
     return {
-        meta: { title: meta.title || "", shelf: meta.shelf || "Unsorted", tags: [...new Set(tags)], status: meta.status || "in-progress", summary: meta.summary || "", source: meta.source || "", date: meta.date || "", section: meta.section || "" },
+        meta: { title: meta.title || "", shelf: meta.shelf || "Unsorted", tags: [...new Set(tags)], status: meta.status || "in-progress", summary: meta.summary || "", source: meta.source || "", date: meta.date || "", section: meta.section || "", math: meta.math || "" },
         body: raw.slice(m[0].length),
     };
 }
@@ -168,6 +168,27 @@ function inlineImages(text, baseDir) {
 
 // The same Markdown setup as blargh: marked with highlight.js, plus the
 // site's "terminal" language, so code here looks like code in posts
+// Maths: $...$ inline and $...$ on their own lines become KaTeX, but only in a notebook or book whose
+// front matter says "math: true" (a book's book.md turns it on for every chapter), so "$USER" and "${IP}"
+// in other notes stay as they are. Code spans and code blocks are never touched; "\\$" is a plain dollar.
+let bookMath = false;
+const mathOn = (meta) => bookMath || !!(meta && /^(true|yes|1)$/i.test(String(meta.math || "")));
+function renderMath(text, katex) {
+    const out = [], keep = [];
+    const hold = (h) => "KXMATHQ" + (keep.push(h) - 1) + "QX"; // plain letters: marked keeps them as they are
+    // fenced code blocks and inline code are set aside first
+    const parts = text.split(/(^```[\s\S]*?^```[ \t]*$|`[^`\n]+`)/m);
+    for (let i = 0; i < parts.length; i++) {
+        let p = parts[i];
+        if (i % 2) { out.push(p); continue; }
+        p = p.replace(/\\\$/g, () => hold("$"));
+        p = p.replace(/\$\$([\s\S]+?)\$\$/g, (m, tex) => hold(katex.renderToString(tex.trim(), { displayMode: true, throwOnError: false, output: "htmlAndMathml" })));
+        p = p.replace(/\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (m, tex) => hold(katex.renderToString(tex, { displayMode: false, throwOnError: false, output: "htmlAndMathml" })));
+        out.push(p);
+    }
+    return { text: out.join(""), put: (html) => html.replace(/<p>KXMATHQ(\d+)QX<\/p>/g, (m, n) => keep[+n]).replace(/KXMATHQ(\d+)QX/g, (m, n) => keep[+n]) };
+}
+
 function render(file) {
     inlinedBytes = 0; // the image limit is per page
     const raw0 = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
@@ -196,11 +217,16 @@ function render(file) {
     const md = new Marked(markedHighlight({
         langPrefix: "hljs language-",
         highlight(code, lang) {
-            if (lang === "markmap") return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // drawn as a mind map in the browser
+            if (lang === "markmap" || lang === "playground") return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // drawn in the browser (a mind map, or an interactive playground)
             return hljs.highlight(code, { language: hljs.getLanguage(lang) ? lang : "plaintext" }).value;
         },
     }));
-    return { html: md.parse(text), meta };
+    if (!mathOn(meta)) return { html: md.parse(text), meta };
+    let katex;
+    try { katex = (() => { const bin = execSync(process.platform === "win32" ? "where blargh" : "which blargh", { encoding: "utf8" }).split(/\r?\n/)[0].trim(); const bases = [path.join(path.dirname(bin), "node_modules", "@mariozechner", "blargh"), path.join(path.dirname(bin), "..", "lib", "node_modules", "@mariozechner", "blargh")]; return require(require.resolve("katex", { paths: bases })); })(); }
+    catch (e) { die("math: true needs KaTeX from blargh's install: " + e.message); }
+    const m = renderMath(text, katex);
+    return { html: m.put(md.parse(m.text)), meta };
 }
 
 // Images or media that are not inline would load from somewhere else: either
@@ -428,7 +454,7 @@ function pageStats(html, selfSlug) {
     for (const c of body.matchAll(/<pre><code(?: class="(?:hljs )?language-([^"]{1,40})")?>([\s\S]*?)<\/code><\/pre>/g)) {
         if (code.length >= 200) break;
         const lang = (c[1] || "text").toLowerCase().replace(/[^a-z0-9_+-]/g, "") || "text";
-        if (lang === "markmap" || lang === "mermaid") continue;
+        if (lang === "markmap" || lang === "mermaid" || lang === "playground") continue;
         const text = decode(c[2].replace(/<[^>]+>/g, "")).replace(/\s+$/, "");
         // What it is: the paragraph (or heading) right above the block, back to the previous block
         const prevEnd = body.lastIndexOf("</pre>", c.index);
@@ -575,7 +601,7 @@ function buildCheatsheet(entries, key, salt) {
         const stOf = (c, id) => { const s = ch.secs.find((x) => x.id === id && (x.ch || "") === (c || "")); return s ? s.title : ""; };
         const cmds = [], snippets = [], seen = new Set();
         for (const b of ch.code) {
-            if (b.lang === "markmap" || b.lang === "mermaid") continue;
+            if (b.lang === "markmap" || b.lang === "mermaid" || b.lang === "playground") continue;
             const list = commandsOf(b.lang, b.text);
             if (list.length) {
                 for (const { c, d } of list) {
@@ -612,7 +638,7 @@ function buildCheatsheet(entries, key, salt) {
 // browser uses the index only while it matches the library it opened, so a stale index is never searched.
 const SEARCH_FILE = path.join(lockedDir, "search-index.bin");
 function sectionsOf(html, url, where) {
-    const clean = html.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ").replace(/<svg\b[\s\S]*?<\/svg>/gi, " ").replace(/<(img|video|template)\b[\s\S]*?>/gi, " ");
+    const clean = html.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ").replace(/<svg\b[\s\S]*?<\/svg>/gi, " ").replace(/<pre><code class="[^"]*language-playground">[\s\S]*?<\/code><\/pre>/gi, " ").replace(/<(img|video|template)\b[\s\S]*?>/gi, " ");
     // Headings get the ids the browser gives them (h1 to h4 counted, the same rule as pageStats)
     const used = new Set(), cuts = [];
     let i = 0;
@@ -708,6 +734,9 @@ function findGroup(password) {
 function readBook(dir) {
     const bookFile = ["book.md", "index.md"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
     if (!bookFile) die(`A book folder needs book.md (front matter and an overview). Not found in ${path.relative(root, dir)}.`);
+    bookMath = false;
+    const bookMeta = frontMatter(fs.readFileSync(bookFile, "utf8").replace(/^\uFEFF/, "")).meta;
+    bookMath = mathOn(bookMeta);
     const home = render(bookFile);
     checkMedia(home.html);
     if (!home.meta) die("book.md needs front matter (title, shelf, tags, status, summary, source).");

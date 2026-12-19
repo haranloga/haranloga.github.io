@@ -15,7 +15,8 @@ The order, every chapter:
   4. Code: every fence names its language. Every shell command has a # comment (it feeds the cheat sheet
      and the command cards); every other block has a sentence above it saying what it does.
   5. ## Key points: three to five lines worth remembering.
-  6. ## Revise: eight or more advanced questions (applying the idea, an edge case, a trade-off, what breaks).
+  6. ## Revise: eight or more advanced questions (applying the idea, an edge case, a trade-off, what breaks),
+     written as templates/flashcards.md says.
 -->
 # Chapter title
 

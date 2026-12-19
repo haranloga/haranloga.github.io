@@ -207,17 +207,20 @@ function checkFile(file, kind) {
     // Revise questions (book.md has none: it is the overview)
     if (kind !== "book") {
         const rev = headings.find((h) => h.level === 2 && /^revise$/i.test(plain(h.text).trim()));
-        const qs = [...body.matchAll(/<details\b[^>]*>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi)];
+        const all = [...body.matchAll(/<details\b[^>]*>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi)];
+        // a summary that is only a label (Hint, Solution, Show code...) makes no card (templates/flashcards.md)
+        const qs = all.filter((q) => !/^(hint|hints|solution|show code|code|mind map|example|output|answer|more)$/i.test(plain(q[1]).trim()));
         if (!rev) warn(1, "no ## Revise section: these questions become the best flashcards");
         else if (qs.length < MIN_REVISE) warn(L(rev.i), `${qs.length} revise question(s), wanted ${MIN_REVISE} or more`);
         const opened = (body.match(/<details\b/gi) || []).length;
-        if (opened > qs.length) fail(1, `${opened - qs.length} <details> without a <summary> question or a closing </details>`);
+        if (opened > all.length) fail(1, `${opened - all.length} <details> without a <summary> question or a closing </details>`);
         qs.forEach((q) => {
             const s = plain(q[1]).trim(), a = plain(q[2]).trim();
             const line = L(body.slice(0, q.index).split(/\n/).length - 1);
             if (!a) fail(line, `revise question "${clip(s)}" has no answer`);
             if (/^(what is|what are|define|what does .{1,30} stand for)\b/i.test(s)) warn(line, `"${clip(s)}" only asks for a definition: ask about a new case, an edge case, a trade-off or what breaks`);
-            if (words(a) > 90) warn(line, `the answer to "${clip(s)}" is ${words(a)} words: keep it short enough to check at a glance`);
+            if (/^(is|are|does|do|can|should|will|was|were|has|have)\b[^?]*\?$/i.test(s) && !/\bor\b/i.test(s)) warn(line, `"${clip(s)}" is a yes or no question: ask why, how or what happens instead`);
+            if (words(a) > 60) warn(line, `the answer to "${clip(s)}" is ${words(a)} words: keep it under 60, or split it into two cards (templates/flashcards.md)`);
         });
         // a long chapter with no picture at all
         const prose = paras.reduce((n, p) => n + words(p.text), 0);

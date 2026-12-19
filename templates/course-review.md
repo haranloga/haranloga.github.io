@@ -29,6 +29,8 @@ How it is laid out:
 - A picture wherever it explains faster than words: a ```diagram block (flows,
   architecture, attack paths), a table or a screenshot, with a sentence above it.
 - Every shell command has a # comment; every other code block a sentence above it.
+- Revise questions, commands, code, tables and bold terms become flashcards:
+  write them as templates/flashcards.md says.
 - Images: put them in private/<course>-images/ and link them normally,
   ![what it shows](<course>-images/shot.png). They are embedded and encrypted.
 Map rules: # headings set the level, bullets nest by indent,

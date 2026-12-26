@@ -1,0 +1,16 @@
+{
+    "title": "How Many Satellites Does One Data Center Take?",
+    "date": "2026-12-04",
+    "description": "The FCC has approved up to 1 million SpaceX Starmind satellites for AI computing in orbit. I checked the numbers: how many satellites match one ground data center, how that compares with all data centers on Earth, and what it takes to launch and replace them.",
+    "category": "Tech General",
+    "tags": ["Data centers", "Orbital compute", "SpaceX", "Starmind", "AI infrastructure", "Capacity planning"],
+    "reading_time": 7,
+    "published": true,
+    "disclaimer": false,
+    "tldr": [
+        "At SpaceX's stated 120 kW average per satellite, one 1 GW AI campus equals about 8,334 satellites. At 175 kW it is about 5,715.",
+        "A full 1,000,000-satellite Starmind fleet would be 120 to 175 GW, about as much as every data center on Earth today (roughly 123 GW in 2025).",
+        "Today there are about 17,100 active satellites, so Starmind is about 58 times more. Keeping it running on a 5-year life means about 548 satellites launched per day.",
+        "The approval is a ceiling with deadlines, not a promise. Only one satellite is required by 2033."
+    ]
+}

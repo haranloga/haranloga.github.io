@@ -1,0 +1,3 @@
+#!/bin/sh
+# The commit message is public: no token and no personal mail address in it (scripts/guard.cjs)
+GUARD_TEXT_MESSAGE="$(cat "$1")" node scripts/guard.cjs text --quiet

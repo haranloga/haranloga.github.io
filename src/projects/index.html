@@ -1,0 +1,24 @@
+<% meta("../meta.json") %><% meta() %><%
+    url = url + "/projects/";
+    const projects = metas("../posts")
+        .filter(p => p.meta.published && p.meta.listed !== false)
+        .filter(p => Array.isArray(p.meta.tags) && p.meta.tags.map(t => String(t).toLowerCase()).includes('project'));
+    projects.sort((a, b) => b.meta.date.localeCompare(a.meta.date));
+%>
+<%= render("../_partials/header.html", { title, description, url }) %>
+
+<header class="page-header">
+<h1 class="page-title reveal">Projects</h1>
+<p class="page-lead reveal-1">Security tools, experiments, and products I've built. Each one comes with a write-up on how it works and what I learned building it.</p>
+</header>
+<% if (projects.length) { %>
+<div data-listing>
+<%= render("../_partials/listing-controls.html", { items: projects, noun: "project", nounPlural: "projects", placeholder: "Search projects by title, topic or keyword" }) %>
+<div class="proj-grid reveal-3" id="project-grid" data-listing-items><% let _i = 0; for (const proj of projects) { %>
+<%= render("../_partials/project-card.html", { proj, index: _i++ }) %><% } %>
+</div>
+<div class="empty-state" data-listing-empty hidden><strong>No projects match these filters.</strong><button type="button" class="text-button" data-clear-filters>Clear all filters</button> or <a href="/tags/">browse topics</a>.</div>
+</div><% } else { %>
+<div class="empty-state"><strong>Projects are on the way.</strong>Write-ups of the tools and experiments I'm building will land here. In the meantime, see what I'm working on over on <a href="https://github.com/haranloga">GitHub</a>.</div><% } %>
+
+<%= render("../_partials/footer.html") %>

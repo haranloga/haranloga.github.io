@@ -1,0 +1,14 @@
+<%
+    // Box Info card for HackTheBox writeups. post-header.html renders it at the
+    // top of the post when the post's meta.json has an "htb" object:
+    //   "htb": { "difficulty": "Hard", "os": "Linux", "released": "2026-06-20", "retired": "2026-11-14" }
+    const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const _fmt = (d) => { const [y, m, day] = String(d || '').split('-'); return m ? (+day) + ' ' + _months[+m - 1] + ' ' + y : ''; };
+    const _diff = String(box.difficulty || '');
+%>
+<dl class="fact-grid box-info" aria-label="Box info"><% if (_diff) { %>
+<div class="fact"><dt class="fact__label">Difficulty</dt><dd class="fact__value box-info__diff box-info__diff--<%= _diff.toLowerCase() %>"><%= _diff %></dd></div><% } %><% if (box.os) { %>
+<div class="fact"><dt class="fact__label">OS</dt><dd class="fact__value"><%= box.os %></dd></div><% } %><% if (box.released) { %>
+<div class="fact"><dt class="fact__label">Released</dt><dd class="fact__value"><time datetime="<%= box.released %>"><%= _fmt(box.released) %></time></dd></div><% } %><% if (box.retired) { %>
+<div class="fact"><dt class="fact__label">Retired</dt><dd class="fact__value"><time datetime="<%= box.retired %>"><%= _fmt(box.retired) %></time></dd></div><% } %>
+</dl>

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Blocks a commit that would publish something private, or broken code blocks, images or links.
+# Enable once per clone: git config core.hooksPath .githooks
+# Never skip it (CLAUDE.md, Security rules): fix the cause instead.
+# (Lighthouse runs only on deploy; it takes about a minute.)
+set -e
+
+# Build with the same blargh version the deploy pins, so what passes here is what goes live
+want=$(sed -n 's/.*@mariozechner\/blargh@\([0-9.]*\).*/\1/p' .github/workflows/deploy.yml)
+have=$(npx --no-install blargh --version 2>/dev/null || echo none)
+if [ "$want" != "$have" ]; then
+    echo "blargh $have is installed but the deploy uses $want. Run: npm install -g @mariozechner/blargh@$want"
+    exit 1
+fi
+
+# Only the blog's own files, no tokens, no personal mail, and a no-reply author
+node scripts/guard.cjs --quiet
+# No .env, password file, password or API token in the staged changes
+node scripts/check-secrets.cjs
+
+node scripts/check-code-blocks.cjs
+# Clean build: blargh's incremental rebuild skips unchanged pages and can
+# drop rss.xml and sitemap.xml; the deploy always builds from scratch
+find html -mindepth 1 -delete 2>/dev/null || true
+npx --no-install blargh --in src --out html >/dev/null
+node scripts/check-links.cjs

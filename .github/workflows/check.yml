@@ -1,0 +1,71 @@
+name: Check
+
+# The same checks as the deploy, without publishing anything: runs on every push to a branch other than main and on
+# every pull request, so a broken change shows up before it goes live. Lighthouse runs only on the deploy.
+
+on:
+  push:
+    branches-ignore:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+
+      - name: Check scripts parse
+        run: |
+          for f in src/site.js src/pdf-viewer.js scripts/*.cjs; do node --check "$f"; done
+          # Regex lookbehind breaks the whole script on older Safari
+          if grep -n '(?<[=!]' src/site.js; then echo "Regex lookbehind found in a site script"; exit 1; fi
+
+      - name: Check what would be published
+        run: |
+          node scripts/guard.cjs selftest
+          node scripts/guard.cjs --head
+
+      # A branch name and a pull request's title and text are public too, and no commit hook sees them.
+      # Given as environment variables, so nothing written in them can run here
+      - name: Check the branch name and pull request text
+        env:
+          GUARD_TEXT_BRANCH: ${{ github.head_ref || github.ref_name }}
+          GUARD_TEXT_TITLE: ${{ github.event.pull_request.title }}
+          GUARD_TEXT_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/guard.cjs text
+
+      - name: Check code blocks
+        run: node scripts/check-code-blocks.cjs
+
+      # The same locked install as deploy.yml; the version there and in tools/blargh must agree
+      - name: Install blargh
+        run: |
+          want=$(sed -n 's/.*@mariozechner\/blargh@\([0-9.]*\).*/\1/p' .github/workflows/deploy.yml)
+          lock=$(node -p 'require("./tools/blargh/package-lock.json").packages["node_modules/@mariozechner/blargh"].version')
+          [ "$want" = "$lock" ] || { echo "::error::deploy.yml pins blargh $want but tools/blargh/package-lock.json has $lock"; exit 1; }
+          npm ci --prefix tools/blargh --ignore-scripts --no-audit --no-fund
+          echo "$GITHUB_WORKSPACE/tools/blargh/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Build site
+        run: blargh --in src --out html
+
+      - name: Check links
+        run: node scripts/check-links.cjs

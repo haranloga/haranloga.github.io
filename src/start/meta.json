@@ -1,0 +1,45 @@
+{
+    "title": "Start here - Araharan Loganayagam",
+    "description": "New here? The best posts to start with, grouped by theme: AI security, Active Directory, cloud and containers, web attacks, and machine learning.",
+    "sections": [
+        {
+            "name": "AI security",
+            "blurb": "Attacking and defending LLM apps and agents.",
+            "posts": [
+                { "slug": "2026-06-25-agentguard-securing-an-llm-agent-from-the-inside", "pitch": "Security built into a LangGraph agent as graph nodes, tested with 54 red-team attacks." }
+            ]
+        },
+        {
+            "name": "Active Directory attacks",
+            "blurb": "Windows domains: Kerberos, delegation, certificates and forest trusts.",
+            "posts": [
+                { "slug": "2026-11-25-htb-pingpong", "pitch": "Two forests, ESC13 and ESC4 certificate abuse, a gMSA, a JEA bypass and DCSync." },
+                { "slug": "2026-11-12-htb-garfield", "pitch": "A logon script, RBCD and an RODC golden ticket, all the way to Domain Admin." }
+            ]
+        },
+        {
+            "name": "Cloud and containers",
+            "blurb": "Metadata services, IAM, queues, Kubernetes and container escapes.",
+            "posts": [
+                { "slug": "2026-11-16-htb-nimbus", "pitch": "SSRF to the metadata service, code execution through an SQS worker, and a privileged container escape." },
+                { "slug": "2026-10-23-kubernetes-enumeration", "pitch": "Read-only commands to map a Kubernetes cluster you've just landed in." }
+            ]
+        },
+        {
+            "name": "Web application attacks",
+            "blurb": "From the browser to root on the server.",
+            "posts": [
+                { "slug": "2026-11-01-htb-makesense", "pitch": "A client-side encryption key, stored XSS to admin, and a root-run OCR app." }
+            ]
+        },
+        {
+            "name": "Machine learning and research",
+            "blurb": "Earlier projects: detection models and NLP.",
+            "posts": [
+                { "slug": "2023-09-15-blockchain-ml-malware-detection-file-integrity", "pitch": "Malware detection models, with file integrity proved on a blockchain." },
+                { "slug": "2019-08-15-fake-news-detection-combining-classifiers", "pitch": "Three classifiers combined to catch spammer accounts." },
+                { "slug": "2021-06-15-automated-answer-grading", "pitch": "Sentence similarity and a fine-tuned DistilBERT for children's reading questions." }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,68 @@
+{
+    "title": "HTB: Connected",
+    "date": "2026-12-15",
+    "image": "media/cover.png",
+    "caption": "A pre-auth SQL injection in FreePBX, and a config file that root trusts.",
+    "description": "Connected is an Easy Linux box running FreePBX 16.0.40.7. The exact version is printed in every page, which maps straight to CVE-2025-57819, a pre-auth SQL injection in the Endpoint Manager ajax handler. Stacked queries write an admin user and a cron_jobs row for a webshell as asterisk, and root comes from /etc/dahdi/init.conf, a file the asterisk user owns but a root-run init script dot-sources, fired on demand through an incron watcher.",
+    "category": "CTF Writeups",
+    "tags": [
+        "HackTheBox",
+        "Linux",
+        "FreePBX",
+        "SQL injection",
+        "CVE-2025-57819",
+        "incron",
+        "Privilege escalation"
+    ],
+    "reading_time": 17,
+    "published": true,
+    "htb": {
+        "difficulty": "Easy",
+        "os": "Linux",
+        "retired": "2026-12-15"
+    },
+    "tldr": [
+        "FreePBX prints its exact version, 16.0.40.7, in the page footer and in every asset URL; that version is inside the range hit by CVE-2025-57819, a pre-auth SQL injection in the Endpoint Manager ajax handler's brand parameter.",
+        "Error-based EXTRACTVALUE leaks the schema, then stacked queries INSERT a full-admin row into ampusers and a cron_jobs row with class NULL; FreePBX's scheduler runs it about 135 seconds later and drops a PHP webshell as asterisk.",
+        "/etc/dahdi/init.conf is owned by asterisk but dot-sourced by the root-run /etc/init.d/dahdi, and an incron rule runs the script that calls it whenever /var/spool/asterisk/sysadmin/dahdi_restart is written.",
+        "Appending install -m 4755 /bin/bash to init.conf and writing the trigger file leaves a root-owned SUID bash behind; bash -p -c reads root.txt."
+    ],
+    "attack": [
+        {
+            "tactic": "Reconnaissance",
+            "id": "T1592.002",
+            "name": "Gather Victim Host Information: Software",
+            "how": "FreePBX 16.0.40.7 read from the page footer and the load_version query string"
+        },
+        {
+            "tactic": "Initial Access",
+            "id": "T1190",
+            "name": "Exploit Public-Facing Application",
+            "how": "CVE-2025-57819: pre-auth SQL injection in the Endpoint Manager ajax handler"
+        },
+        {
+            "tactic": "Persistence",
+            "id": "T1136",
+            "name": "Create Account",
+            "how": "Stacked INSERT adds a full-admin row to the ampusers table"
+        },
+        {
+            "tactic": "Persistence",
+            "id": "T1505.003",
+            "name": "Server Software Component: Web Shell",
+            "how": "A cron_jobs row makes the FreePBX scheduler drop shell_gisops.php in the web root"
+        },
+        {
+            "tactic": "Execution",
+            "id": "T1059.004",
+            "name": "Unix Shell",
+            "how": "The webshell passes ?cmd= straight to PHP's system() as asterisk"
+        },
+        {
+            "tactic": "Privilege Escalation",
+            "id": "T1548.001",
+            "name": "Setuid and Setgid",
+            "how": "install -m 4755 /bin/bash run from a root-sourced file leaves a SUID-root bash"
+        }
+    ]
+}

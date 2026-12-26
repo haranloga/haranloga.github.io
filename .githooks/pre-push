@@ -1,0 +1,4 @@
+#!/bin/sh
+# Last check before anything becomes public: every outgoing commit's files, message and author
+# (scripts/guard.cjs push). Also refuses a push that rewrites main. Never bypass.
+node scripts/guard.cjs push --quiet

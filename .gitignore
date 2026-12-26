@@ -1,0 +1,17 @@
+html/
+report.html
+.DS_Store
+.claude/
+%USERPROFILE%/
+
+# Local only
+.env
+private/
+*.local.md
+
+# Lighthouse CI output
+.lighthouseci/
+lighthouse-report/
+
+# Build tools installed from tools/*/package-lock.json
+node_modules/

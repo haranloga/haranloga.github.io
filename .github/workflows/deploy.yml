@@ -1,0 +1,127 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches:
+      - main
+    # Not built into the site
+    paths-ignore:
+      - "*.md"
+  workflow_dispatch:
+
+# Queue deployments instead of cancelling one in progress: a Pages deploy cancelled mid-run makes the next one fail
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+# Nothing by default: each job asks only for what it needs
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+
+      # Only the blog's own files, no tokens or personal mail, and a no-reply author (scripts/guard.cjs)
+      - name: Check what is published
+        run: |
+          node scripts/guard.cjs selftest
+          node scripts/guard.cjs --head
+
+      # Fails the deploy if a code block would render without highlighting
+      - name: Check code blocks
+        run: node scripts/check-code-blocks.cjs
+
+      # Pinned so a new blargh release can't change the site without a commit: @mariozechner/blargh@0.0.28,
+      # with every package it uses locked in tools/blargh/package-lock.json (installed without running their
+      # install scripts). .githooks/pre-commit reads this version and refuses to build with another.
+      - name: Install blargh
+        run: |
+          npm ci --prefix tools/blargh --ignore-scripts --no-audit --no-fund
+          echo "$GITHUB_WORKSPACE/tools/blargh/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Build site
+        run: blargh --in src --out html
+
+      # Fails the deploy if any internal link, image, script or stylesheet is missing
+      - name: Check links
+        run: node scripts/check-links.cjs
+
+      - name: Pack the site
+        run: |
+          tar --dereference --hard-dereference --directory html -cf "$RUNNER_TEMP/artifact.tar" \
+            --exclude=.git --exclude=.github --exclude='.[^/]*' .
+          echo "Packed $(du -h "$RUNNER_TEMP/artifact.tar" | cut -f1)."
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # Fails the deploy if accessibility, best practices, SEO or layout shift drop below lighthouserc.json; performance
+  # only warns (runner speed is noisy)
+  lighthouse:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+
+      - name: Get the built site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/site
+
+      - name: Lighthouse
+        run: |
+          mkdir -p html && tar -xf "$RUNNER_TEMP/site/artifact.tar" -C html
+          npx --yes @lhci/cli@0.14.0 autorun
+
+      - name: Upload Lighthouse report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lighthouse-report
+          path: lighthouse-report
+          if-no-files-found: ignore
+
+  deploy:
+    needs: [build, lighthouse]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
